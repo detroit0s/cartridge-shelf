@@ -145,7 +145,8 @@ export function createGfx({ canvas, carts, systems, shells }) {
   camLook.copy(shelfCam.look);
 
   // lights
-  scene.add(new THREE.HemisphereLight(0xcfd8ff, 0x2a1830, 0.6));
+  const hemi = new THREE.HemisphereLight(0xcfd8ff, 0x2a1830, 0.6);
+  scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff1dc, 2.2);
   key.position.set(4, 9, 8);
   key.castShadow = true;
@@ -167,12 +168,49 @@ export function createGfx({ canvas, carts, systems, shells }) {
   // floor: glossy dark with a glowing grid that fades out
   const gridCanvas = document.createElement('canvas');
   gridCanvas.width = gridCanvas.height = 256;
-  {
-    const c = gridCanvas.getContext('2d');
-    c.fillStyle = '#0b0a14'; c.fillRect(0, 0, 256, 256);
-    c.strokeStyle = 'rgba(255,79,123,.55)'; c.lineWidth = 3;
-    c.strokeRect(0, 0, 256, 256);
-  }
+  // floor tile per room theme (the texture repeats 40x40 across the floor)
+  const FLOORS = {
+    neon(c) {
+      c.fillStyle = '#0b0a14'; c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = 'rgba(255,79,123,.55)'; c.lineWidth = 3;
+      c.strokeRect(0, 0, 256, 256);
+    },
+    bedroom(c) {
+      // wooden planks: two boards per tile with grain and a dark seam
+      for (let i = 0; i < 2; i++) {
+        const y = i * 128;
+        c.fillStyle = i ? '#5a3a22' : '#64422a'; c.fillRect(0, y, 256, 128);
+        for (let k = 0; k < 14; k++) {
+          c.strokeStyle = `rgba(30,16,6,${0.08 + (k % 3) * 0.04})`; c.lineWidth = 1 + (k % 2);
+          const gy = y + 8 + k * 8.5;
+          c.beginPath(); c.moveTo(0, gy); c.bezierCurveTo(80, gy + 4, 170, gy - 4, 256, gy + 1); c.stroke();
+        }
+        c.fillStyle = 'rgba(20,10,4,.75)'; c.fillRect(0, y + 125, 256, 3);
+        c.fillRect(i ? 60 : 190, y, 3, 128);
+      }
+    },
+    arcade(c) {
+      // dark carpet with scattered neon shapes
+      c.fillStyle = '#120a24'; c.fillRect(0, 0, 256, 256);
+      const cols = ['#ff3ea5', '#36e0ff', '#ffe14a', '#8a5cff'];
+      for (let k = 0; k < 9; k++) {
+        c.strokeStyle = cols[k % 4]; c.lineWidth = 4; c.globalAlpha = 0.55;
+        const x = (k * 97) % 256, y = (k * 61 + 30) % 256;
+        c.beginPath();
+        if (k % 3 === 0) c.arc(x, y, 12, 0, Math.PI * 2);
+        else if (k % 3 === 1) { c.moveTo(x - 12, y + 10); c.lineTo(x, y - 12); c.lineTo(x + 12, y + 10); c.closePath(); }
+        else { c.moveTo(x - 14, y); c.lineTo(x - 5, y - 8); c.lineTo(x + 5, y + 8); c.lineTo(x + 14, y); }
+        c.stroke();
+      }
+      c.globalAlpha = 1;
+    },
+    night(c) {
+      c.fillStyle = '#070b18'; c.fillRect(0, 0, 256, 256);
+      c.strokeStyle = 'rgba(110,150,255,.28)'; c.lineWidth = 2;
+      c.strokeRect(0, 0, 256, 256);
+    },
+  };
+  FLOORS.neon(gridCanvas.getContext('2d'));
   const gridTex = new THREE.CanvasTexture(gridCanvas);
   gridTex.wrapS = gridTex.wrapT = THREE.RepeatWrapping;
   gridTex.repeat.set(40, 40);
@@ -258,10 +296,22 @@ export function createGfx({ canvas, carts, systems, shells }) {
   function labelTexture(game, sysKey, wPx, hPx) {
     const W = Math.round(wPx * 2), H = Math.round(hPx * 2), pad = 10;
     let img = null;
+    const [band, ink] = BANNER[sysKey] || BANNER.pc;
     const t = canvasTex(W, H, (c) => {
+      // printed sticker: a coloured header strip with the console's name, the art below, a soft sheen
       c.fillStyle = '#ece6d6'; c.fillRect(0, 0, W, H);
-      if (img) coverFit(c, img, pad, pad, W - pad * 2, H - pad * 2);
-      else genArt(c, pad, pad, W - pad * 2, H - pad * 2, game, sysKey, Math.max(14, Math.round(W / 13)));
+      const head = Math.round(H * 0.13);
+      c.fillStyle = band; c.fillRect(pad, pad, W - pad * 2, head);
+      c.fillStyle = ink; c.textBaseline = 'middle'; c.textAlign = 'left';
+      c.font = `${Math.max(10, Math.round(head * 0.5))}px ${FONT}`;
+      c.fillText((systems[sysKey]?.name || 'PC').toUpperCase(), pad + head * 0.4, pad + head / 2 + 1, W - pad * 2 - head * 0.8);
+      const ay = pad + head + 4, ah = H - ay - pad;
+      if (img) coverFit(c, img, pad, ay, W - pad * 2, ah);
+      else genArt(c, pad, ay, W - pad * 2, ah, game, sysKey, Math.max(14, Math.round(W / 13)));
+      const sheen = c.createLinearGradient(0, 0, W, H);
+      sheen.addColorStop(0, 'rgba(255,255,255,0.16)'); sheen.addColorStop(0.35, 'rgba(255,255,255,0)');
+      sheen.addColorStop(0.8, 'rgba(0,0,0,0)'); sheen.addColorStop(1, 'rgba(0,0,0,0.12)');
+      c.fillStyle = sheen; c.fillRect(0, 0, W, H);
     });
     if (game.cover) loadImg('/covers/' + encodeURIComponent(game.cover), (i) => { img = i; t.redraw(); });
     else document.fonts?.load(`16px ${FONT}`).then(() => t.redraw()).catch(() => {});
@@ -1741,6 +1791,29 @@ export function createGfx({ canvas, carts, systems, shells }) {
     if (Math.abs(m.opacity - floorTarget) > 0.002) m.opacity += (floorTarget - m.opacity) * Math.min(1, dt * 2.5);
   }
 
+  // room themes: light colours and strength, floor tile, reflections
+  const THEMES = {
+    neon:    { hemi: [0xcfd8ff, 0x2a1830, 0.6], key: [0xfff1dc, 2.2], rim: [0xff4f7b, 1.4], rim2: [0x4fb3ff, 0.8], spot: [0xffd27a, 14], env: 0.55, exp: 1.0 },
+    bedroom: { hemi: [0xffe6c8, 0x3a2618, 0.75], key: [0xffd9a8, 2.4], rim: [0xffa040, 0.9], rim2: [0xffd08a, 0.5], spot: [0xffc070, 18], env: 0.6, exp: 1.05 },
+    arcade:  { hemi: [0xb08cff, 0x200a30, 0.5], key: [0xf0e0ff, 1.6], rim: [0xff2fa0, 2.6], rim2: [0x2fe0ff, 2.2], spot: [0xff7ad8, 12], env: 0.5, exp: 1.0 },
+    night:   { hemi: [0x7f9cff, 0x0a0c1c, 0.35], key: [0xa8c0ff, 1.3], rim: [0x3050c0, 0.8], rim2: [0x6a8cff, 0.7], spot: [0xffc27a, 10], env: 0.3, exp: 0.95 },
+  };
+  let theme = 'neon';
+  function setTheme(name) {
+    const t = THEMES[name] || THEMES.neon;
+    theme = THEMES[name] ? name : 'neon';
+    hemi.color.set(t.hemi[0]); hemi.groundColor.set(t.hemi[1]); hemi.intensity = t.hemi[2];
+    key.color.set(t.key[0]); key.intensity = t.key[1];
+    rim.color.set(t.rim[0]); rim.intensity = t.rim[1];
+    rim2.color.set(t.rim2[0]); rim2.intensity = t.rim2[1];
+    spot.color.set(t.spot[0]); spot.intensity = t.spot[1];
+    scene.environmentIntensity = t.env;
+    renderer.toneMappingExposure = t.exp;
+    FLOORS[theme](gridCanvas.getContext('2d'));
+    gridTex.needsUpdate = true;
+    floor.material.roughness = theme === 'bedroom' ? 0.55 : 0.75;
+  }
+
   // dev only: show a console with the first cartridge already inserted (no animation)
   function debugConsole(sysKey) {
     const kase = caseFor(0), cart = ensureCart(kase);
@@ -1759,7 +1832,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   }
 
   return {
-    setGames, refreshCart, previewShell, frame, pickAt, playOpen, playInsert, playEject, setPreview, clearPreview, zoomToScreen, debugConsole, loadCustomModels, setClean,
+    setGames, refreshCart, previewShell, frame, pickAt, playOpen, playInsert, playEject, setPreview, clearPreview, zoomToScreen, debugConsole, loadCustomModels, setClean, setTheme,
     setConsoles, setConsoleHover, setConsoleFocus, pickConsole, scrollConsoles, setConsoleScroll, getConsoleScroll, consolePixelsPerItem, overConsoleShelf, centerConsole,
     _debug: { scene, THREE, custom },
     pixelsPerSlot: () => (viewW / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.z * camera.aspect)) * 3.25,

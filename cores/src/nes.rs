@@ -319,7 +319,7 @@ pub struct Nes {
     dot: u32, line: u32, odd: bool, frame_done: bool,
     fb: Vec<u8>,
     // input
-    buttons: u32, pad: u8, strobe: bool,
+    buttons: u32, pad: u8, pad2: u8, strobe: bool,
     cart: Cart,
     apu: Apu,
 }
@@ -335,7 +335,7 @@ impl Nes {
             nt: [0; 0x1000], pal: [0x0F; 32],
             dot: 0, line: 0, odd: false, frame_done: false,
             fb: vec![0; W * H * 4],
-            buttons: 0, pad: 0, strobe: false,
+            buttons: 0, pad: 0, pad2: 0, strobe: false,
             cart,
             apu: Apu::new(),
         };
@@ -355,7 +355,13 @@ impl Nes {
                 self.pad = (self.pad >> 1) | 0x80;
                 0x40 | bit
             }
-            0x4017 => 0x40,
+            // player 2: buttons bits 16 and up (same layout as player 1, shifted)
+            0x4017 => {
+                if self.strobe { return 0x40 | (self.pad_byte_of(self.buttons >> 16) & 1); }
+                let bit = self.pad2 & 1;
+                self.pad2 = (self.pad2 >> 1) | 0x80;
+                0x40 | bit
+            }
             0x6000..=0x7FFF => self.cart.ram[(a - 0x6000) as usize],
             0x8000..=0xFFFF => self.cart.prg_read(a),
             _ => 0,
@@ -375,7 +381,8 @@ impl Nes {
             }
             0x4016 => {
                 self.strobe = v & 1 != 0;
-                if self.strobe { self.pad = self.pad_byte(); } else { self.pad = self.pad_byte(); }
+                self.pad = self.pad_byte();
+                self.pad2 = self.pad_byte_of(self.buttons >> 16);
             }
             0x4000..=0x4013 | 0x4015 | 0x4017 => self.apu.write(a, v),
             0x6000..=0x7FFF => { if self.cart.ram_on { self.cart.ram[(a - 0x6000) as usize] = v; } }
@@ -387,8 +394,8 @@ impl Nes {
         self.read(a) as u16 | (self.read(a.wrapping_add(1)) as u16) << 8
     }
 
-    fn pad_byte(&self) -> u8 {
-        let b = self.buttons;
+    fn pad_byte(&self) -> u8 { self.pad_byte_of(self.buttons) }
+    fn pad_byte_of(&self, b: u32) -> u8 {
         let mut v = 0u8;
         if b & btn::A != 0 { v |= 1; }
         if b & btn::B != 0 { v |= 2; }

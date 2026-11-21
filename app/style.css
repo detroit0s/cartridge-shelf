@@ -531,3 +531,84 @@ body.playing #scene-name { opacity: 1; }
 .d-stats span { font-size: 26px; color: var(--ink); }
 #panel-list li.play { font-size: 32px; color: var(--accent); }
 #panel-list li.play.sel { background: rgba(255, 204, 51, .2); }
+
+/* ------------------------------------------------------------ room themes */
+body[data-theme="bedroom"] { --bg: #1c120b; }
+body[data-theme="bedroom"] #bg::after {
+  background:
+    radial-gradient(ellipse 50% 45% at 50% 40%, rgba(255, 180, 90, .22), transparent 70%),
+    radial-gradient(ellipse at center, transparent 35%, rgba(18, 10, 4, .92) 100%),
+    linear-gradient(to bottom, rgba(40, 24, 12, .6), rgba(40, 24, 12, .2) 40%, rgba(18, 10, 4, .9));
+}
+body[data-theme="bedroom"] #grid-floor {
+  background: repeating-linear-gradient(90deg, rgba(120, 76, 40, .35) 0 3px, transparent 3px 120px);
+  animation: none;
+}
+body[data-theme="arcade"] { --bg: #0e0620; }
+body[data-theme="arcade"] #bg::after {
+  background:
+    radial-gradient(ellipse 30% 40% at 15% 60%, rgba(255, 47, 160, .25), transparent 70%),
+    radial-gradient(ellipse 30% 40% at 85% 60%, rgba(47, 224, 255, .22), transparent 70%),
+    radial-gradient(ellipse at center, transparent 35%, rgba(8, 2, 18, .92) 100%),
+    linear-gradient(to bottom, rgba(14, 6, 32, .55), rgba(14, 6, 32, .2) 40%, rgba(8, 2, 18, .9));
+}
+body[data-theme="arcade"] #grid-floor {
+  background:
+    repeating-linear-gradient(90deg, rgba(47, 224, 255, .35) 0 2px, transparent 2px 80px),
+    repeating-linear-gradient(0deg, rgba(255, 47, 160, .35) 0 2px, transparent 2px 80px);
+  opacity: .7;
+}
+body[data-theme="night"] { --bg: #050814; }
+body[data-theme="night"] #bg::after {
+  background:
+    radial-gradient(1px 1px at 12% 18%, #fff, transparent), radial-gradient(1px 1px at 28% 8%, #cfe0ff, transparent),
+    radial-gradient(1.5px 1.5px at 47% 22%, #fff, transparent), radial-gradient(1px 1px at 63% 12%, #fff, transparent),
+    radial-gradient(1px 1px at 78% 26%, #cfe0ff, transparent), radial-gradient(1.5px 1.5px at 90% 9%, #fff, transparent),
+    radial-gradient(1px 1px at 6% 34%, #fff, transparent), radial-gradient(1px 1px at 38% 30%, #fff, transparent),
+    radial-gradient(circle at 82% 14%, rgba(220, 230, 255, .5) 0 18px, rgba(160, 190, 255, .12) 30px, transparent 90px),
+    radial-gradient(ellipse at center, transparent 35%, rgba(3, 5, 14, .94) 100%),
+    linear-gradient(to bottom, rgba(10, 16, 40, .6), rgba(5, 8, 20, .3) 40%, rgba(3, 5, 14, .92));
+}
+body[data-theme="night"] #grid-floor {
+  background:
+    repeating-linear-gradient(90deg, rgba(110, 150, 255, .2) 0 2px, transparent 2px 80px),
+    repeating-linear-gradient(0deg, rgba(110, 150, 255, .2) 0 2px, transparent 2px 80px);
+  animation-duration: 9s;
+}
+
+/* ------------------------------------------------------------ achievements and stats */
+#achievement {
+  position: fixed; top: 22px; left: 50%; z-index: 60; display: flex; align-items: center; gap: 14px;
+  padding: 12px 20px 12px 14px; min-width: 320px; max-width: 80vw;
+  background: var(--panel); border: 3px solid var(--accent); box-shadow: 0 0 0 3px #000, 0 10px 30px rgba(0, 0, 0, .6);
+  transform: translate(-50%, -140%); opacity: 0; pointer-events: none;
+}
+#achievement.show { animation: ach-pop 4.2s ease forwards; }
+@keyframes ach-pop {
+  0% { transform: translate(-50%, -140%); opacity: 0; }
+  8%, 88% { transform: translate(-50%, 0); opacity: 1; }
+  100% { transform: translate(-50%, -140%); opacity: 0; }
+}
+#achievement i {
+  font-style: normal; font-size: 26px; width: 44px; height: 44px; display: grid; place-items: center;
+  background: var(--accent); color: #1a1430; flex: none;
+}
+#achievement b { display: block; font-family: var(--pixel); font-weight: normal; font-size: 9px; color: var(--accent); letter-spacing: 1px; margin-bottom: 6px; }
+#achievement span { font-size: 24px; color: var(--ink); }
+
+.stats { max-height: 62vh; overflow-y: auto; padding-bottom: 8px; }
+.stats .d-stats { grid-template-columns: repeat(4, 1fr); }
+.stats h3 { font-family: var(--pixel); font-weight: normal; font-size: 9px; color: var(--accent); letter-spacing: 1px; margin: 18px 30px 8px; }
+.stats ol.top { list-style: none; margin: 0; padding: 0 30px; }
+.stats ol.top li { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: 4px 8px; font-size: 22px; }
+.stats ol.top li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; z-index: 1; }
+.stats ol.top li em { font-style: normal; color: var(--dim); position: relative; z-index: 1; flex: none; }
+.stats ol.top li i { position: absolute; left: 0; top: 3px; bottom: 3px; background: rgba(255, 204, 51, .14); border-left: 3px solid var(--accent); }
+.ach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; padding: 0 30px; }
+.ach-grid > div { display: grid; grid-template-columns: 36px 1fr; column-gap: 10px; align-items: center; padding: 8px; border: 2px solid var(--panel-edge); opacity: .5; }
+.ach-grid > div.got { opacity: 1; border-color: var(--accent); }
+.ach-grid i { grid-row: span 2; font-style: normal; font-size: 20px; width: 36px; height: 36px; display: grid; place-items: center; background: var(--panel-edge); }
+.ach-grid .got i { background: var(--accent); color: #1a1430; }
+.ach-grid b { font-weight: normal; font-size: 21px; color: var(--ink); }
+.ach-grid span { font-size: 17px; color: var(--dim); }
+.stats .fine { margin: 14px 30px 0; font-size: 17px; color: var(--dim); }

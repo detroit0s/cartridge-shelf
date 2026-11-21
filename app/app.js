@@ -23,7 +23,8 @@ import { createGfx } from './gfx.js';
     lime:     { name: 'Clear lime',    base: 'rgba(90,190,70,.70)',  hi: 'rgba(180,240,150,.75)', lo: 'rgba(30,90,25,.85)', side: 'rgba(70,150,55,.8)' },
   };
   const SOLID = ['grey', 'charcoal', 'red', 'blue', 'green', 'gold', 'white'];
-  const SORTS = { az: 'A to Z', recent: 'Recently played', added: 'Recently added' };
+  const SORTS = { az: 'A to Z', recent: 'Recently played', added: 'Recently added', played: 'Most played' };
+  const THEMES = { neon: 'Neon', bedroom: 'Bedroom', arcade: 'Arcade', night: 'Night' };
 
   // ------------------------------------------------------------------ state
   let lib = { settings: { sort: 'az', sound: true }, games: [] };
@@ -38,6 +39,7 @@ import { createGfx } from './gfx.js';
   let drag = null;
 
   let romFolders = [];
+  let backupFolder = '', pocketFolder = '';
   let emuOpen = false;
   let previewing = false; // emulator running on the 3D console's screen, before the zoom
 
@@ -139,6 +141,7 @@ import { createGfx } from './gfx.js';
     const s = lib.settings.sort;
     if (s === 'recent') arr.sort((a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || '') || byName(a, b));
     else if (s === 'added') arr.sort((a, b) => (b.added || '').localeCompare(a.added || '') || byName(a, b));
+    else if (s === 'played') arr.sort((a, b) => (b.playtime || 0) - (a.playtime || 0) || (b.plays || 0) - (a.plays || 0) || byName(a, b));
     else arr.sort(byName);
     const f = lib.settings.filter || 'all';
     if (f === 'all') return arr;
@@ -155,6 +158,10 @@ import { createGfx } from './gfx.js';
     sgdb = !!state.sgdb;
     romFolders = state.romFolders || [];
     emulators = state.emulators || emulators;
+    backupFolder = state.backupFolder || '';
+    pocketFolder = state.pocketFolder || '';
+    const theme = THEMES[lib.settings.theme] ? lib.settings.theme : 'neon';
+    if (document.body.dataset.theme !== theme) { document.body.dataset.theme = theme; gfx.setTheme(theme); }
     const cur = keepId ?? view[target]?.id;
     view = sortGames();
 
@@ -183,6 +190,7 @@ import { createGfx } from './gfx.js';
     }
     updateInfo(true);
     queueArt();
+    checkAchievements();
   }
 
   // replace a single game (e.g. after its box art arrived) without rebuilding the shelf
@@ -610,12 +618,202 @@ import { createGfx } from './gfx.js';
             armClean();
             mainMenu(6);
           } },
+        { label: 'Room', note: THEMES[s.theme] || THEMES.neon, act: async () => {
+            const keys = Object.keys(THEMES);
+            const next = keys[(keys.indexOf(s.theme || 'neon') + 1) % keys.length];
+            await run('settings', { theme: next }, 'Redecorating', { keepMenu: true });
+            unlock('decorator');
+            mainMenu(7);
+          } },
+        { label: 'Stats & achievements', note: `${unlockedCount()}/${ACHIEVEMENTS.length}`, act: statsMenu },
+        { label: 'Back up saves', note: backupFolder ? 'now' : 'pick folder', act: () => folderMenu('BACK UP SAVES', backupFolder, 'Back up now', backupSaves) },
+        { label: 'Send to handheld', note: pocketFolder ? 'SD card' : 'pick SD card', act: () => folderMenu('SEND TO HANDHELD', pocketFolder, 'Sync now', sendToPocket) },
         { label: 'SteamGridDB', note: sgdb ? 'connected' : 'set up', act: sgdbSetup },
         sgdb && { label: 'Refresh all covers', note: 'SteamGridDB', act: () => run('refresh-covers', {}, 'Fetching covers from SteamGridDB') },
         { label: 'Download all art', note: 'for offline', act: downloadAllArt },
         { label: 'Turn off', act: quit },
       ],
     });
+  }
+
+  // ------------------------------------------------------------------ achievements (original, for the shelf itself)
+  const ACHIEVEMENTS = [
+    { id: 'first', icon: '▶', name: 'Press Start', desc: 'Play any game', test: (x) => x.played >= 1 },
+    { id: 'variety', icon: '✦', name: 'Variety Pack', desc: 'Play 5 different games', test: (x) => x.played >= 5 },
+    { id: 'hopper', icon: '⇄', name: 'Console Hopper', desc: 'Play games on 3 different consoles', test: (x) => x.systems >= 3 },
+    { id: 'hour', icon: '◷', name: 'Settling In', desc: 'Play for 1 hour in total', test: (x) => x.total >= 3600 },
+    { id: 'tenhours', icon: '◉', name: 'Dedicated', desc: 'Play for 10 hours in total', test: (x) => x.total >= 36000 },
+    { id: 'marathon', icon: '⚑', name: 'Marathon', desc: 'Spend 3 hours in one game', test: (x) => x.best >= 10800 },
+    { id: 'regular', icon: '♥', name: 'Regular', desc: 'Launch the same game 10 times', test: (x) => x.mostLaunches >= 10 },
+    { id: 'eightbit', icon: '■', name: '8-bit Heart', desc: 'Play an NES game', test: (x) => x.sys.has('nes') },
+    { id: 'twoscreens', icon: '▤', name: 'Two Screens', desc: 'Play a DS game', test: (x) => x.sys.has('nds') },
+    { id: 'collector', icon: '▦', name: 'Collector', desc: 'Have 25 games on the shelf', test: (x) => x.count >= 25 },
+    { id: 'archivist', icon: '▩', name: 'Archivist', desc: 'Have 100 games on the shelf', test: (x) => x.count >= 100 },
+    { id: 'painter', icon: '✎', name: 'Custom Paint', desc: 'Change a cartridge colour', test: (x) => x.painted },
+    { id: 'decorator', icon: '☾', name: 'Interior Designer', desc: 'Change the room', test: () => false },
+    { id: 'safe', icon: '⛨', name: 'Safe Keeping', desc: 'Back up your saves', test: () => false },
+    { id: 'pocket', icon: '➜', name: 'Take It With You', desc: 'Send games to the handheld', test: () => false },
+  ];
+  function libStats() {
+    const gs = lib.games || [];
+    const played = gs.filter((g) => (g.plays || 0) > 0 || (g.playtime || 0) > 0);
+    return {
+      count: gs.length,
+      played: played.length,
+      systems: new Set(played.map(sysOf)).size,
+      sys: new Set(played.map(sysOf)),
+      total: gs.reduce((a, g) => a + (g.playtime || 0), 0),
+      best: Math.max(0, ...gs.map((g) => g.playtime || 0)),
+      mostLaunches: Math.max(0, ...gs.map((g) => g.plays || 0)),
+      painted: gs.some((g) => g.color && SHELLS[g.color]),
+    };
+  }
+  const achSeen = {}; // unlocked this session, in case an older copy of the library arrives before the save lands
+  const achMap = () => ({ ...(lib.settings.achievements || {}), ...achSeen });
+  function unlockedCount() { return ACHIEVEMENTS.filter((a) => achMap()[a.id]).length; }
+  let achSaving = Promise.resolve();
+  function celebrate(list) {
+    const a = list[0];
+    const el = $('#achievement');
+    el.querySelector('i').textContent = a.icon;
+    el.querySelector('b').textContent = list.length > 1 ? `${list.length} ACHIEVEMENTS UNLOCKED` : 'ACHIEVEMENT UNLOCKED';
+    el.querySelector('span').textContent = list.map((x) => x.name).join(' · ');
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    [659, 784, 988, 1319].forEach((f, i) => Sfx.tone(f, 0.1, { at: i * 0.08, vol: 0.04 }));
+    Sfx.tone(1568, 0.3, { at: 0.34, vol: 0.035, type: 'triangle' });
+  }
+  function grant(ids) {
+    const have = achMap();
+    const fresh = ids.filter((id) => !have[id]);
+    if (!fresh.length) return;
+    const now = new Date().toISOString();
+    fresh.forEach((id) => { have[id] = now; achSeen[id] = now; });
+    lib.settings.achievements = have;
+    celebrate(fresh.map((id) => ACHIEVEMENTS.find((a) => a.id === id)));
+    achSaving = achSaving.then(() => api('settings', { achievements: have })).catch(() => {});
+  }
+  function checkAchievements() {
+    if (!lib.games) return;
+    const x = libStats();
+    grant(ACHIEVEMENTS.filter((a) => a.test(x)).map((a) => a.id));
+  }
+  function unlock(id) { grant([id]); }
+
+  function statsMenu() {
+    const x = libStats();
+    const wrap = document.createElement('div');
+    wrap.className = 'stats';
+    const top = document.createElement('div');
+    top.className = 'd-stats';
+    const cell = (label, value) => {
+      const c = document.createElement('div');
+      const b = document.createElement('b'); b.textContent = label;
+      const v = document.createElement('span'); v.textContent = value;
+      c.append(b, v); top.append(c);
+    };
+    cell('PLAY TIME', fmtTime(x.total / 60));
+    cell('GAMES PLAYED', `${x.played} of ${x.count}`);
+    cell('CONSOLES', String(x.systems));
+    cell('ACHIEVEMENTS', `${unlockedCount()} / ${ACHIEVEMENTS.length}`);
+    const most = [...lib.games].filter((g) => g.playtime > 0).sort((a, b) => b.playtime - a.playtime).slice(0, 5);
+    const h1 = document.createElement('h3'); h1.textContent = 'MOST PLAYED';
+    const ol = document.createElement('ol'); ol.className = 'top';
+    if (!most.length) { const li = document.createElement('li'); li.textContent = 'Nothing yet. Play something!'; ol.append(li); }
+    const max = most[0]?.playtime || 1;
+    for (const g of most) {
+      const li = document.createElement('li');
+      const n = document.createElement('span'); n.textContent = g.name;
+      const t = document.createElement('em'); t.textContent = fmtTime(g.playtime / 60);
+      const bar = document.createElement('i'); bar.style.width = `${Math.max(4, (g.playtime / max) * 100)}%`;
+      li.append(n, t, bar); ol.append(li);
+    }
+    const h2 = document.createElement('h3'); h2.textContent = 'ACHIEVEMENTS';
+    const grid = document.createElement('div'); grid.className = 'ach-grid';
+    for (const a of ACHIEVEMENTS) {
+      const got = achMap()[a.id];
+      const d = document.createElement('div');
+      d.className = got ? 'got' : '';
+      const i = document.createElement('i'); i.textContent = got ? a.icon : '?';
+      const b = document.createElement('b'); b.textContent = a.name;
+      const s = document.createElement('span'); s.textContent = got ? `${a.desc} · ${fmtDate(got)}` : a.desc;
+      d.append(i, b, s); grid.append(d);
+    }
+    const note = document.createElement('p'); note.className = 'fine';
+    note.textContent = 'Play time counts games played with the built-in emulators and external emulators. Steam keeps its own clock (see each game).';
+    wrap.append(top, h1, ol, h2, grid, note);
+    openMenu({ title: 'STATS', wide: true, content: wrap, items: [{ label: 'Back', act: () => mainMenu(8) }], onCancel: () => {} });
+  }
+
+  // ------------------------------------------------------------------ backups and the handheld
+  function folderMenu(title, folder, now, fn) {
+    if (!folder) { fn(false, true); return; }
+    openMenu({ title, text: 'Folder: ' + folder, items: [
+      { label: now, act: () => fn(false, false) },
+      { label: 'Change folder…', act: () => fn(false, true) },
+      { label: 'Back', act: () => mainMenu(0) },
+    ] });
+  }
+  async function backupSaves(auto, choose = false) {
+    if (!auto) { closeMenu(); showBusy('Backing up your saves'); }
+    try {
+      const r = await api('backup-saves', auto ? { auto: '1' } : choose ? { choose: '1' } : {});
+      if (r.cancelled || r.skipped) return;
+      backupFolder = r.base;
+      if (!auto) toast(`Backed up ${r.files} file${r.files === 1 ? '' : 's'} to ${r.folder}`);
+      unlock('safe');
+    } catch (e) { if (!auto) { Sfx.error(); toast(e.message, true); } }
+    finally { if (!auto) hideBusy(); }
+  }
+
+  // 24-bit BMP (bottom-up rows padded to 4 bytes) of a cover, as hex, for the Pocket's game list
+  function bmpHex(img, W = 60, H = 50) {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    const r = Math.max(W / img.width, H / img.height);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(img, (W - img.width * r) / 2, (H - img.height * r) / 2, img.width * r, img.height * r);
+    const px = c.getImageData(0, 0, W, H).data;
+    const row = (W * 3 + 3) & ~3, size = 54 + row * H;
+    const b = new Uint8Array(size), dv = new DataView(b.buffer);
+    b[0] = 0x42; b[1] = 0x4d; dv.setUint32(2, size, true); dv.setUint32(10, 54, true);
+    dv.setUint32(14, 40, true); dv.setInt32(18, W, true); dv.setInt32(22, H, true);
+    dv.setUint16(26, 1, true); dv.setUint16(28, 24, true); dv.setUint32(34, row * H, true);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const s = ((H - 1 - y) * W + x) * 4, d = 54 + y * row + x * 3;
+        b[d] = px[s + 2]; b[d + 1] = px[s + 1]; b[d + 2] = px[s];
+      }
+    }
+    let hex = '';
+    for (const v of b) hex += (v < 16 ? '0' : '') + v.toString(16);
+    return hex;
+  }
+  const loadImage = (src) => new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
+
+  async function sendToPocket(_auto, choose = false) {
+    const games = lib.games.filter((g) => g.type === 'rom' && ['gb', 'gbc', 'nes'].includes(g.system));
+    if (!games.length) { toast('No Game Boy, Game Boy Color or NES games to send.', true); return; }
+    closeMenu();
+    showBusy(`Preparing ${games.length} label${games.length === 1 ? '' : 's'}`);
+    try {
+      const labels = {};
+      for (const g of games) {
+        if (!g.cover) continue;
+        const img = await loadImage(coverUrl(g.cover));
+        if (img) labels[g.id] = bmpHex(img);
+      }
+      showBusy('Copying to the SD card');
+      const r = await api('pocket-sync', { labels, ...(choose ? { choose: '1' } : {}) });
+      if (r.cancelled) return;
+      pocketFolder = r.folder;
+      const parts = [`${r.copied} new game${r.copied === 1 ? '' : 's'}`];
+      if (r.savesToSd) parts.push(`${r.savesToSd} save${r.savesToSd === 1 ? '' : 's'} to the SD card`);
+      if (r.savesToPc) parts.push(`${r.savesToPc} save${r.savesToPc === 1 ? '' : 's'} from the handheld`);
+      if (r.missing) parts.push(`${r.missing} ROM file${r.missing === 1 ? '' : 's'} not found`);
+      toast(`Handheld synced: ${parts.join(', ')}.`);
+      unlock('pocket');
+    } catch (e) { Sfx.error(); toast(e.message, true); }
+    finally { hideBusy(); }
   }
 
   // ------------------------------------------------------------------ SteamGridDB gallery
@@ -1285,6 +1483,7 @@ import { createGfx } from './gfx.js';
         if (r && (r.result.added || r.result.removed)) setLibrary(r);
       }
       Sfx.boot();
+      backupSaves(true); // once a day, if a backup folder was picked
       // dev only: ?consoleTest=snes renders that console with a cartridge inserted
       const ct = new URLSearchParams(location.search).get('consoleTest');
       if (ct) {

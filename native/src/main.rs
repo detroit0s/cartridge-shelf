@@ -836,6 +836,8 @@ fn state_json(st: &State) -> Value {
         "firstRun": st.first_run,
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
+        "backupFolder": config(&st.paths)["backupFolder"],
+        "pocketFolder": config(&st.paths)["pocketFolder"],
         "models": fs::read_dir(&st.paths.models).map(|rd| rd.flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| { let l = n.to_lowercase(); l.ends_with(".glb") || l == "models.json" })
@@ -862,11 +864,40 @@ fn save_path(paths: &Paths, id: &str) -> Res<PathBuf> {
     Ok(paths.data.join("saves").join(format!("{id}.sav")))
 }
 
+fn from_hex(hex: &str) -> Option<Vec<u8>> {
+    if hex.len() % 2 != 0 || hex.len() > 0x100000 {
+        return None;
+    }
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).ok()).collect()
+}
+
+/// Copy every file under `src` into `dst` (keeping sub-folders). Returns how many files were copied.
+fn copy_tree(src: &Path, dst: &Path) -> Res<usize> {
+    let Ok(rd) = fs::read_dir(src) else { return Ok(0) };
+    let mut n = 0;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            n += copy_tree(&p, &dst.join(e.file_name()))?;
+        } else {
+            fs::create_dir_all(dst).map_err(|e| format!("Can't write the backup: {e}"))?;
+            fs::copy(&p, dst.join(e.file_name())).map_err(|e| format!("Can't write the backup: {e}"))?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<UserEvent>>) -> Res<Value> {
     let id = s(body, "id");
     match name {
         "library" => Ok(state_json(st)),
         "ping" => Ok(json!({"ok": true})),
+        "client-log" => {
+            let msg: String = s(body, "msg").chars().take(800).collect();
+            log(&st.paths, &format!("ui error: {msg}"));
+            Ok(json!({"ok": true}))
+        }
         "quit" => {
             if let Some(p) = proxy { let _ = p.send_event(UserEvent::Quit); }
             Ok(json!({"ok": true}))
@@ -971,6 +1002,104 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             fs::write(&p, bytes).map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true }))
+        }
+        // copy saves and save states into a folder the user picked (a USB stick, OneDrive, ...)
+        "backup-saves" => {
+            let mut cfg = config(&st.paths);
+            let mut folder = PathBuf::from(s(&cfg, "backupFolder"));
+            if s(body, "choose") == "1" || folder.as_os_str().is_empty() || !folder.is_dir() {
+                if s(body, "auto") == "1" {
+                    return Ok(json!({"skipped": true}));
+                }
+                let Some(p) = rfd::FileDialog::new().set_title("Where should save backups go?").pick_folder() else {
+                    return Ok(json!({"cancelled": true}));
+                };
+                folder = p;
+                cfg["backupFolder"] = json!(folder.to_string_lossy());
+            }
+            let now_secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+            let last = cfg.get("lastBackupSecs").and_then(|v| v.as_i64()).unwrap_or(0);
+            if s(body, "auto") == "1" && now_secs - last < 86400 {
+                return Ok(json!({"skipped": true}));
+            }
+            let stamp = now_iso().replace(':', "-").replace('T', " ").trim_end_matches('Z').to_string();
+            let root = folder.join("Cartridge Shelf backups");
+            let dest = root.join(&stamp);
+            let mut n = 0;
+            for area in ["saves", "states"] {
+                n += copy_tree(&st.paths.data.join(area), &dest.join(area))?;
+            }
+            // keep the 10 newest backups
+            if let Ok(rd) = fs::read_dir(&root) {
+                let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+                dirs.sort();
+                while dirs.len() > 10 {
+                    let _ = fs::remove_dir_all(dirs.remove(0));
+                }
+            }
+            cfg["lastBackupSecs"] = json!(now_secs);
+            write_json(&st.paths.cfg, &cfg);
+            Ok(json!({"files": n, "folder": dest.to_string_lossy(), "base": folder.to_string_lossy()}))
+        }
+        // Cartridge Pocket: copy GB/GBC/NES games and labels to the SD card, sync battery saves both ways
+        "pocket-sync" => {
+            let mut cfg = config(&st.paths);
+            let mut sd = PathBuf::from(s(&cfg, "pocketFolder"));
+            if s(body, "choose") == "1" || sd.as_os_str().is_empty() || !sd.is_dir() {
+                let Some(p) = rfd::FileDialog::new().set_title("Pick the Cartridge Pocket SD card (its top folder)").pick_folder() else {
+                    return Ok(json!({"cancelled": true}));
+                };
+                sd = p;
+                cfg["pocketFolder"] = json!(sd.to_string_lossy());
+                write_json(&st.paths.cfg, &cfg);
+            }
+            let games_dir = sd.join("GAMES");
+            let saves_dir = sd.join("SAVES");
+            fs::create_dir_all(&games_dir).map_err(|e| format!("Can't write to the SD card: {e}"))?;
+            fs::create_dir_all(&saves_dir).map_err(|e| e.to_string())?;
+            let labels = body.get("labels").cloned().unwrap_or(json!({}));
+            let (mut copied, mut to_sd, mut to_pc, mut skipped) = (0, 0, 0, 0);
+            let list: Vec<Value> = st.lib["games"].as_array().cloned().unwrap_or_default();
+            for g in list.iter().filter(|g| s(g, "type") == "rom" && ["gb", "gbc", "nes"].contains(&s(g, "system").as_str())) {
+                let rom = PathBuf::from(s(g, "path"));
+                let (Some(fname), Some(stem)) = (rom.file_name(), rom.file_stem()) else { continue };
+                if !rom.is_file() {
+                    skipped += 1;
+                    continue;
+                }
+                let dst = games_dir.join(fname);
+                let same = fs::metadata(&dst).ok().map(|m| m.len()) == fs::metadata(&rom).ok().map(|m| m.len());
+                if !same {
+                    fs::copy(&rom, &dst).map_err(|e| format!("Copying {} failed: {e}", s(g, "name")))?;
+                    copied += 1;
+                }
+                let gid = s(g, "id");
+                if let Some(hex) = labels.get(&gid).and_then(|v| v.as_str()) {
+                    if let Some(bytes) = from_hex(hex) {
+                        let _ = fs::write(games_dir.join(format!("{}.bmp", stem.to_string_lossy())), bytes);
+                    }
+                }
+                // battery save: the newer file wins
+                let pc = save_path(&st.paths, &gid)?;
+                let pk = saves_dir.join(format!("{}.sav", stem.to_string_lossy()));
+                let mt = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+                match (mt(&pc), mt(&pk)) {
+                    (Some(a), Some(b)) if a > b + Duration::from_secs(2) => { fs::copy(&pc, &pk).map_err(|e| e.to_string())?; to_sd += 1; }
+                    (Some(a), Some(b)) if b > a + Duration::from_secs(2) => {
+                        let _ = fs::copy(&pc, pc.with_extension("sav.bak"));
+                        fs::copy(&pk, &pc).map_err(|e| e.to_string())?;
+                        to_pc += 1;
+                    }
+                    (Some(_), None) => { fs::copy(&pc, &pk).map_err(|e| e.to_string())?; to_sd += 1; }
+                    (None, Some(_)) => {
+                        if let Some(d) = pc.parent() { let _ = fs::create_dir_all(d); }
+                        fs::copy(&pk, &pc).map_err(|e| e.to_string())?;
+                        to_pc += 1;
+                    }
+                    _ => {}
+                }
+            }
+            Ok(json!({"copied": copied, "savesToSd": to_sd, "savesToPc": to_pc, "missing": skipped, "folder": sd.to_string_lossy()}))
         }
         "add-playtime" => {
             let secs = body.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(0.0, 86400.0) as i64;
@@ -1078,7 +1207,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "achievements"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
@@ -1265,7 +1394,7 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             return;
         }
         let mut body = String::new();
-        let _ = req.as_reader().take(1024 * 1024).read_to_string(&mut body);
+        let _ = req.as_reader().take(32 * 1024 * 1024).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
         let mut st = state.lock().unwrap();
         let (code, out) = match api(&mut st, name, &body, proxy) {

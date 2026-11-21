@@ -389,16 +389,30 @@ const actionsForKey = (code) => ACTIONS.map(([a]) => a).filter((a) => boundTo(KE
 function readPads() {
   const pressed = new Set();
   let ax = 0, ay = 0;
-  for (const p of navigator.getGamepads ? navigator.getGamepads() : []) {
-    if (!p) continue;
+  const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected);
+  // NES with two controllers: the second one is player 2; otherwise every controller is player 1
+  const two = SYSTEM === 'nes' && pads.length >= 2;
+  for (const p of two ? pads.slice(0, 1) : pads) {
     p.buttons.forEach((b, i) => { if (b && b.pressed) pressed.add(i); });
     if (Math.abs(p.axes[0] || 0) > Math.abs(ax)) ax = p.axes[0];
     if (Math.abs(p.axes[1] || 0) > Math.abs(ay)) ay = p.axes[1];
   }
-  return { pressed, ax, ay };
+  let p2 = 0;
+  if (two) {
+    const p = pads[1];
+    const on = new Set();
+    p.buttons.forEach((b, i) => { if (b && b.pressed) on.add(i); });
+    for (const a of GAME_BTNS) if ((PAD[a] || []).some((i) => on.has(i))) p2 |= BTN[a];
+    if ((p.axes[0] || 0) < -0.5) p2 |= BTN.LEFT;
+    if ((p.axes[0] || 0) > 0.5) p2 |= BTN.RIGHT;
+    if ((p.axes[1] || 0) < -0.5) p2 |= BTN.UP;
+    if ((p.axes[1] || 0) > 0.5) p2 |= BTN.DOWN;
+  }
+  return { pressed, ax, ay, p2, two };
 }
 
 let prevPad = new Set();
+let twoPlayers = false;
 let prevActions = new Set();
 function gameInput(pad) {
   let b = 0;
@@ -412,6 +426,8 @@ function gameInput(pad) {
   if (pad.ay < -0.5) active.add('UP');
   if (pad.ay > 0.5) active.add('DOWN');
   for (const a of GAME_BTNS) if (active.has(a)) b |= BTN[a];
+  if (pad.two !== twoPlayers) { twoPlayers = pad.two; toast(twoPlayers ? 'Controller 2 is player 2' : 'One controller: player 1 only'); }
+  b |= (pad.p2 || 0) << 16;
   // edges from the controller (keyboard edges are handled in keydown)
   const padOnly = (a) => (PAD[a] || []).some((i) => pad.pressed.has(i) && !prevPad.has(i));
   if (padOnly('MENU')) openMenu();
