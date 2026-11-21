@@ -1,6 +1,7 @@
 // Cartridge Shelf player: runs the built-in Game Boy / Color, NES and GBA cores (cores/ -> WebAssembly)
 // and adds the comfort features: pause menu, save states, resume, screen / sound / control options.
 import { powerOn } from '/poweron.js';
+import { NetLink } from '/netplay.js';
 
 const q = new URLSearchParams(location.search);
 const SYSTEM = q.get('system');            // gb | gbc | nes | gba
@@ -183,6 +184,7 @@ function saveBytes() {
   return len ? u8().slice(ex.save_ptr(), ex.save_ptr() + len) : null;
 }
 async function flushSave() {
+  if (net.guestGame) return; // while joined, the cartridge save belongs to the host's game
   const b = saveBytes();
   if (!b) return;
   const hex = toHex(b);
@@ -249,6 +251,7 @@ function applySnap(s) {
 }
 async function loadState(slot, { quiet = false } = {}) {
   if (busyState) return false;
+  if (net.on && !net.host) { toast('Only the host can load a state during online play'); return false; }
   busyState = true;
   try {
     const meta = await readMeta(slot);
@@ -262,6 +265,7 @@ async function loadState(slot, { quiet = false } = {}) {
     undoSnap = makeSnap();
     applySnap({ bytes, rp: meta.rp || 0, rl: meta.rl || 0, len: meta.len || bytes.length });
     if (!quiet) toast(slot === 0 ? 'Continuing where you left off' : `Loaded slot ${slot}`);
+    netResync();
     return true;
   } catch (e) {
     toast('Could not load the state: ' + e.message, 4000);
@@ -339,9 +343,26 @@ function applyVideo() {
 
 // ======================================================================= DS extras
 let lidClosed = false, micOn = false;
+// stylus / mic / lid go through one word so online play can send them with the buttons:
+// bit 31 pen down, bits 8-15 x, 0-7 y, bit 30 mic, bit 29 lid closed
+let touchWord = 0;
+const extraWord = () => (touchWord | (micOn ? 1 << 30 : 0) | (lidClosed ? 1 << 29 : 0)) >>> 0;
+function setTouch(x, y, down) {
+  touchWord = down ? (0x80000000 | (x << 8) | y) >>> 0 : 0;
+  if (!net.on) ex.set_touch(x, y, down);
+}
+let appliedExtra = 0;
+function applyExtra(w) {
+  if (w === appliedExtra) return;
+  const was = appliedExtra;
+  appliedExtra = w;
+  if ((w & 0x80000000) || (was & 0x80000000)) ex.set_touch((w >> 8) & 255, w & 255, w & 0x80000000 ? 1 : 0);
+  if ((w ^ was) & (1 << 30)) ex.set_mic(w & (1 << 30) ? 1 : 0);
+  if ((w ^ was) & (1 << 29)) ex.set_lid(w & (1 << 29) ? 1 : 0);
+}
 function toggleLid() {
   lidClosed = !lidClosed;
-  ex.set_lid(lidClosed ? 1 : 0);
+  if (!net.on) ex.set_lid(lidClosed ? 1 : 0);
   canvas.style.filter = lidClosed ? 'brightness(0.25)' : '';
   toast(lidClosed ? 'Lid closed (press again to open)' : 'Lid opened');
 }
@@ -367,14 +388,14 @@ if (DS) {
     if (!t) return;
     touching = true;
     canvas.setPointerCapture(e.pointerId);
-    ex.set_touch(t[0], t[1], 1);
+    setTouch(t[0], t[1], 1);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (!touching) return;
     const t = touchAt(e);
-    if (t) ex.set_touch(t[0], t[1], 1);
+    if (t) setTouch(t[0], t[1], 1);
   });
-  const lift = () => { if (touching) { touching = false; ex.set_touch(0, 0, 0); } };
+  const lift = () => { if (touching) { touching = false; setTouch(0, 0, 0); } };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
 }
@@ -439,7 +460,7 @@ function gameInput(pad) {
     if (padOnly('LID')) toggleLid();
     if (padOnly('SWAPSCR')) swapScreens();
     const mic = active.has('MIC');
-    if (mic !== micOn) { micOn = mic; ex.set_mic(mic ? 1 : 0); }
+    if (mic !== micOn) { micOn = mic; if (!net.on) ex.set_mic(mic ? 1 : 0); }
   }
   if (S.ffMode === 'toggle' && padOnly('FF')) { ffToggled = !ffToggled; }
   const fast = S.ffMode === 'toggle' ? ffToggled : active.has('FF');
@@ -448,6 +469,7 @@ function gameInput(pad) {
 }
 
 addEventListener('keydown', (e) => {
+  if (netPanelOpen()) { if (e.key === 'Escape') { e.preventDefault(); closeNetPanel(true); } return; } // typing a code
   if (e.key === 'F10') { e.preventDefault(); eject(); return; }
   if (capture) { e.preventDefault(); captureKey(e.code); return; }
   if (menuOpen()) { e.preventDefault(); menuKey(e.code); return; }
@@ -467,6 +489,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => heldKeys.delete(e.code));
 function pauseForBackground() {
   heldKeys.clear();
+  if (net.on || netPanelOpen()) return; // pausing would freeze your friend's game too
   if (S.pauseOnBlur && running && !menuOpen() && !leaving) openMenu('Paused while the window is in the background');
 }
 addEventListener('blur', pauseForBackground);
@@ -491,6 +514,7 @@ function openMenu(note) {
   menuNote = typeof note === 'string' ? note : '';
   heldKeys.clear();
   clearAudio();
+  netPaused(true);
   push(mainPage);
   $('#menu').classList.add('open');
   document.body.classList.remove('hide-cursor');
@@ -501,6 +525,7 @@ function closeMenu() {
   $('#menu').classList.remove('open');
   document.body.classList.add('hide-cursor');
   heldKeys.clear();
+  if (!netPanelOpen()) netPaused(false);
 }
 async function push(build) {
   const entry = { build, sel: 0, page: null };
@@ -643,10 +668,11 @@ function mainPage() {
     sub: menuNote || NAME,
     items: [
       { label: 'Resume', act: closeMenu },
+      { label: 'Play online', value: net.on ? (net.host ? 'hosting' : 'joined') : '▸', dim: !net.on, act: () => push(onlinePage) },
       { label: 'Save state', value: '▸', dim: true, act: () => push(() => slotsPage('save')) },
-      { label: 'Load state', value: '▸', dim: true, act: () => push(() => slotsPage('load')) },
+      { label: 'Load state', value: '▸', dim: true, disabled: net.on && !net.host, act: () => push(() => slotsPage('load')) },
       { label: 'Take screenshot', act: async () => { closeMenu(); await new Promise(requestAnimationFrame); screenshot(); } },
-      { label: 'Reset game', value: '▸', dim: true, act: () => push(resetPage) },
+      { label: 'Reset game', value: '▸', dim: true, disabled: net.on && !net.host, act: () => push(resetPage) },
       { label: 'Screen', value: '▸', dim: true, act: () => push(videoPage) },
       { label: 'Sound', value: '▸', dim: true, act: () => push(soundPage) },
       { label: 'Controls', value: '▸', dim: true, act: () => push(controlsPage) },
@@ -678,7 +704,7 @@ async function slotsPage(mode) {
     };
   });
   if (mode === 'load' && undoSnap) {
-    items.push({ label: 'Undo last load', act: () => { const cur = makeSnap(); applySnap(undoSnap); undoSnap = cur; closeMenu(); toast('Went back to before the load'); } });
+    items.push({ label: 'Undo last load', act: () => { const cur = makeSnap(); applySnap(undoSnap); undoSnap = cur; closeMenu(); toast('Went back to before the load'); netResync(); } });
   }
   return {
     title: mode === 'save' ? 'SAVE STATE' : 'LOAD STATE',
@@ -702,6 +728,7 @@ function resetPage() {
           clearAudio();
           closeMenu();
           toast('Game reset');
+          netResync();
         } },
     ],
   };
@@ -807,6 +834,381 @@ async function resumePage() {
   };
 }
 
+// ======================================================================= online play
+// Lockstep: both PCs run exactly the same frames with exactly the same inputs. Each side sends
+// its input a few frames ahead (the input delay); a frame only runs once both inputs for it are in.
+// The host sends its whole game state at the start, so the friend doesn't need a matching save.
+const NES2P = SYSTEM === 'nes';
+const net = {
+  on: false, host: false, link: null, ready: false, epoch: 0,
+  f: 0, sent: 0, D: 3, acc: 0,
+  local: new Map(), remote: new Map(), myHash: new Map(), theirHash: new Map(),
+  waitSince: 0, remotePaused: false, guestGame: false, rx: null, rtts: [], pauseSent: false,
+};
+let romHashCache = '';
+function romHash() {
+  if (romHashCache) return romHashCache;
+  let h = 0x811C9DC5;
+  const step = romBytes.length > 8e6 ? 7 : 1; // big DS ROMs: sample every 7th byte (plus the length)
+  for (let i = 0; i < romBytes.length; i += step) h = Math.imul(h ^ romBytes[i], 0x01000193) >>> 0;
+  return (romHashCache = `${romBytes.length.toString(16)}-${h.toString(16)}`);
+}
+function fbHash() {
+  const fb = new Uint8Array(ex.memory.buffer, ex.framebuffer(), W * H * 4);
+  let h = 0x811C9DC5;
+  for (let i = 0; i < fb.length; i++) h = Math.imul(h ^ fb[i], 0x01000193) >>> 0;
+  return h;
+}
+const netStatusEl = () => $('#net-status');
+function netStatus(text) {
+  const el = netStatusEl();
+  if (el.textContent !== text) el.textContent = text;
+  el.classList.toggle('show', !!text);
+}
+function netBadge() {
+  const b = $('#net-badge');
+  b.textContent = net.on ? `ONLINE · ${net.host ? 'HOST' : 'GUEST'}${NES2P ? ` · PLAYER ${net.host ? 1 : 2}` : ' · SHARED CONTROLS'} · DELAY ${net.D}` : '';
+  b.classList.toggle('show', net.on);
+}
+function netResetQueues() {
+  net.local.clear(); net.remote.clear(); net.myHash.clear(); net.theirHash.clear();
+  for (let k = net.f; k < net.f + net.D; k++) { net.local.set(k, [0, 0]); net.remote.set(k, [0, 0]); }
+  net.sent = net.f + net.D;
+  net.acc = 0;
+  net.waitSince = 0;
+}
+function netSendInput(f, b, x) {
+  net.link?.sendBinary(new Uint32Array([1 | ((net.epoch & 0xFFFFFF) << 8), f, b >>> 0, x >>> 0]).buffer);
+}
+/** Run as many lockstep frames as are due and ready. Returns how many ran. */
+function netStep(dt, b) {
+  if (!net.ready) {
+    netStatus(net.rx ? `Receiving the game… ${Math.floor(100 * net.rx.got / Math.max(1, net.rx.meta.size))}%` : (net.host ? 'Your friend is joining…' : 'Waiting for the host…'));
+    return 0;
+  }
+  net.acc = Math.min(net.acc + dt * FPS, 4);
+  const extra = extraWord();
+  let ran = 0;
+  while (net.acc >= 1 && ran < 3) {
+    while (net.sent <= net.f + net.D) {
+      net.local.set(net.sent, [b, extra]);
+      netSendInput(net.sent, b, extra);
+      net.sent++;
+    }
+    const r = net.remote.get(net.f);
+    if (!r) break;
+    const l = net.local.get(net.f) || [0, 0];
+    const [p1, p2] = net.host ? [l, r] : [r, l];
+    // NES: the friend is controller 2. Other consoles: both control the game together.
+    const buttons = NES2P ? (p1[0] & 0xFFFF | ((p2[0] & 0xFFFF) << 16)) >>> 0 : (p1[0] | p2[0]) >>> 0;
+    const pen = p1[1] & 0x80000000 ? p1[1] : (p2[1] & 0x80000000 ? p2[1] : 0);
+    ex.set_buttons(buttons);
+    applyExtra((pen & 0x8000FFFF | ((p1[1] | p2[1]) & (3 << 29))) >>> 0);
+    ex.run_frame();
+    pumpAudio(false);
+    net.local.delete(net.f);
+    net.remote.delete(net.f);
+    if (net.f % 120 === 0) netCheckHash(net.f);
+    net.f++;
+    net.acc -= 1;
+    ran++;
+  }
+  if (ran) { net.waitSince = 0; netStatus(''); }
+  else if (net.acc >= 1) {
+    if (!net.waitSince) net.waitSince = performance.now();
+    if (performance.now() - net.waitSince > 400) netStatus(net.remotePaused ? 'Your friend opened their menu…' : 'Waiting for your friend…');
+  }
+  return ran;
+}
+function netCheckHash(f) {
+  const h = fbHash();
+  net.myHash.set(f, h);
+  net.link?.send({ t: 'hash', e: net.epoch, f, h });
+  netCompare(f);
+  for (const k of net.myHash.keys()) if (k < f - 1200) net.myHash.delete(k);
+  for (const k of net.theirHash.keys()) if (k < f - 1200) net.theirHash.delete(k);
+}
+function netCompare(f) {
+  if (!net.myHash.has(f) || !net.theirHash.has(f)) return;
+  const same = net.myHash.get(f) === net.theirHash.get(f);
+  net.myHash.delete(f); net.theirHash.delete(f);
+  if (same) return;
+  toast('The two games drifted apart. Syncing again…');
+  if (net.host) netSendState(); else net.link?.send({ t: 'resync' });
+}
+async function netSendState() {
+  if (!net.on || !net.host || !net.link) return;
+  net.ready = false;
+  net.epoch++;
+  const snap = makeSnap();
+  const data = new Uint8Array(await gzip(snap.bytes));
+  const link = net.link;
+  if (!link) return;
+  link.send({ t: 'state', e: net.epoch, f: net.f, D: net.D, rp: snap.rp, rl: snap.rl, len: snap.len, size: data.length, extra: appliedExtra });
+  const CH = 60000;
+  for (let o = 0; o < data.length; o += CH) {
+    await link.drain();
+    const part = data.subarray(o, o + CH);
+    const buf = new Uint8Array(part.length + 1);
+    buf[0] = 2;
+    buf.set(part, 1);
+    link.sendBinary(buf.buffer);
+  }
+  netResetQueues();
+}
+function netResync() { if (net.on && net.host && net.ready) netSendState(); }
+async function netReceiveState() {
+  const { meta: m, parts } = net.rx;
+  const all = new Uint8Array(m.size);
+  let o = 0;
+  for (const p of parts) { all.set(p, o); o += p.length; }
+  const bytes = new Uint8Array(await gunzip(all));
+  const rp = ex.rom_ptr ? ex.rom_ptr() : 0, rl = ex.rom_len ? ex.rom_len() : 0;
+  if ((m.rl || 0) !== rl) { netLeave('The cartridges don\'t match, so the game can\'t be shared.'); return; }
+  // our own copy of the cartridge goes where the host's core keeps it
+  const rom = rl ? u8().slice(rp, rp + rl) : null;
+  applySnap({ bytes, rp: m.rp || 0, rl: m.rl || 0, len: m.len });
+  if (rom) u8().set(rom, m.rp);
+  net.guestGame = true;
+  net.epoch = m.e;
+  net.f = m.f;
+  net.D = m.D;
+  appliedExtra = m.extra >>> 0;
+  net.rx = null;
+  netResetQueues();
+  net.ready = true;
+  netBadge();
+  net.link?.send({ t: 'ready', e: m.e });
+}
+function netPaused(on) {
+  if (!net.on || net.pauseSent === on) return;
+  net.pauseSent = on;
+  net.link?.send({ t: 'pause', on });
+}
+
+function makeLink() {
+  const link = new NetLink({
+    onOpen: () => { if (net.link === link) netOpened(); },
+    onJson: (m) => { if (net.link === link) netJson(m); },
+    onBinary: (b) => { if (net.link === link) netBinary(b); },
+    onClose: () => { if (net.link === link) { net.link = null; netEnded(net.byeWhy || 'Your friend left the online game.'); } },
+    onFail: () => { if (net.link === link) { net.link = null; panelMsg('Could not connect. One of your networks may block direct connections; trying from another network (or a phone hotspot) often helps.', true); } },
+  });
+  return link;
+}
+function netOpened() {
+  net.on = true;
+  net.ready = false;
+  net.remotePaused = false;
+  net.pauseSent = false;
+  net.byeWhy = '';
+  closeNetPanel();
+  netBadge();
+  if (!net.host) net.link.send({ t: 'hello', rom: romHash(), sig: coreSig, sys: SYSTEM });
+}
+function netJson(m) {
+  switch (m.t) {
+    case 'hello': {
+      if (!net.host) return;
+      let why = '';
+      if (m.sys !== SYSTEM) why = 'Your friend opened a game for a different console.';
+      else if (m.rom !== romHash()) why = 'Your friend has a different version of this game (the ROM files don\'t match).';
+      else if (m.sig !== coreSig) why = 'You have different versions of Cartridge Shelf. Update both and try again.';
+      if (why) { net.link.send({ t: 'bye', why }); setTimeout(() => netLeave(why), 300); return; }
+      net.rtts = [];
+      net.link.send({ t: 'ping', at: performance.now() });
+      break;
+    }
+    case 'ping': net.link.send({ t: 'pong', at: m.at }); break;
+    case 'pong': {
+      net.rtts.push(performance.now() - m.at);
+      if (net.rtts.length < 4) { net.link.send({ t: 'ping', at: performance.now() }); break; }
+      const rtt = net.rtts.sort((a, b) => a - b)[1];
+      net.D = Math.max(2, Math.min(8, Math.ceil(rtt / 2 / (1000 / FPS)) + 1));
+      netBadge();
+      netSendState();
+      break;
+    }
+    case 'state':
+      net.ready = false;
+      net.rx = { meta: m, parts: [], got: 0 };
+      break;
+    case 'ready':
+      if (net.host && m.e === net.epoch) {
+        net.ready = true;
+        netStatus('');
+        toast(NES2P ? 'Your friend joined as player 2!' : 'Your friend joined! You both control the game.', 3500);
+      }
+      break;
+    case 'pause': net.remotePaused = !!m.on; break;
+    case 'hash':
+      if (m.e !== net.epoch) break;
+      net.theirHash.set(m.f, m.h);
+      netCompare(m.f);
+      break;
+    case 'resync': if (net.host && net.ready) netSendState(); break;
+    case 'bye': net.byeWhy = m.why || ''; break;
+  }
+}
+function netBinary(buf) {
+  const head = new Uint8Array(buf, 0, 1)[0];
+  if (head === 1) {
+    const a = new Uint32Array(buf);
+    if ((a[0] >>> 8) !== (net.epoch & 0xFFFFFF) || !net.ready) return;
+    if (a[1] >= net.f) net.remote.set(a[1], [a[2], a[3]]);
+  } else if (head === 2 && net.rx) {
+    const part = new Uint8Array(buf, 1);
+    net.rx.parts.push(part);
+    net.rx.got += part.length;
+    if (net.rx.got >= net.rx.meta.size) netReceiveState().catch((e) => netLeave('Could not receive the game: ' + e.message));
+  }
+}
+/** Leave on purpose (menu, eject) or because something went wrong (`why` is shown). */
+function netLeave(why) {
+  const link = net.link;
+  net.link = null;
+  if (link) { link.send({ t: 'bye', why: why && why !== 'left' ? why : 'Your friend left the online game.' }); setTimeout(() => link.close(), 200); }
+  netEnded(why === 'left' ? '' : why);
+}
+async function netEnded(msg) {
+  const wasOn = net.on, wasGuest = net.guestGame;
+  Object.assign(net, { on: false, ready: false, rx: null, remotePaused: false, pauseSent: false });
+  netStatus('');
+  netBadge();
+  // hand the stylus / mic / lid back to this PC
+  appliedExtra = 0;
+  if (ex) { if (DS) { ex.set_touch(0, 0, 0); ex.set_mic(micOn ? 1 : 0); ex.set_lid(lidClosed ? 1 : 0); } }
+  if (msg && wasOn) toast(msg, 5000);
+  if (wasGuest && !leaving) {
+    // back to your own game and your own save
+    bootCore();
+    try {
+      const s = await api('save-read', { id: GAME_ID });
+      if (s && s.data) { const b = fromHex(s.data); ex.load_save(copyIn(b), b.length); lastSave = s.data; }
+    } catch { /* no save yet */ }
+    clearAudio();
+    net.guestGame = false;
+    setTimeout(() => toast('Back to your own game'), msg ? 2500 : 0);
+  }
+}
+
+// ---------------------------------------------------------------- online menu and code panel
+function onlinePage() {
+  if (net.on) {
+    return {
+      title: 'PLAY ONLINE',
+      sub: net.ready ? `Connected. ${NES2P ? `You are player ${net.host ? 1 : 2}.` : 'You both control the game.'}` : 'Connecting…',
+      items: [
+        { label: 'Input delay', value: `${net.D} frames`, dim: true, disabled: true },
+        net.host && { label: 'Sync again', act: () => { closeMenu(); netSendState(); } },
+        { label: 'Leave online game', cls: 'danger', act: () => { closeMenu(); netLeave('left'); toast('You left the online game'); } },
+      ].filter(Boolean),
+    };
+  }
+  return {
+    title: 'PLAY ONLINE',
+    sub: (NES2P
+      ? 'Play with a friend over the internet. Your friend is player 2.'
+      : 'Play with a friend over the internet. You both control the game (great for taking turns or helping out).')
+      + ' They need the same game on their own shelf. You swap two codes (over Discord, WhatsApp...), no account needed.',
+    items: [
+      { label: 'Host: invite a friend', act: () => openNetPanel('host') },
+      { label: 'Join a friend\'s game', act: () => openNetPanel('join') },
+    ],
+  };
+}
+let netPanelMode = '';
+const netPanelOpen = () => !!netPanelMode;
+function panelMsg(text, err = false) {
+  const p = $('#n-msg');
+  if (!p) return;
+  p.textContent = text;
+  p.className = err ? 'err' : 'dim';
+}
+async function copyText(ta) {
+  try { await navigator.clipboard.writeText(ta.value); }
+  catch { ta.focus(); ta.select(); document.execCommand('copy'); }
+  panelMsg('Copied! Paste it to your friend.');
+}
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  e.append(...kids);
+  return e;
+}
+function closeNetPanel(cancel = false) {
+  if (!netPanelMode) return;
+  netPanelMode = '';
+  $('#net').classList.remove('open');
+  document.body.classList.add('hide-cursor');
+  if (cancel && net.link && !net.on) { const l = net.link; net.link = null; l.close(); }
+  if (!net.on) netPaused(false);
+}
+async function openNetPanel(mode) {
+  netPanelMode = mode;
+  stack.length = 0;
+  $('#menu').classList.remove('open');
+  $('#net').classList.add('open');
+  document.body.classList.remove('hide-cursor');
+  const body = $('#n-body');
+  const cancel = el('button', { textContent: 'Cancel', onclick: () => closeNetPanel(true) });
+  const msg = el('p', { id: 'n-msg', className: 'dim' });
+  if (net.link) { const l = net.link; net.link = null; l.close(); }
+  net.host = mode === 'host';
+  net.link = makeLink();
+  const link = net.link;
+  if (mode === 'host') {
+    $('#n-title').textContent = 'INVITE A FRIEND';
+    body.replaceChildren(el('p', { textContent: 'Making your invite code…' }), el('div', { className: 'row' }, cancel));
+    let code;
+    try { code = await link.invite({ sys: SYSTEM }); } catch (e) { body.replaceChildren(el('p', { className: 'err', textContent: 'Could not start: ' + e.message }), el('div', { className: 'row' }, cancel)); return; }
+    if (net.link !== link) return;
+    const inv = el('textarea', { readOnly: true, value: code, id: 'n-invite' });
+    const rep = el('textarea', { placeholder: 'Paste your friend\'s reply code here', id: 'n-reply' });
+    const go = el('button', { className: 'main', textContent: 'Connect', id: 'n-connect', onclick: async () => {
+      try { await link.accept(rep.value); panelMsg('Connecting…'); setTimeout(() => { if (net.link === link && !net.on) panelMsg('Still connecting… If nothing happens, check that your friend pasted your newest invite.', true); }, 15000); }
+      catch (e) { panelMsg(e.message, true); }
+    } });
+    body.replaceChildren(
+      el('div', { className: 'step', textContent: '1. SEND THIS INVITE TO YOUR FRIEND' }), inv,
+      el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy invite', onclick: () => copyText(inv) })),
+      el('div', { className: 'step', textContent: '2. PASTE THE REPLY THEY SEND BACK' }), rep,
+      el('div', { className: 'row' }, go, cancel), msg,
+      el('p', { className: 'dim', textContent: 'Your friend opens the same game on their shelf, then Menu → Play online → Join. The codes only work once, for this session.' }),
+    );
+    inv.focus(); inv.select();
+  } else {
+    $('#n-title').textContent = 'JOIN A FRIEND';
+    const inv = el('textarea', { placeholder: 'Paste the invite code from your friend here', id: 'n-invite' });
+    const make = el('button', { className: 'main', textContent: 'Make my reply', id: 'n-make', onclick: async () => {
+      make.disabled = true;
+      panelMsg('Making your reply code…');
+      try {
+        const r = await link.reply(inv.value, {});
+        if (net.link !== link) return;
+        if (r.invite.sys && r.invite.sys !== SYSTEM) { panelMsg('That invite is for a game on another console. Open the same game your friend is playing.', true); make.disabled = false; return; }
+        const rep = el('textarea', { readOnly: true, value: r.code, id: 'n-reply' });
+        body.replaceChildren(
+          el('div', { className: 'step', textContent: '2. SEND THIS REPLY BACK TO YOUR FRIEND' }), rep,
+          el('div', { className: 'row' }, el('button', { className: 'main', textContent: 'Copy reply', onclick: () => copyText(rep) }), cancel),
+          msg,
+          el('p', { className: 'dim', textContent: 'The game starts by itself as soon as your friend pastes it. Their game replaces yours while you play together; your own save is not touched.' }),
+        );
+        rep.focus(); rep.select();
+      } catch (e) { panelMsg(e.message, true); make.disabled = false; }
+    } });
+    body.replaceChildren(
+      el('div', { className: 'step', textContent: '1. PASTE YOUR FRIEND\'S INVITE' }), inv,
+      el('div', { className: 'row' }, make, cancel), msg,
+    );
+    inv.focus();
+  }
+}
+// used by the two-player test page (nettest.html)
+window.__netOpen = openNetPanel;
+window.__netState = () => ({ on: net.on, ready: net.ready, host: net.host, f: net.f, D: net.D, hash: ex ? fbHash() : 0, guestGame: net.guestGame });
+window.__netTest = { leave: () => netLeave('left'), extraFrame: () => ex.run_frame() /* forces a drift */ };
+
 // ======================================================================= eject
 let leaving = false;
 let running = false;
@@ -815,7 +1217,8 @@ async function eject() {
   if (leaving) return;
   leaving = true;
   closeMenu();
-  if (running && playedFrames > 600) {
+  netLeave('left');
+  if (running && playedFrames > 600 && !net.guestGame) {
     toast('Saving your progress…', 10000);
     await Promise.all([flushSave(), saveState(0, { quiet: true })]);
   }
@@ -887,9 +1290,17 @@ async function main() {
     const pad = readPads();
     if (capture) {
       for (const i of pad.pressed) if (!prevPad.has(i)) { capturePad(i); break; }
-    } else if (menuOpen()) {
-      menuPad(pad);
+    } else if (menuOpen() || netPanelOpen()) {
+      if (menuOpen()) menuPad(pad);
       prevActions = new Set();
+    } else if (net.on) {
+      const { b } = gameInput(pad);
+      $('#ff').style.display = 'none';
+      let n = 0;
+      try { n = netStep(dt, b); } catch (e) { console.error(e); return fallback('core crashed: ' + e.message); }
+      frames += n;
+      playedFrames += n;
+      if (n) draw();
     } else {
       const { b, fast } = gameInput(pad);
       ex.set_buttons(menuOpen() ? 0 : b);

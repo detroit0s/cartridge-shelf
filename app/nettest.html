@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Online play test</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px Consolas, monospace; }
+  .row { display: flex; gap: 6px; height: 78vh; }
+  iframe { flex: 1; border: 2px solid #333; }
+  #log { padding: 6px 10px; white-space: pre-wrap; height: 20vh; overflow: auto; }
+</style>
+<!-- Developer test: two players in one window. Run `Cartridge Shelf.exe --serve 47900`, open
+     http://127.0.0.1:47900/nettest.html?game=<part of a game name> -->
+<div class="row"><iframe id="a" allow="autoplay; gamepad"></iframe><iframe id="b" allow="autoplay; gamepad"></iframe></div>
+<div id="log"></div>
+<script type="module">
+const log = (t) => { document.getElementById('log').textContent += t + '\n'; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const html = await (await fetch('/')).text();
+const TOKEN = html.match(/LAUNCHER_TOKEN = "([0-9a-f]+)"/)[1];
+const api = (n, b) => fetch('/api/' + n, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Launcher-Token': TOKEN }, body: JSON.stringify(b || {}) }).then((r) => r.json());
+const want = (new URLSearchParams(location.search).get('game') || '').toLowerCase();
+const sys = new URLSearchParams(location.search).get('system') || 'nes';
+const lib = (await api('library')).library;
+const g = lib.games.find((x) => x.type === 'rom' && x.system === sys && x.name.toLowerCase().includes(want));
+if (!g) { log('no matching game'); throw new Error('no game'); }
+log('game: ' + g.name);
+const file = g.path.split(/[\/]/).pop();
+const url = '/play.html?' + new URLSearchParams({ system: g.system, rom: `/rom/${TOKEN}/${g.id}/${encodeURIComponent(file)}`, id: g.id, token: TOKEN, name: g.name });
+const A = document.getElementById('a'), B = document.getElementById('b');
+A.src = url; B.src = url;
+const until = async (f, what, ms = 30000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timeout: ' + what); await sleep(100); } };
+await until(() => A.contentWindow.__netOpen && B.contentWindow.__netOpen && A.contentWindow.__netState().hash && B.contentWindow.__netState().hash, 'players loaded');
+await sleep(3000);
+const da = () => A.contentDocument, db = () => B.contentDocument;
+A.contentWindow.__netOpen('host');
+await until(() => da().getElementById('n-invite')?.value, 'invite');
+log('invite code: ' + da().getElementById('n-invite').value.length + ' chars');
+B.contentWindow.__netOpen('join');
+await until(() => db().getElementById('n-make'), 'join panel');
+db().getElementById('n-invite').value = da().getElementById('n-invite').value;
+db().getElementById('n-make').click();
+await until(() => db().getElementById('n-reply')?.value, 'reply');
+log('reply code: ' + db().getElementById('n-reply').value.length + ' chars');
+da().getElementById('n-reply').value = db().getElementById('n-reply').value;
+da().getElementById('n-connect').click();
+await until(() => A.contentWindow.__netState().ready && B.contentWindow.__netState().ready, 'connected and synced', 60000);
+log('connected: ' + JSON.stringify(A.contentWindow.__netState()) + ' / ' + JSON.stringify(B.contentWindow.__netState()));
+window.__test = { A, B };
+// press Start on the host, then on the guest, and compare the screens at the same frame
+const press = (w, code, ms = 150) => { w.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true })); setTimeout(() => w.dispatchEvent(new KeyboardEvent('keyup', { code, key: code, bubbles: true })), ms); };
+for (let i = 0; i < 6; i++) {
+  await sleep(1500);
+  press(A.contentWindow, i % 2 ? 'Enter' : 'KeyX');
+  const a = A.contentWindow.__netState(), b = B.contentWindow.__netState();
+  log(`t${i}: host frame ${a.f}, guest frame ${b.f}, delay ${a.D}`);
+}
+log('done (hash checks every 120 frames; a mismatch would show a "drifted apart" message)');
+</script>

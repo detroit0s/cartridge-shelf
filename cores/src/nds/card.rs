@@ -94,6 +94,12 @@ impl Save {
         Save { kind: Kind::Unknown, data: vec![0xFF; 0x10000], tx: Vec::new(), cmd: 0, addr: 0, wel: false }
     }
     pub fn load(&mut self, d: &[u8]) {
+        // a never-written save (all 0xFF) says nothing about the chip: keep detecting it from the game
+        if d.iter().all(|&b| b == 0xFF) {
+            self.kind = Kind::Unknown;
+            self.data = vec![0xFF; d.len().max(0x10000)];
+            return;
+        }
         self.kind = match d.len() {
             0 => return,
             1..=512 => Kind::Eeprom512,
@@ -121,6 +127,8 @@ impl Save {
                 0x06 => self.wel = true,
                 0x04 => self.wel = false,
                 0x9F | 0x0A | 0xD8 | 0xDB | 0x20 if self.kind == Kind::Unknown => self.become_flash(),
+                // a 64 KB file can't tell 64 KB EEPROM from flash: flash-only commands settle it
+                0x9F | 0x0A | 0xD8 | 0xDB if self.kind == Kind::Eeprom && self.data.len() == 0x10000 => self.become_flash(),
                 _ => {}
             }
             return 0xFF;

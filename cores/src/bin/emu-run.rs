@@ -91,6 +91,10 @@ fn main() {
     }
     let rom = std::fs::read(&args[2]).expect("read rom");
     let mut core = create(&args[1], rom).expect("no core for system");
+    // EMU_SAVE=<file>: start with this battery save, like the app does
+    if let Some(p) = std::env::var_os("EMU_SAVE") {
+        core.load_save_ram(&std::fs::read(p).expect("read save"));
+    }
     let shots: Vec<u32> = args[4].split(',').filter_map(|s| s.parse().ok()).collect();
     let mut inputs: Vec<(u32, u32, Option<(i32, i32)>)> = args
         .get(5)
