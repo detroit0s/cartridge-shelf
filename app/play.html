@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Player</title>
+  <style>
+    :root { --gold: #ffcc33; --ink: #0d0d12; --panel: rgba(12, 12, 18, .94); --dim: #8a8aa0; }
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 15px Consolas, 'Cascadia Mono', monospace; color: #eee; }
+    body.hide-cursor { cursor: none; }
+    body.ds.hide-cursor { cursor: auto; }
+    #screen { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: #000; }
+    #screen.pixel { image-rendering: pixelated; }
+    #fx { position: absolute; pointer-events: none; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    #fx.scanlines { background: repeating-linear-gradient(to bottom, transparent 0, transparent var(--h1), rgba(0,0,0,.38) var(--h1), rgba(0,0,0,.38) var(--px)); }
+    #fx.lcd {
+      background:
+        repeating-linear-gradient(to right, rgba(0,0,0,.28) 0, rgba(0,0,0,.28) var(--g), transparent var(--g), transparent var(--px)),
+        repeating-linear-gradient(to bottom, rgba(0,0,0,.28) 0, rgba(0,0,0,.28) var(--g), transparent var(--g), transparent var(--px));
+    }
+
+    .note {
+      position: fixed; left: 50%; transform: translateX(-50%); z-index: 5;
+      color: var(--gold); background: rgba(0, 0, 0, .85); padding: 9px 16px; border: 2px solid var(--gold);
+      opacity: 0; transition: opacity .25s; pointer-events: none; white-space: pre; line-height: 1.5; text-align: center;
+    }
+    #keys { top: 22px; }
+    #toast { bottom: 28px; }
+    .note.show { opacity: 1; }
+    #ff, #fps { position: fixed; top: 10px; font-weight: bold; color: var(--gold); text-shadow: 0 0 4px #000, 0 0 2px #000; z-index: 4; }
+    #ff { right: 16px; display: none; }
+    #fps { left: 16px; display: none; }
+    #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--gold); letter-spacing: 4px; }
+
+    /* ---------- menu */
+    #menu { position: fixed; inset: 0; z-index: 10; display: none; background: rgba(0, 0, 0, .55); backdrop-filter: blur(3px); }
+    #menu.open { display: grid; place-items: center; }
+    .panel { width: min(560px, 92vw); max-height: 88vh; overflow: auto; background: var(--panel); border: 3px solid var(--gold);
+             box-shadow: 0 0 0 4px #000, 0 18px 60px rgba(0,0,0,.7); padding: 18px 20px 14px; }
+    .panel h2 { margin: 0 0 4px; color: var(--gold); font-size: 20px; letter-spacing: 3px; }
+    .panel .sub { color: var(--dim); font-size: 13px; margin-bottom: 12px; }
+    .items { list-style: none; margin: 0; padding: 0; }
+    .item { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 2px solid transparent; cursor: pointer; user-select: none; }
+    .item .label { flex: 1; }
+    .item .value { color: var(--gold); }
+    .item .value.dim { color: var(--dim); }
+    .item.sel { border-color: var(--gold); background: rgba(255, 204, 51, .1); }
+    .item.sel .label::before { content: '\25B6  '; color: var(--gold); }
+    .item:not(.sel) .label::before { content: '   '; white-space: pre; }
+    .item.danger .label { color: #ff8a7a; }
+    .item.disabled { opacity: .4; }
+    .arrows::before { content: '\25C0 '; color: var(--dim); }
+    .arrows::after { content: ' \25B6'; color: var(--dim); }
+    .bar { display: inline-block; width: 120px; height: 10px; border: 1px solid var(--gold); vertical-align: middle; margin-right: 8px; position: relative; }
+    .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--gold); }
+    .slot { gap: 14px; }
+    .slot img, .slot .empty { width: 96px; height: 64px; object-fit: contain; background: #000; border: 1px solid #333; image-rendering: pixelated; flex: none; }
+    .slot .empty { display: grid; place-items: center; color: #555; font-size: 12px; }
+    .slot .label::before { content: none !important; }
+    .slot .when { color: var(--dim); font-size: 12px; display: block; margin-top: 2px; }
+    .foot { margin-top: 12px; color: var(--dim); font-size: 12px; border-top: 1px solid #333; padding-top: 8px; }
+    kbd { border: 1px solid #555; border-bottom-width: 2px; padding: 0 5px; color: #ddd; font: inherit; font-size: 12px; }
+
+    /* ---------- resume prompt */
+    #resume .panel { width: min(460px, 92vw); text-align: center; }
+    #resume img { width: 240px; max-width: 70%; image-rendering: pixelated; border: 2px solid #333; margin: 6px 0 10px; }
+  </style>
+</head>
+<body class="hide-cursor">
+  <canvas id="screen" class="pixel"></canvas>
+  <div id="fx"></div>
+  <div id="loading">LOADING</div>
+  <div id="keys" class="note"></div>
+  <div id="toast" class="note"></div>
+  <div id="ff">&#9654;&#9654;</div>
+  <div id="fps"></div>
+  <div id="menu"><div class="panel"><h2 id="m-title"></h2><div class="sub" id="m-sub"></div><ul class="items" id="m-items"></ul><div class="foot" id="m-foot"></div></div></div>
+  <script type="module" src="/play.js"></script>
+</body>
+</html>

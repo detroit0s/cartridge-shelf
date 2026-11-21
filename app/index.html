@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Cartridge Shelf</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/style.css">
+  <script>window.LAUNCHER_TOKEN = "__TOKEN__";</script>
+  <script type="importmap">{ "imports": { "three": "/vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <div id="screen">
+    <div id="bg">
+      <div class="hero" id="hero-a"></div>
+      <div class="hero" id="hero-b"></div>
+    </div>
+    <canvas id="gl"></canvas>
+
+    <header id="top">
+      <div class="brand">CARTRIDGE<b>SHELF</b></div>
+      <div id="count"></div>
+      <nav>
+        <button class="icon-btn" data-act="add" title="Add a PC game">+</button>
+        <button class="icon-btn" data-act="menu" title="Menu (Esc)">&#9776;</button>
+      </nav>
+    </header>
+
+    <main id="stage"></main>
+
+    <section id="info">
+      <h1 id="title"></h1>
+      <div id="meta"></div>
+      <div id="press">&#9654; PRESS ENTER</div>
+    </section>
+
+    <section id="empty" hidden>
+      <div class="empty-slot"></div>
+      <h1>NO CARTRIDGES</h1>
+      <p>Your shelf is empty. Pull in your Steam games or add any PC game.</p>
+      <div class="empty-actions">
+        <button class="pixel-btn" data-act="steam">SCAN STEAM</button>
+        <button class="pixel-btn" data-act="add">ADD PC GAME</button>
+        <button class="pixel-btn" data-act="roms">ADD ROM FOLDER</button>
+      </div>
+    </section>
+
+    <footer id="hints">
+      <span><kbd>&#9664;</kbd><kbd>&#9654;</kbd> SLIDE</span>
+      <span><kbd>ENTER</kbd> OPEN</span>
+      <span><kbd>&#9660;</kbd> CONSOLES</span>
+      <span><kbd>A-Z</kbd> JUMP</span>
+      <span><kbd>ESC</kbd> MENU</span>
+      <span><kbd>&#9003;</kbd> CLEAN</span>
+    </footer>
+  </div>
+
+  <div id="overlay" hidden>
+    <div class="panel">
+      <h2 id="panel-title"></h2>
+      <div id="panel-extra"></div>
+      <p id="panel-text" hidden></p>
+      <input id="panel-input" type="text" spellcheck="false" autocomplete="off" hidden>
+      <ul id="panel-list"></ul>
+    </div>
+  </div>
+
+  <div id="gallery" hidden>
+    <div class="g-head">
+      <h2 id="g-title"></h2>
+      <div class="g-tabs">
+        <button data-kind="grids">COVERS</button>
+        <button data-kind="heroes">BACKGROUNDS</button>
+      </div>
+      <span id="g-count"></span>
+    </div>
+    <div id="g-grid"></div>
+    <div class="g-foot"><kbd>&#9664;&#9654;&#9650;&#9660;</kbd> BROWSE &nbsp; <kbd>ENTER</kbd> USE THIS &nbsp; <kbd>TAB</kbd> COVERS / BACKGROUNDS &nbsp; <kbd>ESC</kbd> CLOSE</div>
+  </div>
+
+  <div id="scene">
+    <div id="scene-name"></div>
+    <div id="scene-fade"></div>
+  </div>
+
+  <div id="emu" hidden>
+    <iframe id="emu-frame" title="Emulator" allow="autoplay; gamepad; fullscreen"></iframe>
+    <button id="emu-eject" title="Eject (F10, or Esc twice)">&#9167; EJECT</button>
+  </div>
+
+  <div id="loading" hidden>
+    <div id="loading-text">LOADING</div>
+    <div id="loading-name"></div>
+  </div>
+  <div id="busy" hidden><span></span></div>
+  <div id="toast"></div>
+  <div id="crt"></div>
+
+  <script src="/systems.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

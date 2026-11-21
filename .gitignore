@@ -1,0 +1,22 @@
+# build output
+target/
+*.exe
+*.old.exe
+*.lnk
+
+# personal data: library, saves, states, screenshots, browser profile, logs
+data/
+
+# games and test recordings
+*.nds
+*.gba
+*.gb
+*.gbc
+*.nes
+*.sfc
+*.smc
+*.sav
+*.wav
+
+# downloaded 3D console models (large, third-party)
+models/*.glb

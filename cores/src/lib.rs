@@ -1,0 +1,147 @@
+//! Cartridge Shelf's own emulator cores: Game Boy / Color, NES, Game Boy Advance and Nintendo DS.
+//! Every core implements [`Core`]; the WebAssembly exports at the bottom let the launcher
+//! drive whichever core matches the loaded game.
+
+pub mod arm;
+pub mod gb;
+pub mod gb_apu;
+pub mod gba;
+pub mod nes;
+pub mod nes_apu;
+pub mod nds;
+
+/// Buttons, as a bit mask shared by every core.
+pub mod btn {
+    pub const A: u32 = 1 << 0;
+    pub const B: u32 = 1 << 1;
+    pub const SELECT: u32 = 1 << 2;
+    pub const START: u32 = 1 << 3;
+    pub const RIGHT: u32 = 1 << 4;
+    pub const LEFT: u32 = 1 << 5;
+    pub const UP: u32 = 1 << 6;
+    pub const DOWN: u32 = 1 << 7;
+    pub const R: u32 = 1 << 8;
+    pub const L: u32 = 1 << 9;
+    pub const X: u32 = 1 << 10;
+    pub const Y: u32 = 1 << 11;
+}
+
+pub const SAMPLE_RATE: u32 = 48_000;
+
+pub trait Core {
+    /// Run until the next complete video frame.
+    fn run_frame(&mut self);
+    /// RGBA8888 pixels, `width() * height() * 4` bytes.
+    fn framebuffer(&self) -> &[u8];
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+    fn set_buttons(&mut self, buttons: u32);
+    /// Interleaved stereo f32 samples at [`SAMPLE_RATE`] produced since the last call.
+    fn take_audio(&mut self, out: &mut Vec<f32>);
+    /// Battery-backed save memory (empty when the game has none).
+    fn save_ram(&self) -> &[u8];
+    fn load_save_ram(&mut self, data: &[u8]);
+    /// Frames per second of the real hardware.
+    fn fps(&self) -> f64;
+    /// Developer diagnostics (test harness only).
+    fn debug(&self) -> String { String::new() }
+    /// Touch screen (DS): position on the bottom screen in pixels.
+    fn set_touch(&mut self, _x: i32, _y: i32, _down: bool) {}
+    /// DS lid (hinge) closed.
+    fn set_lid(&mut self, _closed: bool) {}
+    /// Microphone: 'blowing' into it.
+    fn set_mic(&mut self, _on: bool) {}
+    /// Real-time clock: seconds since 2000-01-01 (local time).
+    fn set_time(&mut self, _secs: f64) {}
+    /// Memory holding the cartridge ROM (left out of save states; it never changes).
+    fn rom_region(&self) -> (usize, usize) { (0, 0) }
+    /// Skip drawing (test harness fast-forward). Emulation itself is unaffected.
+    fn set_render(&mut self, _on: bool) {}
+}
+
+/// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.
+pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
+    match system {
+        "gb" | "gbc" => Some(Box::new(gb::Gb::new(rom))),
+        "gba" => Some(Box::new(gba::Gba::new(rom))),
+        "nds" => nds::Nds::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
+        "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// WebAssembly interface (no bindings generator: plain exported functions + linear memory)
+// ---------------------------------------------------------------------------------------------
+#[cfg(target_arch = "wasm32")]
+mod wasm {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        static CORE: RefCell<Option<Box<dyn Core>>> = RefCell::new(None);
+        static AUDIO: RefCell<Vec<f32>> = RefCell::new(Vec::new());
+    }
+
+    /// Reserve `len` bytes the page can copy a ROM or save file into.
+    #[no_mangle]
+    pub extern "C" fn alloc(len: usize) -> *mut u8 {
+        let mut v = vec![0u8; len];
+        let p = v.as_mut_ptr();
+        std::mem::forget(v);
+        p
+    }
+
+    #[no_mangle]
+    pub extern "C" fn dealloc(ptr: *mut u8, len: usize) {
+        unsafe { drop(Vec::from_raw_parts(ptr, len, len)) };
+    }
+
+    /// system: 1 = gb/gbc, 2 = nes, 3 = gba. Returns 1 on success.
+    #[no_mangle]
+    pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
+        let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
+        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", _ => "" };
+        let core = create(name, rom);
+        let ok = core.is_some();
+        CORE.with(|c| *c.borrow_mut() = core);
+        ok as u32
+    }
+
+    fn with<R>(f: impl FnOnce(&mut Box<dyn Core>) -> R, default: R) -> R {
+        CORE.with(|c| match c.borrow_mut().as_mut() { Some(core) => f(core), None => default })
+    }
+
+    #[no_mangle] pub extern "C" fn run_frame() { with(|c| c.run_frame(), ()) }
+    #[no_mangle] pub extern "C" fn framebuffer() -> *const u8 { with(|c| c.framebuffer().as_ptr(), std::ptr::null()) }
+    #[no_mangle] pub extern "C" fn width() -> u32 { with(|c| c.width() as u32, 0) }
+    #[no_mangle] pub extern "C" fn height() -> u32 { with(|c| c.height() as u32, 0) }
+    #[no_mangle] pub extern "C" fn fps() -> f64 { with(|c| c.fps(), 60.0) }
+    #[no_mangle] pub extern "C" fn set_buttons(b: u32) { with(|c| c.set_buttons(b), ()) }
+    #[no_mangle] pub extern "C" fn set_touch(x: i32, y: i32, down: u32) { with(|c| c.set_touch(x, y, down != 0), ()) }
+    #[no_mangle] pub extern "C" fn set_lid(closed: u32) { with(|c| c.set_lid(closed != 0), ()) }
+    #[no_mangle] pub extern "C" fn set_mic(on: u32) { with(|c| c.set_mic(on != 0), ()) }
+    #[no_mangle] pub extern "C" fn set_time(secs: f64) { with(|c| c.set_time(secs), ()) }
+    #[no_mangle] pub extern "C" fn rom_ptr() -> u32 { with(|c| c.rom_region().0 as u32, 0) }
+    #[no_mangle] pub extern "C" fn rom_len() -> u32 { with(|c| c.rom_region().1 as u32, 0) }
+
+    /// Moves new audio into an internal buffer; returns the number of f32 values.
+    #[no_mangle]
+    pub extern "C" fn audio_fill() -> u32 {
+        AUDIO.with(|a| {
+            let mut a = a.borrow_mut();
+            a.clear();
+            with(|c| c.take_audio(&mut a), ());
+            a.len() as u32
+        })
+    }
+    #[no_mangle] pub extern "C" fn audio_ptr() -> *const f32 { AUDIO.with(|a| a.borrow().as_ptr()) }
+
+    #[no_mangle] pub extern "C" fn save_ptr() -> *const u8 { with(|c| c.save_ram().as_ptr(), std::ptr::null()) }
+    #[no_mangle] pub extern "C" fn save_len() -> u32 { with(|c| c.save_ram().len() as u32, 0) }
+    #[no_mangle]
+    pub extern "C" fn load_save(ptr: *mut u8, len: usize) {
+        let data = unsafe { Vec::from_raw_parts(ptr, len, len) };
+        with(|c| c.load_save_ram(&data), ());
+    }
+}
