@@ -722,6 +722,43 @@ fn rom_system(p: &Path) -> Option<&'static str> {
     None
 }
 
+fn is_zip(p: &Path) -> bool {
+    p.extension().map(|e| e.eq_ignore_ascii_case("zip")).unwrap_or(false)
+}
+
+/// The ROM inside a zip: the biggest file the built-in emulators can play.
+/// Returns (file name inside the zip, console, unpacked size).
+fn zip_rom(p: &Path) -> Option<(String, &'static str, u64)> {
+    let f = fs::File::open(p).ok()?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    let mut best: Option<(String, &'static str, u64)> = None;
+    for i in 0..z.len() {
+        let Ok(e) = z.by_index_raw(i) else { continue };
+        if e.is_dir() { continue; }
+        let Ok(name) = e.name().map(|n| n.to_string()) else { continue };
+        let ext = Path::new(&name).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let Some(r) = ROM_SYSTEMS.iter().find(|r| r.ext.contains(&ext.as_str()) && !EXTERNAL.contains(&r.key)) else { continue };
+        if best.as_ref().map(|b| e.size() > b.2).unwrap_or(true) {
+            best = Some((name, r.key, e.size()));
+        }
+    }
+    best
+}
+
+/// A ROM's bytes, unpacked first when it sits in a zip.
+fn rom_bytes(p: &Path, entry: &str) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    if entry.is_empty() || !is_zip(p) {
+        return fs::read(p).ok();
+    }
+    let f = fs::File::open(p).ok()?;
+    let mut z = zip::ZipArchive::new(std::io::BufReader::new(f)).ok()?;
+    let mut e = z.by_name(entry).ok()?;
+    let mut out = Vec::with_capacity(e.size() as usize);
+    e.read_to_end(&mut out).ok()?;
+    Some(out)
+}
+
 fn clean_rom_name(base: &str) -> String {
     let re = Regex::new(r"\s*[\(\[][^\)\]]*[\)\]]").unwrap();
     let mut n = re.replace_all(base, "").trim().to_string();
@@ -754,6 +791,14 @@ fn import_roms(st: &mut State) -> Value {
     let hidden: Vec<String> = lib["hiddenRoms"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(|x| x.to_lowercase())).collect();
     let mut known: Vec<String> = games(lib).iter().filter(|g| s(g, "type") == "rom").map(|g| s(g, "path").to_lowercase()).collect();
     let mut added = 0;
+    // zips added before they were looked inside
+    for g in games(lib).iter_mut() {
+        if s(g, "type") == "rom" && s(g, "zipEntry").is_empty() && is_zip(Path::new(&s(g, "path"))) {
+            if let Some((entry, _, _)) = zip_rom(Path::new(&s(g, "path"))) {
+                g["zipEntry"] = json!(entry);
+            }
+        }
+    }
     for f in &folders {
         let mut files = vec![];
         walk(Path::new(f), &mut files, 0);
@@ -762,9 +807,12 @@ fn import_roms(st: &mut State) -> Value {
             if known.contains(&key) || hidden.contains(&key) {
                 continue;
             }
-            let Some(sys) = rom_system(&p) else { continue };
+            // a zip with a ROM inside plays like the ROM itself, wherever it sits
+            let inner = if is_zip(&p) { zip_rom(&p) } else { None };
+            let Some(sys) = inner.as_ref().map(|z| z.1).or_else(|| rom_system(&p)) else { continue };
             // the built-in emulator loads the whole file into memory; external ones don't care
-            if !EXTERNAL.contains(&sys) && fs::metadata(&p).map(|m| m.len() > 256 * 1024 * 1024).unwrap_or(true) {
+            let size = match &inner { Some(z) => Some(z.2), None => fs::metadata(&p).ok().map(|m| m.len()) };
+            if !EXTERNAL.contains(&sys) && size.map(|n| n > 256 * 1024 * 1024).unwrap_or(true) {
                 continue;
             }
             let base = p.file_stem().unwrap().to_string_lossy().to_string();
@@ -772,6 +820,9 @@ fn import_roms(st: &mut State) -> Value {
             g["system"] = json!(sys);
             g["path"] = json!(p.to_string_lossy());
             g["romName"] = json!(base);
+            if let Some((entry, _, _)) = &inner {
+                g["zipEntry"] = json!(entry);
+            }
             g["artTried"] = json!(false);
             games(lib).push(g);
             known.push(key);
@@ -1095,15 +1146,29 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let list: Vec<Value> = st.lib["games"].as_array().cloned().unwrap_or_default();
             for g in list.iter().filter(|g| s(g, "type") == "rom" && ["gb", "gbc", "nes"].contains(&s(g, "system").as_str())) {
                 let rom = PathBuf::from(s(g, "path"));
-                let (Some(fname), Some(stem)) = (rom.file_name(), rom.file_stem()) else { continue };
+                let entry = s(g, "zipEntry");
                 if !rom.is_file() {
                     skipped += 1;
                     continue;
                 }
+                // the handheld can't open zips: it gets the ROM inside, named after the zip
+                let fname = if entry.is_empty() {
+                    rom.file_name().map(|x| x.to_os_string())
+                } else {
+                    let ext = Path::new(&entry).extension().map(|x| x.to_string_lossy().to_string()).unwrap_or_default();
+                    rom.file_stem().map(|st| format!("{}.{ext}", st.to_string_lossy()).into())
+                };
+                let (Some(fname), Some(stem)) = (fname, rom.file_stem()) else { continue };
                 let dst = games_dir.join(fname);
-                let same = fs::metadata(&dst).ok().map(|m| m.len()) == fs::metadata(&rom).ok().map(|m| m.len());
-                if !same {
-                    fs::copy(&rom, &dst).map_err(|e| format!("Copying {} failed: {e}", s(g, "name")))?;
+                if entry.is_empty() {
+                    let same = fs::metadata(&dst).ok().map(|m| m.len()) == fs::metadata(&rom).ok().map(|m| m.len());
+                    if !same {
+                        fs::copy(&rom, &dst).map_err(|e| format!("Copying {} failed: {e}", s(g, "name")))?;
+                        copied += 1;
+                    }
+                } else if !dst.is_file() {
+                    let Some(b) = rom_bytes(&rom, &entry) else { skipped += 1; continue };
+                    fs::write(&dst, b).map_err(|e| format!("Copying {} failed: {e}", s(g, "name")))?;
                     copied += 1;
                 }
                 let gid = s(g, "id");
@@ -1470,11 +1535,12 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let parts: Vec<&str> = rest.splitn(3, '/').collect();
         let file = if parts.len() >= 2 && parts[0] == token {
             let st = state.lock().unwrap();
-            st.lib["games"].as_array().unwrap().iter().find(|g| s(g, "id") == parts[1] && s(g, "type") == "rom").map(|g| PathBuf::from(s(g, "path")))
+            st.lib["games"].as_array().unwrap().iter().find(|g| s(g, "id") == parts[1] && s(g, "type") == "rom").map(|g| (PathBuf::from(s(g, "path")), s(g, "zipEntry")))
         } else {
             None
         };
-        match file.and_then(|f| fs::read(f).ok()) {
+        // read after the lock is let go: unpacking a big zip takes a moment
+        match file.and_then(|(f, entry)| rom_bytes(&f, &entry)) {
             Some(b) => respond(req, 200, "application/octet-stream", b, "no-store"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }

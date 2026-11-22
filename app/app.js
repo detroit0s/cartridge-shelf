@@ -312,6 +312,7 @@ import { createGfx } from './gfx.js';
       $('#empty p').textContent = 'Your shelf is empty. Pull in your Steam games, add a PC game, or add a ROM folder.';
     }
     updateInfo(true);
+    renderRecent();
     queueArt();
     checkAchievements();
   }
@@ -320,6 +321,7 @@ import { createGfx } from './gfx.js';
   function patchGame(g) {
     const li = lib.games.findIndex((x) => x.id === g.id);
     if (li >= 0) lib.games[li] = g;
+    if (recentList.some((x) => x.id === g.id)) renderRecent();
     const vi = view.findIndex((x) => x.id === g.id);
     if (vi < 0) return;
     const old = view[vi];
@@ -565,6 +567,57 @@ import { createGfx } from './gfx.js';
     if (Math.abs(i - pos) > 12) pos = i + (i > pos ? -4 : 4); // long jumps: skip ahead, slide in the last few
     select(i, false);
     Sfx.select();
+  }
+
+  // ------------------------------------------------------------------ recently played row (top)
+  let recentSel = -1; // which tile has keyboard / controller focus, -1 = none
+  let recentList = [];
+  function recentGames() {
+    return lib.games.filter((g) => g.lastPlayed)
+      .sort((a, b) => (a.lastPlayed < b.lastPlayed ? 1 : a.lastPlayed > b.lastPlayed ? -1 : 0))
+      .slice(0, 10);
+  }
+  function renderRecent() {
+    recentList = recentGames();
+    $('#recent').hidden = !recentList.length;
+    if (recentSel >= recentList.length) recentSel = recentList.length - 1;
+    const box = $('#recent-list');
+    box.replaceChildren(...recentList.map((g, i) => {
+      const t = document.createElement('button');
+      t.className = 'r-tile' + (i === recentSel ? ' sel' : '');
+      t.title = `${g.name} · ${(SYSTEMS[sysOf(g)]?.name || 'PC')} · played ${ago(g.lastPlayed)}`;
+      if (g.cover) t.style.backgroundImage = `url("${coverUrl(g.cover)}")`;
+      else t.textContent = g.name;
+      t.addEventListener('click', () => { if (!busy && !overlay) { leaveRecent(false); goToGame(g.id); } });
+      return t;
+    }));
+    $('#recent-name').textContent = recentSel >= 0 ? recentList[recentSel].name : '';
+  }
+  function enterRecent() {
+    if (!recentList.length) { cartMenu(); return; } // nothing played yet: Up keeps opening the game menu
+    recentSel = 0;
+    document.body.classList.add('in-recent');
+    renderRecent();
+    Sfx.move();
+  }
+  function leaveRecent(sound = true) {
+    if (recentSel < 0) return;
+    recentSel = -1;
+    document.body.classList.remove('in-recent');
+    renderRecent();
+    if (sound) Sfx.close();
+  }
+  function recentMove(d) {
+    const i = clamp(recentSel + d, 0, recentList.length - 1);
+    if (i === recentSel) { Sfx.bump(); return; }
+    recentSel = i;
+    renderRecent();
+    Sfx.move();
+  }
+  function recentPick() {
+    const g = recentList[recentSel];
+    leaveRecent(false);
+    if (g) goToGame(g.id);
   }
 
 
@@ -1277,7 +1330,7 @@ import { createGfx } from './gfx.js';
       title: 'ROM FOLDERS',
       text: romFolders.length
         ? 'Pick a folder to remove it from the shelf. Files are never deleted.'
-        : 'Add the folder where you keep your ROMs. Subfolders are scanned too. Files are sorted by extension (.nes .sfc .md .gb .gbc .gba .z64…). Zips need to sit in a folder named after the console, like "snes".',
+        : 'Add the folder where you keep your ROMs. Subfolders are scanned too. Files are sorted by extension (.nes .sfc .md .gb .gbc .gba .z64…). Zipped ROMs work too.',
       sel,
       items: [
         { label: 'Add ROM folder…', act: async () => {
@@ -1415,7 +1468,8 @@ import { createGfx } from './gfx.js';
   const OWN_CORES = ['gb', 'gbc', 'nes', 'gba', 'nds'];
 
   function emuUrl(g, sys, own) {
-    const file = g.path.split(/[\\/]/).pop();
+    // zipped ROMs are unpacked by the server; the emulator sees the file inside
+    const file = (g.zipEntry || g.path).split(/[\\/]/).pop();
     const rom = `/rom/${TOKEN}/${g.id}/${encodeURIComponent(file)}`;
     if (own) return '/play.html?' + new URLSearchParams({ system: g.system, rom, id: g.id, token: TOKEN, name: g.name });
     return '/emu.html?' + new URLSearchParams({ core: sys.core, rom, name: g.name, id: g.id });
@@ -1576,6 +1630,17 @@ import { createGfx } from './gfx.js';
       e.preventDefault();
       return;
     }
+    if (recentSel >= 0) {
+      switch (e.key) {
+        case 'ArrowLeft': recentMove(-1); break;
+        case 'ArrowRight': recentMove(1); break;
+        case 'Enter': case ' ': recentPick(); break;
+        case 'ArrowDown': case 'Escape': leaveRecent(); break;
+        default: return;
+      }
+      e.preventDefault();
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown': enterRow(); break;
       case 'ArrowLeft': move(-1); break;
@@ -1585,7 +1650,7 @@ import { createGfx } from './gfx.js';
       case 'Home': select(0); break;
       case 'End': select(view.length - 1); break;
       case 'Enter': case ' ': cartMenu(); break;
-      case 'ArrowUp': cartMenu(); break;
+      case 'ArrowUp': enterRecent(); break;
       case 'Escape': if (openFolder) closeFolder(); else mainMenu(); break;
       case 'Tab': mainMenu(); break;
       case 'F11': api('fullscreen').catch(() => {}); break;
@@ -1788,6 +1853,13 @@ import { createGfx } from './gfx.js';
       else if (k === 'b' || k === 'up') leaveRow();
       return;
     }
+    if (recentSel >= 0) {
+      if (k === 'left') recentMove(-1);
+      else if (k === 'right') recentMove(1);
+      else if (k === 'a') recentPick();
+      else if (k === 'b' || k === 'down') leaveRecent();
+      return;
+    }
     if (k === 'down') { enterRow(); return; }
     if (k === 'left') move(-1);
     else if (k === 'right') move(1);
@@ -1796,7 +1868,7 @@ import { createGfx } from './gfx.js';
     else if (k === 'a') cartMenu();
     else if (k === 'x') toggleFavorite();
     else if (k === 'y') openSearch('', true);
-    else if (k === 'up') cartMenu();
+    else if (k === 'up') enterRecent();
     else if (k === 'b' && openFolder) closeFolder();
     else if (k === 'start' || k === 'back') mainMenu();
   }
