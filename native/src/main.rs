@@ -26,7 +26,25 @@ use wry::{WebContext, WebViewBuilder};
 
 /// The Raspberry Pi console build: no window of its own (Chromium shows the UI full screen),
 /// no PC games, no file dialogs; ROMs come from ~/roms and USB sticks.
-const CONSOLE: bool = cfg!(not(windows));
+/// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
+static SIM_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+fn console() -> bool { cfg!(not(windows)) || SIM_ROOT.get().is_some() }
+fn sim() -> Option<&'static PathBuf> { SIM_ROOT.get() }
+/// Where the console keeps games of its own: ~/roms (simulator: console-sim/roms).
+fn console_roms() -> Option<PathBuf> {
+    if let Some(r) = sim() { return Some(r.join("roms")); }
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join("roms"))
+}
+/// Simulator: every folder in console-sim/usb-sticks is a USB stick; the menu plugs them in and out.
+fn sim_sticks() -> Vec<PathBuf> {
+    let Some(r) = sim() else { return vec![] };
+    let mut v: Vec<PathBuf> = fs::read_dir(r.join("usb-sticks")).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+fn sim_plugged(cfg: &Value) -> Vec<String> {
+    cfg["simPlugged"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default()
+}
 
 // headless builds have no window to send events to
 #[cfg(not(windows))]
@@ -39,15 +57,17 @@ impl<T> EventLoopProxy<T> {
 
 /// Ask the user for a folder. On the console there is nobody to ask: use the first USB stick.
 fn pick_folder(title: &str) -> Option<PathBuf> {
+    if console() { let _ = title; return usb_drives().into_iter().next(); }
     #[cfg(windows)]
     { rfd::FileDialog::new().set_title(title).pick_folder() }
     #[cfg(not(windows))]
-    { let _ = title; usb_drives().into_iter().next() }
+    { None }
 }
 /// Ask the user for a file (desktop only).
 fn pick_file(title: &str, filters: &[(&str, &[&str])]) -> Option<PathBuf> {
     #[cfg(windows)]
     {
+        if console() { return None; }
         let mut d = rfd::FileDialog::new().set_title(title);
         for (name, ext) in filters { d = d.add_filter(*name, ext); }
         d.pick_file()
@@ -59,7 +79,13 @@ fn pick_file(title: &str, filters: &[(&str, &[&str])]) -> Option<PathBuf> {
 /// a desktop-style automounter would use /media/<user>/<label>, so those are picked up too.
 fn usb_drives() -> Vec<PathBuf> {
     let mut out = vec![];
-    if !CONSOLE {
+    if !console() {
+        return out;
+    }
+    if let Some(r) = sim() {
+        let plugged = read_json(&r.join("data").join("config.json")).map(|c| sim_plugged(&c)).unwrap_or_default();
+        out = sim_sticks().into_iter().filter(|p| p.file_name().map(|n| plugged.contains(&n.to_string_lossy().to_string())).unwrap_or(false)).collect();
+        out.retain(|p| fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false));
         return out;
     }
     let Ok(rd) = fs::read_dir("/media") else { return out };
@@ -818,14 +844,15 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
 fn import_roms(st: &mut State) -> Value {
     let cfg = config(&st.paths);
     let mut folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
-    if CONSOLE {
+    let drives = usb_drives();
+    let usb_root = sim().map(|r| r.join("usb-sticks")).unwrap_or_else(|| PathBuf::from("/media"));
+    if console() {
         // the console always looks in ~/roms and on every USB stick
-        if let Some(home) = std::env::var_os("HOME") {
-            let r = PathBuf::from(home).join("roms");
+        if let Some(r) = console_roms() {
             let _ = fs::create_dir_all(&r);
             folders.push(r.to_string_lossy().to_string());
         }
-        folders.extend(usb_drives().iter().map(|p| p.to_string_lossy().to_string()));
+        folders.extend(drives.iter().map(|p| p.to_string_lossy().to_string()));
     }
     let sep = std::path::MAIN_SEPARATOR;
     let lib = &mut st.lib;
@@ -841,7 +868,7 @@ fn import_roms(st: &mut State) -> Value {
                 continue;
             }
             let Some(sys) = rom_system(&p) else { continue };
-            if CONSOLE && EXTERNAL.contains(&sys) {
+            if console() && EXTERNAL.contains(&sys) {
                 continue; // needs a PC emulator
             }
             // the built-in emulator loads the whole file into memory; external ones don't care
@@ -862,9 +889,9 @@ fn import_roms(st: &mut State) -> Value {
     // games on a USB stick that is unplugged stay on the shelf (with their play time and art),
     // just hidden until the stick comes back
     for g in games(lib).iter_mut().filter(|g| s(g, "type") == "rom") {
-        let p = s(g, "path");
-        if CONSOLE && p.starts_with("/media/") {
-            g["offline"] = json!(!Path::new(&p).exists());
+        let p = PathBuf::from(s(g, "path"));
+        if console() && p.starts_with(&usb_root) {
+            g["offline"] = json!(!p.exists() || !drives.iter().any(|d| p.starts_with(d)));
         }
     }
     let before = games(lib).len();
@@ -873,7 +900,7 @@ fn import_roms(st: &mut State) -> Value {
             return true;
         }
         let p = s(g, "path");
-        if CONSOLE && p.starts_with("/media/") {
+        if console() && Path::new(&p).starts_with(&usb_root) {
             return true;
         }
         let lp = p.to_lowercase();
@@ -934,7 +961,9 @@ fn state_json(st: &State) -> Value {
         "firstRun": st.first_run,
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
-        "console": CONSOLE,
+        "console": console(),
+        "sim": sim().is_some(),
+        "simSticks": sim_sticks().iter().map(|p| { let n = p.file_name().unwrap().to_string_lossy().to_string(); json!({"name": n, "plugged": sim_plugged(&config(&st.paths)).contains(&n)}) }).collect::<Vec<_>>(),
         "usbDrives": usb_drives().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
         "backupFolder": config(&st.paths)["backupFolder"],
         "pocketFolder": config(&st.paths)["pocketFolder"],
@@ -1004,8 +1033,13 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         // console: turn the whole machine off or restart it (allowed by the sudoers rule install.sh adds)
         "power" => {
-            if !CONSOLE {
+            if !console() {
                 return Err("Only the console can be turned off from here.".into());
+            }
+            if sim().is_some() {
+                // simulator: "turn off" closes the window, "restart" reloads the page
+                if s(body, "action") != "reboot" { if let Some(p) = proxy { let _ = p.send_event(UserEvent::Quit); } }
+                return Ok(json!({"ok": true, "sim": true}));
             }
             let what = if s(body, "action") == "reboot" { "reboot" } else { "poweroff" };
             log(&st.paths, &format!("power: {what}"));
@@ -1076,7 +1110,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             let dir = st.paths.data.join(&area);
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            if CONSOLE {
+            if console() && sim().is_none() {
                 return Err("There is no file browser on the console. The files are in ~/cartridge-shelf/data.".into());
             }
             std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
@@ -1207,6 +1241,27 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             Ok(json!({"copied": copied, "savesToSd": to_sd, "savesToPc": to_pc, "missing": skipped, "folder": sd.to_string_lossy()}))
         }
+        // simulator: plug a pretend USB stick in or out, open its folders
+        "sim-usb" => {
+            if sim().is_none() { return Err("Only in the console simulator".into()); }
+            let name = s(body, "name");
+            let mut cfg = config(&st.paths);
+            let mut plugged = sim_plugged(&cfg);
+            plugged.retain(|n| *n != name);
+            if s(body, "plugged") == "1" { plugged.push(name); }
+            cfg["simPlugged"] = json!(plugged);
+            write_json(&st.paths.cfg, &cfg);
+            let r = import_roms(st);
+            Ok(with_state(st, json!({"result": r})))
+        }
+        "sim-open" => {
+            let Some(r) = sim() else { return Err("Only in the console simulator".into()) };
+            let dir = if s(body, "what") == "roms" { r.join("roms") } else { r.join("usb-sticks") };
+            #[cfg(windows)]
+            { std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?; }
+            let _ = dir;
+            Ok(json!({"ok": true}))
+        }
         "add-playtime" => {
             let secs = body.get("seconds").and_then(|v| v.as_f64()).unwrap_or(0.0).clamp(0.0, 86400.0) as i64;
             let g = find_game(&mut st.lib, &id)?;
@@ -1313,7 +1368,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean", "theme", "achievements"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "achievements", "piSpeed"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
@@ -1420,6 +1475,7 @@ fn mime(p: &Path) -> &'static str {
         Some("ico") => "image/x-icon",
         Some("wasm") => "application/wasm",
         Some("woff2") => "font/woff2",
+        Some("wav") => "audio/wav",
         Some("glb") => "model/gltf-binary",
         Some("gltf") => "model/gltf+json",
         _ => "application/octet-stream",
@@ -1566,6 +1622,13 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
+    } else if let Some(rest) = path.strip_prefix("/pi-boot/") {
+        // the console boot screen (logo, chime): the simulator shows it at start
+        let dir = app_dir.parent().map(|p| p.join("pi").join("files").join("plymouth")).unwrap_or_default();
+        match safe_join(&dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
+            Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
+            None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
     } else if let Some(rest) = path.strip_prefix("/covers/") {
         match safe_join(&covers_dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=31536000, immutable"),
@@ -1600,7 +1663,17 @@ fn window_icon() -> Option<Icon> {
 
 fn main() {
     let root = find_root();
-    let data = root.join("data");
+    // `--console-sim`: the Raspberry Pi console, simulated on this PC (its own games, sticks and saves)
+    if std::env::args().any(|a| a == "--console-sim") {
+        let r = root.join("console-sim");
+        for d in ["data", "roms", "usb-sticks"] { let _ = fs::create_dir_all(r.join(d)); }
+        // a first pretend stick to fill (copy ROMs into it, then plug it in from the Simulator menu)
+        if fs::read_dir(r.join("usb-sticks")).map(|mut x| x.next().is_none()).unwrap_or(true) {
+            let _ = fs::create_dir_all(r.join("usb-sticks").join("Stick 1"));
+        }
+        let _ = SIM_ROOT.set(r);
+    }
+    let data = sim().map(|r| r.join("data")).unwrap_or_else(|| root.join("data"));
     let paths = Paths {
         app: root.join("app"),
         models: root.join("models"),
@@ -1612,7 +1685,7 @@ fn main() {
     let _ = fs::create_dir_all(&paths.covers);
     let _ = fs::create_dir_all(&paths.models);
     let mut cfg = config(&paths);
-    detect_emulators(&mut cfg);
+    if sim().is_none() { detect_emulators(&mut cfg); }
     write_json(&paths.cfg, &cfg);
     #[cfg_attr(not(windows), allow(unused_variables))]
     let fullscreen = cfg["fullscreen"].as_bool().unwrap_or(true);
@@ -1624,11 +1697,11 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     // the console (Linux) always runs this way, with Chromium in kiosk mode showing the page
     let serve_at = args.iter().position(|a| a == "--serve").map(|i| args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(47900u16));
-    if serve_at.is_some() || CONSOLE {
+    if serve_at.is_some() || cfg!(not(windows)) {
         let port = serve_at.unwrap_or(47900);
         let server = tiny_http::Server::http(format!("127.0.0.1:{}", port)).expect("port in use");
         let token = uuid::Uuid::new_v4().simple().to_string();
-        println!("Cartridge Shelf {} on http://127.0.0.1:{}/", if CONSOLE { "console" } else { "dev server" }, port);
+        println!("Cartridge Shelf {} on http://127.0.0.1:{}/", if console() { "console" } else { "dev server" }, port);
         let state = Arc::new(Mutex::new(State { paths, lib, first_run, sgdb_cache: HashMap::new() }));
         serve(server, port, token, state, None);
         return;
@@ -1649,11 +1722,11 @@ fn main() {
     }
 
     let window = WindowBuilder::new()
-        .with_title("Cartridge Shelf")
-        .with_inner_size(LogicalSize::new(1600.0, 900.0))
+        .with_title(if sim().is_some() { "Cartridge Shelf console (simulator)" } else { "Cartridge Shelf" })
+        .with_inner_size(if sim().is_some() { LogicalSize::new(1280.0, 720.0) } else { LogicalSize::new(1600.0, 900.0) })
         .with_min_inner_size(LogicalSize::new(960.0, 600.0))
         .with_window_icon(window_icon())
-        .with_fullscreen(if fullscreen { Some(Fullscreen::Borderless(None)) } else { None })
+        .with_fullscreen(if fullscreen && sim().is_none() { Some(Fullscreen::Borderless(None)) } else { None })
         .build(&event_loop)
         .expect("window");
     {
@@ -1666,7 +1739,7 @@ fn main() {
     let mut web_ctx = WebContext::new(Some(data.join("webview")));
     let ipc_proxy = proxy.clone();
     let webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
-        .with_url(format!("http://127.0.0.1:{}/", port))
+        .with_url(format!("http://127.0.0.1:{}/{}", port, if sim().is_some() { "?console=1&sim=1" } else { "" }))
         .with_devtools(cfg!(debug_assertions))
         .with_background_color((11, 10, 20, 255))
         .with_ipc_handler(move |req| {

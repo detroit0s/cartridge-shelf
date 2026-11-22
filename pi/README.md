@@ -8,6 +8,22 @@ shows the shelf full screen (kiosk mode, inside the `cage` compositor). No deskt
 The built-in emulators (Game Boy, Game Boy Color, NES, GBA, DS) and the browser cores (SNES,
 Mega Drive...) run exactly as on the PC.
 
+## Try it on your PC first (simulator)
+
+Double-click **Cartridge Console Simulator** in the Cartridge Shelf folder (or run
+`"Cartridge Shelf.exe" --console-sim`). It opens the console exactly as the Pi will show it, in a
+TV-sized window: the boot logo and chime, the console menus, and only the games the console can play.
+It has its own games and saves (in `console-sim\`), separate from your PC shelf.
+
+- **Pretend USB sticks:** every folder in `console-sim\usb-sticks` is a stick. Copy ROMs into one,
+  then Menu → **Simulator…** → plug it in (or out) and watch the games appear and disappear.
+- **Games stored on the console:** `console-sim\roms` (on the Pi this is `~/roms`).
+- **Raspberry Pi speed** (on by default): the emulators run about 3.7× slower, like a CM5's cores, and
+  the frame rate is shown. Game Boy, NES and GBA stay at 60; DS 3D games drop to roughly 15–25.
+  Turn it off in the Simulator menu to play at full PC speed. (It doesn't slow down the 3D shelf
+  itself or the SNES/Mega Drive cores.)
+- **Turn off console** closes the window, **Restart console** reloads it.
+
 ## Hardware
 
 Shopping list, prices and how to design your own board and case: [HARDWARE.md](HARDWARE.md).

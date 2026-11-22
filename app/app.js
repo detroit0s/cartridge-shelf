@@ -42,6 +42,8 @@ import { createGfx } from './gfx.js';
   let backupFolder = '', pocketFolder = '';
   // the Raspberry Pi console build (the backend says so; ?console=1 also lowers the 3D quality)
   let CONSOLE = new URLSearchParams(location.search).has('console');
+  let SIM = new URLSearchParams(location.search).has('sim'); // the console simulator on a PC
+  let simSticks = [];
   let usbDrives = [];
   let emuOpen = false;
   let previewing = false; // emulator running on the 3D console's screen, before the zoom
@@ -165,7 +167,11 @@ import { createGfx } from './gfx.js';
     pocketFolder = state.pocketFolder || '';
     if (state.console) CONSOLE = true;
     if (state.usbDrives) usbDrives = state.usbDrives;
+    if (state.sim) SIM = true;
+    simSticks = state.simSticks || simSticks;
     window.__console = CONSOLE;
+    // simulator: the player slows the emulators down to Raspberry Pi (CM5) speed
+    window.__piSpeed = SIM && lib.settings.piSpeed !== false ? PI_SLOWDOWN : 0;
     document.body.classList.toggle('console', CONSOLE);
     const theme = THEMES[lib.settings.theme] ? lib.settings.theme : 'neon';
     if (document.body.dataset.theme !== theme) { document.body.dataset.theme = theme; gfx.setTheme(theme); }
@@ -654,6 +660,7 @@ import { createGfx } from './gfx.js';
         { label: 'SteamGridDB', note: sgdb ? 'connected' : 'set up', act: sgdbSetup },
         sgdb && { label: 'Refresh all covers', note: 'SteamGridDB', act: () => run('refresh-covers', {}, 'Fetching covers from SteamGridDB') },
         { label: 'Download all art', note: 'for offline', act: downloadAllArt },
+        SIM && { label: 'Simulator…', note: 'PC only', act: () => simMenu() },
         { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });
@@ -1182,6 +1189,56 @@ import { createGfx } from './gfx.js';
   });
 
   // ------------------------------------------------------------------ console (Raspberry Pi build)
+  // ------------------------------------------------------------------ console simulator (PC)
+  // A CM5 core is roughly this many times slower than the PC the speeds were measured on
+  // (Ryzen 5 8400F); the player spends that much extra time per frame to show Pi speed.
+  const PI_SLOWDOWN = 3.7;
+  function simMenu(sel = 0) {
+    const s = lib.settings;
+    openMenu({
+      title: 'SIMULATOR',
+      text: 'Pretend USB sticks are the folders in console-sim\\usb-sticks: make a folder there, put ROMs in it, then plug it in here.',
+      sel,
+      items: [
+        ...simSticks.map((st, i) => ({
+          label: `USB stick "${st.name}"`, note: st.plugged ? 'plugged in' : 'unplugged',
+          act: async () => {
+            const r = await api('sim-usb', { name: st.name, plugged: st.plugged ? '0' : '1' }).catch((e) => { toast(e.message, true); return null; });
+            if (!r) return;
+            Sfx.clunk();
+            setLibrary(r);
+            usbDrives = r.usbDrives || [];
+            const n = r.result?.added || 0;
+            toast(st.plugged ? `Unplugged "${st.name}"` : `Plugged in "${st.name}"${n ? `: ${n} new game${n === 1 ? '' : 's'}` : ''}`);
+            simMenu(i);
+          },
+        })),
+        !simSticks.length && { label: 'No pretend USB sticks yet', disabled: true },
+        { label: 'Open the USB sticks folder', act: () => api('sim-open', { what: 'usb' }) },
+        { label: 'Open the console\'s roms folder', act: () => api('sim-open', { what: 'roms' }) },
+        { label: 'Raspberry Pi speed', note: s.piSpeed === false ? 'OFF (full PC speed)' : 'ON (CM5 estimate)', act: async () => {
+            await run('settings', { piSpeed: s.piSpeed === false }, 'Saving', { keepMenu: true });
+            simMenu(simSticks.length + 3);
+          } },
+        { label: 'Back', act: () => mainMenu(0) },
+      ],
+    });
+  }
+  // the console's boot screen (the same logo and chime as on the Pi)
+  function simBootScreen() {
+    return new Promise((res) => {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:linear-gradient(#0a0a14,#120816);transition:opacity .5s';
+      d.innerHTML = '<div style="display:grid;place-items:center;gap:50px"><img src="/pi-boot/logo.png" style="width:min(50vw,826px);image-rendering:pixelated;opacity:0;transition:opacity .5s"><img src="/pi-boot/light.png" style="width:24px;image-rendering:pixelated"></div>';
+      document.body.append(d);
+      const [logo, light] = d.querySelectorAll('img');
+      requestAnimationFrame(() => { logo.style.opacity = 1; });
+      const blink = setInterval(() => { light.style.opacity = light.style.opacity === '0.25' ? '1' : '0.25'; }, 420);
+      try { const a = new Audio('/pi-boot/chime.wav'); a.volume = 0.8; a.play().catch(() => {}); } catch { /* no sound */ }
+      setTimeout(() => { d.style.opacity = 0; setTimeout(() => { clearInterval(blink); d.remove(); res(); }, 500); }, 2600);
+    });
+  }
+
   async function power(action) {
     const off = action === 'poweroff';
     if (!(await askYesNo(off ? 'TURN OFF?' : 'RESTART?', off ? 'Turn the console off? Wait for the light to stop blinking before unplugging it.' : 'Restart the console?'))) return;
@@ -1189,7 +1246,7 @@ import { createGfx } from './gfx.js';
     Sfx.off();
     document.body.classList.add('power-off');
     await sleep(600);
-    api('power', { action }).catch((e) => { busy = false; document.body.classList.remove('power-off'); toast(e.message, true); });
+    api('power', { action }).then((r) => { if (r.sim && action === 'reboot') location.reload(); }).catch((e) => { busy = false; document.body.classList.remove('power-off'); toast(e.message, true); });
   }
   async function rescanConsole(quiet = false) {
     if (!quiet) { closeMenu(); showBusy('Looking for games'); }
@@ -1527,8 +1584,10 @@ import { createGfx } from './gfx.js';
   // ------------------------------------------------------------------ boot
   async function boot() {
     requestAnimationFrame(frame);
+    const bootScreen = SIM ? simBootScreen() : null; // the shelf loads underneath
     try {
       const st = await api('library');
+      if (bootScreen) await bootScreen;
       setLibrary(st);
       armClean();
       if (st.models?.length) {

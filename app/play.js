@@ -12,6 +12,13 @@ const NAME = q.get('name') || 'game';
 const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4 }[SYSTEM];
 const DS = SYSTEM === 'nds';
 const ON_CONSOLE = (() => { try { return !!parent.__console; } catch { return false; } })(); // Raspberry Pi build
+// console simulator: run this many times slower, like a Raspberry Pi CM5 would (0 = full speed)
+const PI_SPEED = (() => { try { return +parent.__piSpeed || 0; } catch { return 0; } })();
+function piWait(t0) {
+  if (!PI_SPEED) return;
+  const end = performance.now() + (performance.now() - t0) * (PI_SPEED - 1);
+  while (performance.now() < end) { /* the Pi would still be busy */ }
+}
 if (DS) document.body.classList.add('ds'); // the mouse is the stylus: keep it visible
 const BTN = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048 };
 const $ = (s) => document.querySelector(s);
@@ -339,7 +346,7 @@ function applyVideo() {
   fx.style.setProperty('--px', px + 'px');
   fx.style.setProperty('--h1', px / 2 + 'px');
   fx.style.setProperty('--g', Math.max(1, px * 0.18) + 'px');
-  $('#fps').style.display = S.showFps ? 'block' : 'none';
+  $('#fps').style.display = S.showFps || PI_SPEED ? 'block' : 'none';
 }
 
 // ======================================================================= DS extras
@@ -1300,7 +1307,8 @@ async function main() {
       const { b } = gameInput(pad);
       $('#ff').style.display = 'none';
       let n = 0;
-      try { n = netStep(dt, b); } catch (e) { console.error(e); return fallback('core crashed: ' + e.message); }
+      const tn = performance.now();
+      try { n = netStep(dt, b); piWait(tn); } catch (e) { console.error(e); return fallback('core crashed: ' + e.message); }
       frames += n;
       playedFrames += n;
       if (n) draw();
@@ -1312,11 +1320,13 @@ async function main() {
       acc += dt * FPS * (fast ? S.ffSpeed : 1);
       const n = Math.min(Math.floor(acc), fast ? S.ffSpeed * 2 : 3);
       acc -= Math.floor(acc);
+      const t0 = performance.now();
       try {
         for (let i = 0; i < n; i++) {
           ex.run_frame();
           pumpAudio(fast);
         }
+        piWait(t0);
       } catch (e) {
         console.error(e);
         return fallback('core crashed: ' + e.message);

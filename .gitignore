@@ -20,3 +20,6 @@ data/
 
 # downloaded 3D console models (large, third-party)
 models/*.glb
+
+# console simulator: its own games, pretend USB sticks and saves
+console-sim/
