@@ -1079,6 +1079,7 @@ fn import_roms(st: &mut State) -> Value {
     let mut folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let drives = usb_drives();
     let usb_root = sim().map(|r| r.join("usb-sticks")).unwrap_or_else(|| PathBuf::from(if cfg!(target_os = "android") { "/storage" } else { "/media" }));
+    let own_roms = console_roms();
     if console() {
         // the console always looks in ~/roms and on every USB stick
         if let Some(r) = console_roms() {
@@ -1123,7 +1124,10 @@ fn import_roms(st: &mut State) -> Value {
     // just hidden until the stick comes back
     for g in games(lib).iter_mut().filter(|g| s(g, "type") == "rom") {
         let p = PathBuf::from(s(g, "path"));
-        if console() && p.starts_with(&usb_root) {
+        // (the console's own ROMs folder can sit under the same root, e.g. /storage/emulated on Android)
+        if console() && own_roms.as_ref().is_some_and(|r| p.starts_with(r)) {
+            g["offline"] = json!(false);
+        } else if console() && p.starts_with(&usb_root) {
             g["offline"] = json!(!p.exists() || !drives.iter().any(|d| p.starts_with(d)));
         }
     }
@@ -1133,7 +1137,7 @@ fn import_roms(st: &mut State) -> Value {
             return true;
         }
         let p = s(g, "path");
-        if console() && Path::new(&p).starts_with(&usb_root) {
+        if console() && Path::new(&p).starts_with(&usb_root) && !own_roms.as_ref().is_some_and(|r| Path::new(&p).starts_with(r)) {
             return true;
         }
         let lp = p.to_lowercase();
