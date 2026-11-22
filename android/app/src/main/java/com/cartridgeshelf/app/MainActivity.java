@@ -66,7 +66,15 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(false);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            // the page's graphics process can be stopped by Android when memory is low: start it again
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                Log.w(TAG, "render process gone, reloading");
+                runOnUiThread(() -> recreate());
+                return true;
+            }
+        });
         web.setWebChromeClient(new WebChromeClient());
         web.setBackgroundColor(0xFF0B0A14);
         web.addJavascriptInterface(new Bridge(), "Android");
@@ -175,8 +183,16 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (web != null) web.onPause();
+        super.onPause();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        // after sleep / lock screen the web view must be told to draw again, or it stays black
+        if (web != null) { web.onResume(); web.resumeTimers(); web.invalidate(); }
         hideSystemBars();
         // back from an emulator app: the shelf ejects the cartridge
         if (web != null) web.evaluateJavascript("window.__androidResumed && window.__androidResumed()", null);
