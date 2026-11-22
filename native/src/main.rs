@@ -1684,7 +1684,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             ART_RETRY.store(true, Ordering::SeqCst);
             ART_KICK.store(true, Ordering::SeqCst);
             let mut cfg = config(&st.paths);
-            let k = s(body, "key").trim().to_string();
+            // keep only letters and digits: pasted keys often carry quotes or invisible characters
+            let k: String = s(body, "key").chars().filter(|c| c.is_ascii_alphanumeric()).collect();
             cfg["steamGridDbApiKey"] = json!(k);
             write_json(&st.paths.cfg, &cfg);
             st.sgdb_cache.clear();
