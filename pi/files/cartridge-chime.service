@@ -1,0 +1,11 @@
+[Unit]
+Description=Cartridge Shelf power-on chime
+After=sound.target
+Wants=sound.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cartridge-chime
+
+[Install]
+WantedBy=multi-user.target

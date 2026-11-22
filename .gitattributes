@@ -1,3 +1,5 @@
 pi/** text eol=lf
 *.sh text eol=lf
 .github/** text eol=lf
+*.png binary
+*.wav binary

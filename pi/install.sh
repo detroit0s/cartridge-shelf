@@ -55,9 +55,19 @@ if ! grep -q "logo.nologo" "$BOOT/cmdline.txt"; then
 fi
 grep -q "^disable_splash=1" "$BOOT/config.txt" || echo "disable_splash=1" >> "$BOOT/config.txt"
 
+echo "==> Boot screen (Cartridge Shelf logo) and power-on chime"
+apt-get install -y --no-install-recommends plymouth alsa-utils
+THEME=/usr/share/plymouth/themes/cartridge
+mkdir -p "$THEME"
+cp "$SRC"/pi/files/plymouth/* "$THEME/"
+grep -qw "splash" "$BOOT/cmdline.txt" || sed -i '1 s/$/ splash plymouth.ignore-serial-consoles/' "$BOOT/cmdline.txt"
+plymouth-set-default-theme -R cartridge   # also rebuilds the initramfs so the logo shows early
+install -m 755 "$SRC/pi/files/cartridge-chime" /usr/local/bin/cartridge-chime
+install -m 644 "$SRC/pi/files/cartridge-chime.service" /etc/systemd/system/cartridge-chime.service
+
 systemctl daemon-reload
 systemctl disable getty@tty1.service 2>/dev/null || true
-systemctl enable cartridge-shelf.service cartridge-kiosk.service
+systemctl enable cartridge-shelf.service cartridge-kiosk.service cartridge-chime.service
 systemctl set-default graphical.target
 
 echo

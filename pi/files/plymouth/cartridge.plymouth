@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Cartridge Shelf
+Description=Boot screen of the Cartridge Shelf console
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/cartridge
+ScriptFile=/usr/share/plymouth/themes/cartridge/cartridge.script

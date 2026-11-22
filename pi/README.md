@@ -10,6 +10,9 @@ Mega Drive...) run exactly as on the PC.
 
 ## Hardware
 
+Shopping list, prices and how to design your own board and case: [HARDWARE.md](HARDWARE.md).
+In short:
+
 - **Raspberry Pi Compute Module 5** (4 GB RAM or more; 8 GB recommended for DS games).
   CM5 with eMMC is the most "console-like" (no SD card to lose).
 - A carrier board: the official **CM5 IO Board** while building, your own board later.
@@ -65,6 +68,8 @@ and settings are kept (they live in `~/cartridge-shelf/data`).
 - Speed: GB, GBC, NES, GBA and SNES run at full speed on a CM5. DS games are the heaviest
   (3D games may run below full speed in the browser); a native DS player is the next step
   for the console version.
+- Turning on shows the Cartridge Shelf logo with a blinking power light and plays a short chime.
+  The chime can be turned off with `sudo systemctl disable cartridge-chime`.
 - The 3D shelf uses lighter settings on the console (no anti-aliasing, smaller shadows) to keep it smooth.
 - Logs: `journalctl -u cartridge-shelf -u cartridge-kiosk` and `~/cartridge-shelf/data/app.log`.
 - Get a terminal on the TV: `Ctrl+Alt+F2` (log in there), `Ctrl+Alt+F1` goes back to the shelf.

@@ -1,0 +1,32 @@
+# Cartridge Shelf console boot screen: the logo fades in, a power light blinks under it.
+Window.SetBackgroundTopColor(0.04, 0.04, 0.08);
+Window.SetBackgroundBottomColor(0.07, 0.03, 0.09);
+
+logo.image = Image("logo.png");
+# fit to about half the screen width, never larger than the picture
+w = logo.image.GetWidth(); h = logo.image.GetHeight();
+target = Window.GetWidth() * 0.5;
+if (target < w) { s = target / w; logo.image = logo.image.Scale(w * s, h * s); }
+logo.sprite = Sprite(logo.image);
+logo.sprite.SetX(Window.GetX() + (Window.GetWidth() - logo.image.GetWidth()) / 2);
+logo.sprite.SetY(Window.GetY() + (Window.GetHeight() - logo.image.GetHeight()) / 2 - 20);
+logo.sprite.SetOpacity(0);
+
+light.image = Image("light.png");
+light.sprite = Sprite(light.image);
+light.sprite.SetX(Window.GetX() + (Window.GetWidth() - light.image.GetWidth()) / 2);
+light.sprite.SetY(logo.sprite.GetY() + logo.image.GetHeight() + 50);
+light.sprite.SetOpacity(0);
+
+t = 0;
+fun refresh() {
+  t++;
+  logo.sprite.SetOpacity(Math.Min(1, t / 30));
+  # blink like a console's power light while starting up
+  if (Math.Int(t / 25) % 2 == 0) light.sprite.SetOpacity(1); else light.sprite.SetOpacity(0.25);
+}
+Plymouth.SetRefreshFunction(refresh);
+
+# no text messages on the boot screen
+fun message_callback(text) { }
+Plymouth.SetMessageFunction(message_callback);
