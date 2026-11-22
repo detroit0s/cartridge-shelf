@@ -614,3 +614,40 @@ body[data-theme="night"] #grid-floor {
 .stats .fine { margin: 14px 30px 0; font-size: 17px; color: var(--dim); }
 
 #meta .src .fav { color: #ffd84a; text-shadow: 0 0 8px rgba(255, 216, 74, .6); }
+
+/* ------------------------------------------------------------ find a game (name search) */
+#search {
+  position: fixed; inset: 0; z-index: 21;
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 8vh;
+  background: rgba(5, 4, 12, .72);
+  animation: fade-in .15s ease;
+}
+#search[hidden] { display: none; }
+#search .panel { width: 640px; max-width: 92vw; max-height: 84vh; }
+#search .s-title { margin: 0 0 14px; font-family: var(--pixel); font-weight: normal; font-size: 13px; color: var(--accent); }
+#search-input {
+  width: 100%; padding: 10px 12px; margin-bottom: 12px;
+  font-family: var(--term); font-size: 32px; color: var(--ink);
+  background: #000; border: 3px solid var(--accent); outline: none;
+}
+#search-list { list-style: none; margin: 0; padding: 0; min-height: 60px; }
+#search-list li {
+  display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center;
+  padding: 5px 10px; margin: 2px 0; cursor: pointer; border: 2px solid transparent;
+}
+#search-list li.sel { border-color: var(--accent); background: rgba(255, 204, 51, .1); }
+#search-list .thumb { width: 44px; height: 58px; background: #222 center / cover no-repeat; border: 1px solid #000; }
+#search-list .name { font-size: 26px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-list .name b { color: var(--accent); font-weight: normal; }
+#search-list .tag { font-family: var(--pixel); font-size: 8px; color: var(--dim); text-align: right; line-height: 1.6; }
+#search-list .tag .fav { color: #ffd84a; }
+#search-list .none { display: block; padding: 14px 10px; color: var(--dim); font-size: 24px; cursor: default; }
+#search-keys { display: none; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-top: 12px; }
+#search.pad #search-keys { display: grid; }
+#search-keys span {
+  text-align: center; padding: 6px 0; font-family: var(--pixel); font-size: 12px; color: var(--ink);
+  background: #0c0b18; border: 2px solid var(--panel-edge); cursor: pointer;
+}
+#search-keys span.wide { grid-column: span 2; font-size: 9px; line-height: 14px; }
+#search-keys span.sel { border-color: var(--accent); color: var(--accent); }
+#search .s-foot { margin-top: 12px; color: var(--dim); font-size: 18px; }

@@ -393,14 +393,180 @@ import { createGfx } from './gfx.js';
   }
   const move = (d) => select(target + d);
 
-  function jumpLetter(ch) {
-    ch = ch.toLowerCase();
-    for (let k = 1; k <= view.length; k++) {
-      const i = (target + k) % view.length;
-      if (view[i].name.toLowerCase().startsWith(ch)) { select(i); return; }
+  // ------------------------------------------------------------------ find a game by name
+  // Start typing on the shelf (or Y on a controller): matching games appear as you type,
+  // Enter goes to the one you pick (opening its console or series folder if needed).
+  let search = null; // { sel, results, key, pad }
+  const KEYS_PAD = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 'SPACE', 'DELETE'];
+  const fold = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  function searchScore(name, q) {
+    const n = fold(name);
+    const words = q.split(' ');
+    if (words.every((w) => n.includes(w))) {
+      let s = 100;
+      if (n.startsWith(q)) s += 60;
+      else if ((' ' + n).includes(' ' + q)) s += 40;          // a word starts with what you typed
+      else if ((' ' + n).includes(' ' + words[0])) s += 20;
+      return s - n.length / 10;                               // shorter names first
     }
-    Sfx.bump();
+    // initials or letters in order: "lttp" finds "A Link to the Past"
+    const qq = q.replace(/ /g, '');
+    if (qq.length < 3) return 0;
+    const initials = n.split(' ').map((w) => w[0]).join('');
+    if (initials.includes(qq)) return 60 - n.length / 10;
+    let i = 0;
+    for (const ch of n) if (ch === qq[i]) i++;
+    return i >= qq.length ? 20 - n.length / 10 : 0;
   }
+  function searchUpdate() {
+    if (!search) return;
+    const q = fold($('#search-input').value);
+    search.results = !q ? [] : lib.games
+      .map((g) => [g, searchScore(g.name, q) + (g.favorite ? 5 : 0) + (g.lastPlayed ? 2 : 0)])
+      .filter(([, s]) => s > 0)
+      .sort((a, b) => b[1] - a[1] || COLLATE.compare(a[0].name, b[0].name))
+      .slice(0, search.pad ? 5 : 8) // fewer with the on-screen letters, so it all fits
+      .map(([g]) => g);
+    search.sel = Math.min(search.sel, Math.max(0, search.results.length - 1));
+    const ul = $('#search-list');
+    ul.replaceChildren();
+    if (q && !search.results.length) {
+      const li = document.createElement('li');
+      li.className = 'none';
+      li.textContent = 'No game with that name';
+      ul.append(li);
+    }
+    search.results.forEach((g, i) => {
+      const li = document.createElement('li');
+      li.className = i === search.sel ? 'sel' : '';
+      const th = document.createElement('div');
+      th.className = 'thumb';
+      if (g.cover) th.style.backgroundImage = `url("${coverUrl(g.cover)}")`;
+      const nm = document.createElement('div');
+      nm.className = 'name';
+      nm.textContent = g.name;
+      const tag = document.createElement('div');
+      tag.className = 'tag';
+      tag.textContent = (SYSTEMS[sysOf(g)]?.name || 'PC').toUpperCase();
+      if (g.favorite) { const st = document.createElement('div'); st.className = 'fav'; st.textContent = '★ FAVORITE'; tag.append(st); }
+      li.append(th, nm, tag);
+      li.addEventListener('mouseenter', () => { search.sel = i; markSearch(); });
+      li.addEventListener('click', () => { search.sel = i; searchGo(); });
+      ul.append(li);
+    });
+  }
+  function markSearch() {
+    [...$('#search-list').children].forEach((li, i) => li.classList.toggle('sel', i === search.sel));
+    [...$('#search-keys').children].forEach((k, i) => k.classList.toggle('sel', search.pad && i === search.key));
+  }
+  function openSearch(first = '', pad = false) {
+    if (search || overlay || gallery || busy || emuOpen) return;
+    search = { sel: 0, results: [], key: 0, pad };
+    const box = $('#search');
+    box.hidden = false;
+    box.classList.toggle('pad', pad);
+    const keys = $('#search-keys');
+    keys.replaceChildren(...KEYS_PAD.map((k, i) => {
+      const s = document.createElement('span');
+      s.textContent = k === 'SPACE' ? 'SPACE' : k === 'DELETE' ? '⌫ DEL' : k;
+      if (k.length > 1) s.className = 'wide';
+      s.addEventListener('click', () => { search.key = i; typeKey(); });
+      return s;
+    }));
+    $('#search .s-foot').innerHTML = pad
+      ? '<kbd>✚</kbd> LETTERS &nbsp; <kbd>A</kbd> TYPE &nbsp; <kbd>B</kbd> DELETE &nbsp; <kbd>LB</kbd><kbd>RB</kbd> CHOOSE &nbsp; <kbd>START</kbd> GO &nbsp; <kbd>Y</kbd> CLOSE'
+      : '<kbd>&#9650;&#9660;</kbd> CHOOSE &nbsp; <kbd>ENTER</kbd> GO TO IT &nbsp; <kbd>ESC</kbd> CLOSE';
+    const inp = $('#search-input');
+    inp.value = first;
+    inp.focus();
+    inp.setSelectionRange(first.length, first.length);
+    Sfx.open();
+    searchUpdate();
+    markSearch();
+  }
+  function closeSearch(sound = true) {
+    if (!search) return;
+    search = null;
+    $('#search').hidden = true;
+    $('#search-input').blur();
+    if (sound) Sfx.close();
+  }
+  function searchMove(d) {
+    if (!search?.results.length) return;
+    search.sel = (search.sel + d + search.results.length) % search.results.length;
+    Sfx.move();
+    markSearch();
+  }
+  function typeKey() {
+    const k = KEYS_PAD[search.key];
+    const inp = $('#search-input');
+    if (k === 'DELETE') inp.value = inp.value.slice(0, -1);
+    else inp.value += k === 'SPACE' ? ' ' : k.toLowerCase();
+    Sfx.move();
+    searchUpdate();
+    markSearch();
+  }
+  function searchGo() {
+    const g = search?.results[search.sel];
+    if (!g) { Sfx.bump(); return; }
+    closeSearch(false);
+    goToGame(g.id);
+  }
+  function searchKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeSearch(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); searchMove(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); searchMove(-1); }
+    else if (e.key === 'Enter') { e.preventDefault(); searchGo(); }
+    // anything else is typed into the box
+  }
+  function searchPad(k) {
+    const cols = 10, n = KEYS_PAD.length;
+    // the two wide keys at the end take two cells each
+    const cellOf = (i) => (i < 36 ? i : 36 + (i - 36) * 2);
+    const keyAt = (c) => (c < 36 ? c : 36 + Math.min(1, Math.floor((c - 36) / 2)));
+    let c = cellOf(search.key);
+    if (k === 'left') c = c % cols ? c - 1 : c + cols - 1;
+    else if (k === 'right') c = (c + 1) % cols ? c + 1 : c - cols + 1;
+    else if (k === 'up') c = (c - cols + 40) % 40;
+    else if (k === 'down') c = (c + cols) % 40;
+    else if (k === 'a') { typeKey(); return; }
+    else if (k === 'b') {
+      const inp = $('#search-input');
+      if (inp.value) { inp.value = inp.value.slice(0, -1); searchUpdate(); markSearch(); } else closeSearch();
+      return;
+    }
+    else if (k === 'lb') { searchMove(-1); return; }
+    else if (k === 'rb') { searchMove(1); return; }
+    else if (k === 'start' || k === 'x') { searchGo(); return; }
+    else if (k === 'y' || k === 'back') { closeSearch(); return; }
+    else return;
+    search.key = Math.min(n - 1, keyAt(c));
+    if (!search.pad) { search.pad = true; $('#search').classList.add('pad'); searchUpdate(); }
+    Sfx.move();
+    markSearch();
+  }
+  $('#search-input').addEventListener('input', () => { if (search) { search.sel = 0; searchUpdate(); } });
+  $('#search').addEventListener('pointerdown', (e) => { if (e.target.id === 'search') closeSearch(); });
+
+  /** Bring a game into view: switch to its console and open its series folder when needed. */
+  async function goToGame(id) {
+    const g = lib.games.find((x) => x.id === id);
+    if (!g) return;
+    const f = lib.settings.filter || 'all';
+    const here = f === 'all' || (f === 'pc' ? g.type !== 'rom' : g.type === 'rom' && g.system === f);
+    if (!here) { openFolder = null; await run('settings', { filter: g.type === 'rom' ? g.system : 'pc' }, 'Switching'); }
+    if (!view.some((x) => x.id === id) && openFolder) { openFolder = null; refreshView(); }
+    if (!view.some((x) => x.id === id)) {
+      const fo = view.find((x) => x.folder && x.games.some((y) => y.id === id));
+      if (fo) { openFolder = fo.key; openFolderName = fo.name; folderReturnId = fo.id; refreshView(id); }
+    }
+    const i = view.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    if (Math.abs(i - pos) > 12) pos = i + (i > pos ? -4 : 4); // long jumps: skip ahead, slide in the last few
+    select(i, false);
+    Sfx.select();
+  }
+
 
   let heroTimer, heroUrl = null, heroFront = 'a';
   function setHero(g) {
@@ -1378,6 +1544,7 @@ import { createGfx } from './gfx.js';
   document.addEventListener('keydown', (e) => {
     hideCursorSoon(true);
     Sfx.init();
+    if (search) { searchKey(e); return; }
     if (e.key === 'Backspace' && !overlay && !gallery) { e.preventDefault(); toggleClean(); return; }
     if (wakeUi()) { e.preventDefault(); return; }
     if (externalCtx && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) { e.preventDefault(); ejectExternal(); return; }
@@ -1424,7 +1591,7 @@ import { createGfx } from './gfx.js';
       case 'F11': api('fullscreen').catch(() => {}); break;
       case 'F2': toggleFavorite(); break;
       default:
-        if (e.key.length === 1 && /[a-z0-9]/i.test(e.key)) { jumpLetter(e.key); break; }
+        if (e.key.length === 1 && /[a-z0-9]/i.test(e.key)) { openSearch(e.key); break; }
         return;
     }
     e.preventDefault();
@@ -1597,6 +1764,7 @@ import { createGfx } from './gfx.js';
   }
   function padPress(k) {
     hideCursorSoon(true);
+    if (search) { searchPad(k); return; }
     if ((k === 'l3' || k === 'r3') && !overlay && !gallery) { toggleClean(); return; }
     if (wakeUi()) return;
     if (externalCtx && (k === 'a' || k === 'b' || k === 'start')) { ejectExternal(); return; }
@@ -1627,7 +1795,8 @@ import { createGfx } from './gfx.js';
     else if (k === 'rb') move(5);
     else if (k === 'a') cartMenu();
     else if (k === 'x') toggleFavorite();
-    else if (k === 'y' || k === 'up') cartMenu();
+    else if (k === 'y') openSearch('', true);
+    else if (k === 'up') cartMenu();
     else if (k === 'b' && openFolder) closeFolder();
     else if (k === 'start' || k === 'back') mainMenu();
   }
