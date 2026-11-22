@@ -50,6 +50,7 @@ import { createGfx } from './gfx.js';
   let SIM = new URLSearchParams(location.search).has('sim'); // the console simulator on a PC
   let NATIVE = []; // systems a native player runs on this console (Linux handhelds), instead of play.html
   let simSticks = [];
+  if (new URLSearchParams(location.search).has('android')) document.body.classList.add('pad'); // handhelds: controller hints
   let usbDrives = [];
   let emuOpen = false;
   let previewing = false; // emulator running on the 3D console's screen, before the zoom
@@ -1614,9 +1615,70 @@ import { createGfx } from './gfx.js';
   const fade = (to, ms) => $('#scene-fade').animate([{ opacity: +getComputedStyle($('#scene-fade')).opacity }, { opacity: to }],
     { duration: ms, easing: 'ease-in-out', fill: 'forwards' }).finished;
 
+  // ------------------------------------------------------------------ Android: emulator apps
+  // Launch commands as used by the ES-DE frontend. "c" lists package/activity names to try;
+  // "rom" in extras means "the game file". The first installed emulator of a system is used.
+  const ANDROID = new URLSearchParams(location.search).has('android');
+  const DOLPHIN = { name: 'Dolphin', c: ['org.dolphinemu.dolphinemu/.ui.main.TvMainActivity', 'org.dolphinemu.dolphinemu/.ui.main.MainActivity'], action: 'android.intent.action.MAIN', category: 'android.intent.category.LEANBACK_LAUNCHER', extras: { AutoStartFile: 'rom' } };
+  const ANDROID_EMUS = {
+    nds: [
+      { name: 'melonDS', c: ['me.magnum.melonds/.ui.emulator.EmulatorActivity', 'me.magnum.melonds.nightly/me.magnum.melonds.ui.emulator.EmulatorActivity'], action: 'me.magnum.melonds.LAUNCH_ROM', extras: { uri: 'rom' } },
+      { name: 'DraStic', c: ['com.dsemu.drastic/.DraSticActivity'], data: true, clear: true },
+    ],
+    n64: [{ name: 'Mupen64Plus FZ', c: ['org.mupen64plusae.v3.fzurita/paulscode.android.mupen64plusae.SplashActivity', 'org.mupen64plusae.v3.fzurita.pro/paulscode.android.mupen64plusae.SplashActivity'], action: 'android.intent.action.VIEW', data: true }],
+    psx: [{ name: 'DuckStation', c: ['com.github.stenzek.duckstation/.EmulationActivity'], clear: true, extras: { bootPath: 'rom' }, bools: { resumeState: false } }],
+    psp: [{ name: 'PPSSPP', c: ['org.ppsspp.ppssppgold/org.ppsspp.ppsspp.PpssppActivity', 'org.ppsspp.ppsspp/.PpssppActivity'], action: 'android.intent.action.VIEW', category: 'android.intent.category.DEFAULT', data: true }],
+    ps2: [{ name: 'NetherSX2', c: ['xyz.aethersx2.android/.EmulationActivity'], clear: true, action: 'android.intent.action.MAIN', extras: { bootPath: 'rom' } }],
+    gc: [DOLPHIN],
+    wii: [DOLPHIN],
+    '3ds': [{ name: 'Azahar', c: ['org.azahar_emu.azahar/org.citra.citra_emu.activities.EmulationActivity', 'io.github.lime3ds.android/org.citra.citra_emu.activities.EmulationActivity'], clear: true, data: true }],
+    wiiu: [{ name: 'Cemu', c: ['info.cemu.cemu/info.cemu.cemu.emulation.EmulationActivity', 'info.cemu.Cemu/info.cemu.Cemu.emulation.EmulationActivity'], data: true }],
+  };
+  const androidEmu = (sysKey) => (ANDROID && window.Android?.installed && ANDROID_EMUS[sysKey]
+    ? window.Android.installed(JSON.stringify(ANDROID_EMUS[sysKey])) : '');
+
+  async function playAndroid(g, emuName) {
+    busy = true;
+    Sfx.select();
+    document.body.classList.add('playing');
+    $('#scene-name').textContent = g.name;
+    await gfx.playOpen(target, Sfx).catch(() => {});
+    await gfx.playInsert(g.system, g.name, Sfx, { dive: false }).catch(() => {});
+    const used = window.Android.launch(JSON.stringify({ path: g.path, emus: ANDROID_EMUS[g.system] }));
+    if (!used) {
+      await gfx.playEject(Sfx).catch(() => {});
+      document.body.classList.remove('playing');
+      busy = false;
+      toast(`${emuName} could not be started`, true);
+      return;
+    }
+    api('launch', { id: g.id }).then((st) => { lib = st.library; }).catch(() => {});
+    externalCtx = { g, start: Date.now(), android: true };
+    $('#scene-name').textContent = `${g.name} · playing in ${used}`;
+  }
+  // coming back to the shelf from the emulator app takes the cartridge out
+  window.__androidResumed = () => {
+    if (externalCtx?.android && Date.now() - externalCtx.start > 1500) ejectExternal();
+  };
+  function androidEmulatorMissing(sysKey) {
+    const sys = SYSTEMS[sysKey];
+    const names = (ANDROID_EMUS[sysKey] || []).map((e) => e.name);
+    openMenu({
+      title: `${sys.name.toUpperCase()} NEEDS AN EMULATOR APP`,
+      text: `${sys.name} games are played in ${names.join(' or ')}. Install it (Play Store, or its website), open it once, then start the game again here.`,
+      items: [{ label: 'OK', act: () => closeMenu() }],
+    });
+  }
+
   async function playRom(g, opts = {}) {
     const sys = SYSTEMS[g.system];
     if (!sys || (!sys.core && !sys.external)) { toast('No emulator for this console', true); return; }
+    if (ANDROID && ANDROID_EMUS[g.system]) {
+      // a dedicated emulator app is faster than the built-in one (DS, N64) and required for the rest
+      const emu = androidEmu(g.system);
+      if (emu) { playAndroid(g, emu); return; }
+      if (sys.external) { androidEmulatorMissing(g.system); return; }
+    }
     if (sys.external || NATIVE.includes(g.system)) { playExternal(g, sys, opts); return; }
     busy = true;
     Sfx.select();
@@ -1841,18 +1903,30 @@ import { createGfx } from './gfx.js';
     });
   }
   // the console's boot screen (the same logo and chime as on the Pi)
-  function simBootScreen() {
-    return new Promise((res) => {
-      const d = document.createElement('div');
-      d.style.cssText = 'position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:linear-gradient(#0a0a14,#120816);transition:opacity .5s';
-      d.innerHTML = '<div style="display:grid;place-items:center;gap:50px"><img src="/pi-boot/logo.png" style="width:min(50vw,826px);image-rendering:pixelated;opacity:0;transition:opacity .5s"><img src="/pi-boot/light.png" style="width:24px;image-rendering:pixelated"></div>';
-      document.body.append(d);
-      const [logo, light] = d.querySelectorAll('img');
-      requestAnimationFrame(() => { logo.style.opacity = 1; });
-      const blink = setInterval(() => { light.style.opacity = light.style.opacity === '0.25' ? '1' : '0.25'; }, 420);
-      try { const a = new Audio('/pi-boot/chime.wav'); a.volume = 0.8; a.play().catch(() => {}); } catch { /* no sound */ }
-      setTimeout(() => { d.style.opacity = 0; setTimeout(() => { clearInterval(blink); d.remove(); res(); }, 500); }, 2600);
-    });
+  // Console boot screen: the logo, a blinking power light and a loading bar that follows the real
+  // start-up (shelf, game scan). Stays at least ~2 s so it feels like turning a console on.
+  function bootScreen() {
+    const d = document.createElement('div');
+    d.id = 'boot';
+    d.innerHTML = '<div class="b-inner"><img class="b-logo" src="/boot/logo.png" alt=""><div class="b-bar"><i></i></div>' +
+      '<div class="b-text">starting</div><img class="b-light" src="/boot/light.png" alt=""></div>';
+    document.body.append(d);
+    const bar = d.querySelector('.b-bar i'), text = d.querySelector('.b-text'), light = d.querySelector('.b-light');
+    requestAnimationFrame(() => d.classList.add('in'));
+    const blink = setInterval(() => light.classList.toggle('dim'), 420);
+    try { const a = new Audio('/boot/chime.wav'); a.volume = lib.settings?.sound === false ? 0 : 0.8; a.play().catch(() => {}); } catch { /* no sound */ }
+    const t0 = performance.now();
+    return {
+      set(p, label) { bar.style.width = `${Math.round(p * 100)}%`; if (label) text.textContent = label; },
+      async done() {
+        this.set(1, text.textContent);
+        await sleep(Math.max(350, 2000 - (performance.now() - t0)));
+        d.classList.add('out');
+        await sleep(450);
+        clearInterval(blink);
+        d.remove();
+      },
+    };
   }
 
   async function power(action) {
@@ -1955,6 +2029,7 @@ import { createGfx } from './gfx.js';
   document.addEventListener('mousemove', () => hideCursorSoon());
 
   document.addEventListener('keydown', (e) => {
+    if (e.isTrusted) document.body.classList.remove('pad');
     hideCursorSoon(true);
     lastInput = performance.now();
     Sfx.init();
@@ -2179,6 +2254,7 @@ import { createGfx } from './gfx.js';
     }
   }
   function padPress(k) {
+    document.body.classList.add('pad'); // hints show controller buttons
     hideCursorSoon(true);
     lastInput = performance.now();
     if ((k === 'l3' || k === 'r3') && !overlay && !gallery) { toggleClean(); return; }
@@ -2219,10 +2295,12 @@ import { createGfx } from './gfx.js';
   // ------------------------------------------------------------------ boot
   async function boot() {
     requestAnimationFrame(frame);
-    const bootScreen = SIM ? simBootScreen() : null; // the shelf loads underneath
+    // consoles (simulator, Android handheld) start with the boot screen; the shelf loads underneath
+    const bs = SIM || new URLSearchParams(location.search).has('android') ? bootScreen() : null;
     try {
+      bs?.set(0.25, 'starting');
       const st = await api('library');
-      if (bootScreen) await bootScreen;
+      bs?.set(0.45, 'preparing games');
       setLibrary(st);
       hwPoll();
       setInterval(hwPoll, 60000);
@@ -2234,7 +2312,9 @@ import { createGfx } from './gfx.js';
         });
       }
       if (st.console) {
+        bs?.set(0.6, 'looking for games');
         await rescanConsole(true);
+        bs?.set(0.9, `${lib.games.filter((g) => !g.offline).length} games ready`);
         watchUsb();
       } else if (st.firstRun) {
         const r = await run('import-steam', {}, 'First start: scanning your Steam library');
@@ -2243,7 +2323,7 @@ import { createGfx } from './gfx.js';
         const r = await api('scan-roms').catch(() => null);
         if (r && (r.result.added || r.result.removed)) setLibrary(r);
       }
-      Sfx.boot();
+      if (bs) await bs.done(); else Sfx.boot();
       backupSaves(true); // once a day, if a backup folder was picked
       // dev only: ?consoleTest=snes renders that console with a cartridge inserted
       const ct = new URLSearchParams(location.search).get('consoleTest');
@@ -2254,6 +2334,7 @@ import { createGfx } from './gfx.js';
         gfx.debugConsole(ct);
       }
     } catch (e) {
+      bs?.done();
       toast('Could not reach the launcher backend: ' + e.message, true);
     }
   }

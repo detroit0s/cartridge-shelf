@@ -31,6 +31,10 @@
   CARTS.gc = { disc: true, w: 210, h: 210, d: 4, label: [0, 0, 210, 210], grip: [0, 0, 0, 0], clip: 'none' };
   CARTS.wii = { disc: true, w: 300, h: 300, d: 4, label: [0, 0, 300, 300], grip: [0, 0, 0, 0], clip: 'none' };
   CARTS.wiiu = { ...CARTS.wii };
+  CARTS.psx = { ...CARTS.wii };
+  CARTS.ps2 = { ...CARTS.wii };
+  // PSP: a small disc in a clear caddy, shown as a card
+  CARTS.psp = { w: 170, h: 150, d: 14, label: [14, 14, 142, 122], grip: [0, 0, 0, 0], view: 1.6, clip: 'inset(0 round 18px)' };
 
   // ---------------------------------------------------------------- console scenes
   // Scene space is 1200 x 750. "back" is drawn behind the cartridge, "front" in front of it.
@@ -194,7 +198,7 @@
     };
   }
 
-  for (const k of ['nds', '3ds', 'gc', 'wii', 'wiiu']) CONSOLES[k] = CONSOLES[k] || { loader: '3d' };
+  for (const k of ['nds', '3ds', 'gc', 'wii', 'wiiu', 'psx', 'psp', 'ps2']) CONSOLES[k] = CONSOLES[k] || { loader: '3d' };
 
   // ---------------------------------------------------------------- systems
   const SYSTEMS = {
@@ -212,6 +216,9 @@
     gc:   { name: 'GameCube',         tag: 'DISC',    shell: 'grey',     external: true, emu: 'Dolphin' },
     wii:  { name: 'Wii',              tag: 'DISC',    shell: 'grey',     external: true, emu: 'Dolphin' },
     wiiu: { name: 'Wii U',            tag: 'DISC',    shell: 'grey',     external: true, emu: 'Cemu' },
+    psx:  { name: 'PlayStation',      tag: 'CD',      shell: 'grey',     external: true, emu: 'DuckStation' },
+    psp:  { name: 'PSP',              tag: 'UMD',     shell: 'charcoal', external: true, emu: 'PPSSPP' },
+    ps2:  { name: 'PlayStation 2',    tag: 'DVD',     shell: 'charcoal', external: true, emu: 'PCSX2 (NetherSX2 on Android)' },
   };
 
   window.CARTS = CARTS;
