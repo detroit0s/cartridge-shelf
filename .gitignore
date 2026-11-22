@@ -24,3 +24,8 @@ models/*.glb
 # console simulator: its own games, pretend USB sticks and saves
 console-sim/
 rg40xxv/phone-sim/
+android/.gradle/
+android/app/build/
+android/build/
+android/app/src/main/assets/
+android/app/src/main/jniLibs/

@@ -1204,7 +1204,9 @@ import { createGfx } from './gfx.js';
           { label: 'Look for new games', act: rescanConsole },
           { label: 'Where do games go?', act: () => openMenu({
               title: 'ADDING GAMES',
-              text: 'Plug in a USB stick with your ROMs (any folders), or copy them into the "roms" folder of the console over the network. ' +
+              text: (new URLSearchParams(location.search).has('android')
+                ? 'Copy your ROMs into the "ROMs" folder of this device (any subfolders), or put them on an SD card or USB stick. '
+                : 'Plug in a USB stick with your ROMs (any folders), or copy them into the "roms" folder of the console over the network. ') +
                 'Games appear by themselves. Games on a stick hide again when you unplug it; their play time and art are kept.' +
                 (usbDrives.length ? `\n\nUSB sticks plugged in: ${usbDrives.length}` : '\n\nNo USB stick plugged in right now.'),
               items: [{ label: 'OK', act: () => mainMenu(1) }],
@@ -1865,7 +1867,10 @@ import { createGfx } from './gfx.js';
     Sfx.off();
     document.body.classList.add('power-off');
     await sleep(600);
-    api('power', { action }).then((r) => { if (r.sim && action === 'reboot') location.reload(); }).catch((e) => { busy = false; document.body.classList.remove('power-off'); toast(e.message, true); });
+    api('power', { action }).then((r) => {
+      if (r.android) { if (action === 'reboot') location.reload(); else { window.Android?.quit(); busy = false; document.body.classList.remove('power-off'); } }
+      else if (r.sim && action === 'reboot') location.reload();
+    }).catch((e) => { busy = false; document.body.classList.remove('power-off'); toast(e.message, true); });
   }
   async function rescanConsole(quiet = false) {
     if (!quiet) { closeMenu(); showBusy('Looking for games'); }
