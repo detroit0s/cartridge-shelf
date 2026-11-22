@@ -28,6 +28,7 @@ enum UserEvent {
     ToggleFullscreen,
 }
 
+#[derive(Clone)]
 struct Paths {
     app: PathBuf,
     models: PathBuf,
@@ -791,6 +792,38 @@ fn import_roms(st: &mut State) -> Value {
     json!({"added": added, "removed": removed})
 }
 
+/// Box art downloads take seconds, so they run without holding the library lock. (Holding it made
+/// every click, ROM load and save wait while the shelf fetched art for hundreds of new ROMs.)
+fn art_job(state: &Arc<Mutex<State>>, name: &str, body: &Value) -> Res<Value> {
+    let id = s(body, "id");
+    let (mut g, paths, mut cache) = {
+        let mut st = state.lock().unwrap();
+        let g = find_game(&mut st.lib, &id)?.clone();
+        (g, st.paths.clone(), st.sgdb_cache.clone())
+    };
+    if s(&g, "type") == "rom" {
+        complete_rom_art(&paths, &mut cache, &mut g);
+        if name == "fetch-art" && s(&g, "hero").is_empty() && sgdb_key(&paths).is_some() {
+            let _ = set_sgdb_art(&paths, &mut cache, &mut g, "heroes", "hero", 0);
+        }
+    } else if name == "fetch-art" {
+        complete_art(&paths, &mut cache, &mut g);
+    }
+    let mut st = state.lock().unwrap();
+    st.sgdb_cache.extend(cache);
+    // the game may have been renamed or removed meanwhile: only copy the art over
+    let Ok(cur) = find_game(&mut st.lib, &id) else { return Ok(json!({"game": g})) };
+    for k in ["cover", "hero", "icon", "sgdbId", "artTried"] {
+        if let Some(v) = g.get(k) {
+            cur[k] = v.clone();
+        }
+    }
+    let out = cur.clone();
+    let lib_path = st.paths.lib.clone();
+    write_json(&lib_path, &st.lib);
+    Ok(json!({"game": out}))
+}
+
 fn complete_rom_art(paths: &Paths, cache: &mut HashMap<String, Vec<String>>, g: &mut Value) {
     g["artTried"] = json!(true);
     let sys = s(g, "system");
@@ -1272,32 +1305,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let r = import_roms(st);
             Ok(with_state(st, json!({"result": r})))
         }
-        "fetch-art" => {
-            // fill in any missing cover/background for one game (used by "Download all art")
-            let State { lib, paths, sgdb_cache, .. } = st;
-            let g = find_game(lib, &id)?;
-            if s(g, "type") == "rom" {
-                complete_rom_art(paths, sgdb_cache, g);
-                if s(g, "hero").is_empty() && sgdb_key(paths).is_some() {
-                    let _ = set_sgdb_art(paths, sgdb_cache, g, "heroes", "hero", 0);
-                }
-            } else {
-                complete_art(paths, sgdb_cache, g);
-            }
-            let out = g.clone();
-            write_json(&paths.lib, lib);
-            Ok(json!({"game": out}))
-        }
-        "rom-art" => {
-            let State { lib, paths, sgdb_cache, .. } = st;
-            let g = find_game(lib, &id)?;
-            if s(g, "type") == "rom" {
-                complete_rom_art(paths, sgdb_cache, g);
-            }
-            let out = g.clone();
-            write_json(&paths.lib, lib);
-            Ok(json!({"game": out}))
-        }
+        // "rom-art" and "fetch-art" are handled by art_job (without the lock)
         _ => Err(format!("Unknown action: {}", name)),
     }
 }
@@ -1396,6 +1404,14 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let mut body = String::new();
         let _ = req.as_reader().take(32 * 1024 * 1024).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+        if name == "rom-art" || name == "fetch-art" {
+            let (code, out) = match art_job(state, name, &body) {
+                Ok(v) => (200, v),
+                Err(e) => (400, json!({"error": e})),
+            };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         let mut st = state.lock().unwrap();
         let (code, out) = match api(&mut st, name, &body, proxy) {
             Ok(v) => (200, v),

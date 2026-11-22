@@ -135,12 +135,16 @@ import { createGfx } from './gfx.js';
   function hideBusy() { clearTimeout(busyTimer); $('#busy').hidden = true; }
 
   // ------------------------------------------------------------------ building the shelf
+  // one collator for every comparison (localeCompare with options builds a new one each call,
+  // which made sorting a 1,000-game shelf take a noticeable moment)
+  const COLLATE = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
   function sortGames() {
     const arr = [...lib.games];
-    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
+    const byName = (a, b) => COLLATE.compare(a.name, b.name);
+    const newer = (x, y) => (x > y ? -1 : x < y ? 1 : 0); // ISO dates sort as plain strings
     const s = lib.settings.sort;
-    if (s === 'recent') arr.sort((a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || '') || byName(a, b));
-    else if (s === 'added') arr.sort((a, b) => (b.added || '').localeCompare(a.added || '') || byName(a, b));
+    if (s === 'recent') arr.sort((a, b) => newer(a.lastPlayed || '', b.lastPlayed || '') || byName(a, b));
+    else if (s === 'added') arr.sort((a, b) => newer(a.added || '', b.added || '') || byName(a, b));
     else if (s === 'played') arr.sort((a, b) => (b.playtime || 0) - (a.playtime || 0) || (b.plays || 0) - (a.plays || 0) || byName(a, b));
     else arr.sort(byName);
     const f = lib.settings.filter || 'all';
@@ -199,27 +203,45 @@ import { createGfx } from './gfx.js';
     if (li >= 0) lib.games[li] = g;
     const vi = view.findIndex((x) => x.id === g.id);
     if (vi < 0) return;
+    const old = view[vi];
     view[vi] = g;
-    gfx.refreshCart(vi, makeCart(g, vi));
+    // rebuilding a case redraws its textures: only when something on it changed
+    const looks = (x) => [x.name, x.cover, x.color].join('|');
+    if (looks(old) !== looks(g)) gfx.refreshCart(vi, makeCart(g, vi));
     if (vi === target) updateInfo(true);
   }
 
-  // box art for ROMs is fetched one at a time in the background
-  const artQueue = [];
-  let artRunning = false;
+  // box art for ROMs is fetched in the background, a few at a time, starting with the games
+  // around the one you are looking at, and paused while a game is running
+  const artQueue = new Set();
+  let artWorkers = 0;
+  const ART_PARALLEL = 3;
   function queueArt() {
-    for (const g of lib.games) if (g.type === 'rom' && !g.artTried && !artQueue.includes(g.id)) artQueue.push(g.id);
-    runArt();
+    for (const g of lib.games) if (g.type === 'rom' && !g.artTried) artQueue.add(g.id);
+    for (let k = artWorkers; k < ART_PARALLEL; k++) runArt();
+  }
+  function nextArt() {
+    // closest to the selected cartridge first, so the covers you see arrive first
+    for (let d = 0; d < view.length; d++) {
+      for (const i of d ? [target + d, target - d] : [target]) {
+        const id = view[i]?.id;
+        if (id && artQueue.has(id)) { artQueue.delete(id); return id; }
+      }
+    }
+    const id = artQueue.values().next().value; // games hidden by the console filter
+    artQueue.delete(id);
+    return id;
   }
   async function runArt() {
-    if (artRunning) return;
-    artRunning = true;
-    while (artQueue.length) {
-      const id = artQueue.shift();
-      if (!lib.games.some((g) => g.id === id)) continue;
-      try { const r = await api('rom-art', { id }); if (r.game) patchGame(r.game); } catch { /* skip */ }
-    }
-    artRunning = false;
+    artWorkers++;
+    try {
+      while (artQueue.size) {
+        while (emuOpen || busy) await sleep(1000);
+        const id = nextArt();
+        if (!id || !lib.games.some((g) => g.id === id)) continue;
+        try { const r = await api('rom-art', { id }); if (r.game) patchGame(r.game); } catch { /* skip */ }
+      }
+    } finally { artWorkers--; }
   }
 
   // ------------------------------------------------------------------ animation loop (3D)
