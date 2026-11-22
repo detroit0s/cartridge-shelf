@@ -20,3 +20,6 @@ data/
 
 # downloaded 3D console models (large, third-party)
 models/*.glb
+
+# Mac app downloaded from GitHub Actions
+mac-build/

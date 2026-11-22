@@ -488,6 +488,7 @@ const ROM_SYSTEMS: &[RomSys] = &[
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu"];
 
 // which emulator program runs each external system (names to look for in Start-menu / desktop shortcuts)
+#[cfg_attr(not(windows), allow(dead_code))]
 const EMU_NAMES: &[(&str, &[&str])] = &[
     ("wiiu", &["cemu"]),
     ("gc", &["dolphin"]),
