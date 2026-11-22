@@ -40,6 +40,9 @@ import { createGfx } from './gfx.js';
 
   let romFolders = [];
   let backupFolder = '', pocketFolder = '';
+  // the Raspberry Pi console build (the backend says so; ?console=1 also lowers the 3D quality)
+  let CONSOLE = new URLSearchParams(location.search).has('console');
+  let usbDrives = [];
   let emuOpen = false;
   let previewing = false; // emulator running on the 3D console's screen, before the zoom
 
@@ -136,7 +139,7 @@ import { createGfx } from './gfx.js';
 
   // ------------------------------------------------------------------ building the shelf
   function sortGames() {
-    const arr = [...lib.games];
+    const arr = lib.games.filter((g) => !g.offline); // games on an unplugged USB stick
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
     const s = lib.settings.sort;
     if (s === 'recent') arr.sort((a, b) => (b.lastPlayed || '').localeCompare(a.lastPlayed || '') || byName(a, b));
@@ -160,6 +163,10 @@ import { createGfx } from './gfx.js';
     emulators = state.emulators || emulators;
     backupFolder = state.backupFolder || '';
     pocketFolder = state.pocketFolder || '';
+    if (state.console) CONSOLE = true;
+    if (state.usbDrives) usbDrives = state.usbDrives;
+    window.__console = CONSOLE;
+    document.body.classList.toggle('console', CONSOLE);
     const theme = THEMES[lib.settings.theme] ? lib.settings.theme : 'neon';
     if (document.body.dataset.theme !== theme) { document.body.dataset.theme = theme; gfx.setTheme(theme); }
     const cur = keepId ?? view[target]?.id;
@@ -186,7 +193,9 @@ import { createGfx } from './gfx.js';
       $('#empty p').textContent = 'No cartridges for this console. Press Esc and change "Show".';
     } else {
       $('#empty h1').textContent = 'NO CARTRIDGES';
-      $('#empty p').textContent = 'Your shelf is empty. Pull in your Steam games, add a PC game, or add a ROM folder.';
+      $('#empty p').textContent = CONSOLE
+        ? 'Your shelf is empty. Plug in a USB stick with your games (ROM files, any folders).'
+        : 'Your shelf is empty. Pull in your Steam games, add a PC game, or add a ROM folder.';
     }
     updateInfo(true);
     queueArt();
@@ -571,7 +580,7 @@ import { createGfx } from './gfx.js';
         { label: '▶ Play', play: true, act: () => { closeMenu(); play(); } },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
-        { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
+        !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
         { label: 'Cartridge color…', act: () => colorMenu(g) },
         { label: 'Rename…', act: async () => {
             const v = await askText('RENAME', g.name);
@@ -592,9 +601,23 @@ import { createGfx } from './gfx.js';
       title: 'MENU',
       sel,
       items: [
-        { label: 'Add PC game…', act: addGame },
-        { label: 'ROM folders…', note: romFolders.length ? String(romFolders.length) : 'none', act: () => romMenu() },
-        { label: 'Scan Steam library', act: scanSteam },
+        // the console has no PC games or folder pickers: games come from ~/roms and USB sticks
+        // (three items either way, so the menu positions below stay the same)
+        ...(CONSOLE ? [
+          { label: 'Look for new games', act: rescanConsole },
+          { label: 'Where do games go?', act: () => openMenu({
+              title: 'ADDING GAMES',
+              text: 'Plug in a USB stick with your ROMs (any folders), or copy them into the "roms" folder of the console over the network. ' +
+                'Games appear by themselves. Games on a stick hide again when you unplug it; their play time and art are kept.' +
+                (usbDrives.length ? `\n\nUSB sticks plugged in: ${usbDrives.length}` : '\n\nNo USB stick plugged in right now.'),
+              items: [{ label: 'OK', act: () => mainMenu(1) }],
+            }) },
+          { label: 'Restart console', act: () => power('reboot') },
+        ] : [
+          { label: 'Add PC game…', act: addGame },
+          { label: 'ROM folders…', note: romFolders.length ? String(romFolders.length) : 'none', act: () => romMenu() },
+          { label: 'Scan Steam library', act: scanSteam },
+        ]),
         { label: 'Show', note: filterName(s.filter), act: async () => {
             const opts = filterOptions();
             const next = opts[(opts.indexOf(s.filter || 'all') + 1) % opts.length];
@@ -631,7 +654,7 @@ import { createGfx } from './gfx.js';
         { label: 'SteamGridDB', note: sgdb ? 'connected' : 'set up', act: sgdbSetup },
         sgdb && { label: 'Refresh all covers', note: 'SteamGridDB', act: () => run('refresh-covers', {}, 'Fetching covers from SteamGridDB') },
         { label: 'Download all art', note: 'for offline', act: downloadAllArt },
-        { label: 'Turn off', act: quit },
+        { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });
   }
@@ -1158,6 +1181,45 @@ import { createGfx } from './gfx.js';
     try { $('#emu-frame').contentWindow.postMessage({ type: 'eject' }, location.origin); } catch { closeEmulator(); }
   });
 
+  // ------------------------------------------------------------------ console (Raspberry Pi build)
+  async function power(action) {
+    const off = action === 'poweroff';
+    if (!(await askYesNo(off ? 'TURN OFF?' : 'RESTART?', off ? 'Turn the console off? Wait for the light to stop blinking before unplugging it.' : 'Restart the console?'))) return;
+    busy = true;
+    Sfx.off();
+    document.body.classList.add('power-off');
+    await sleep(600);
+    api('power', { action }).catch((e) => { busy = false; document.body.classList.remove('power-off'); toast(e.message, true); });
+  }
+  async function rescanConsole(quiet = false) {
+    if (!quiet) { closeMenu(); showBusy('Looking for games'); }
+    try {
+      const r = await api('scan-roms');
+      const before = lib.games.length;
+      setLibrary(r);
+      const n = r.result?.added || 0;
+      if (n) toast(`${n} new game${n === 1 ? '' : 's'} on the shelf!`);
+      else if (!quiet) toast(before ? 'No new games found' : 'No games found. Plug in a USB stick with ROMs.');
+    } catch (e) { if (!quiet) toast(e.message, true); }
+    finally { if (!quiet) hideBusy(); }
+  }
+  // a USB stick plugged in or pulled out: rescan by itself
+  function watchUsb() {
+    setInterval(async () => {
+      if (busy || emuOpen) return;
+      try {
+        const st = await api('library');
+        const now = (st.usbDrives || []).join('|');
+        if (now !== usbDrives.join('|')) {
+          const plugged = (st.usbDrives || []).length > usbDrives.length;
+          usbDrives = st.usbDrives || [];
+          await rescanConsole(true);
+          if (!plugged) toast('USB stick removed: its games are hidden until it is back');
+        }
+      } catch { /* backend busy */ }
+    }, 4000);
+  }
+
   async function quit() {
     closeMenu();
     busy = true;
@@ -1475,7 +1537,10 @@ import { createGfx } from './gfx.js';
           if (loaded.length) toast(`Using your 3D models for: ${loaded.map((k) => SYSTEMS[k]?.name || k).join(', ')}`);
         });
       }
-      if (st.firstRun) {
+      if (st.console) {
+        await rescanConsole(true);
+        watchUsb();
+      } else if (st.firstRun) {
         const r = await run('import-steam', {}, 'First start: scanning your Steam library');
         if (r?.result?.found) toast(`Found ${r.result.added} Steam games!`);
       } else if (st.romFolders?.length || st.library.games.some((g) => g.type === 'rom')) {

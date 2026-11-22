@@ -1,0 +1,3 @@
+# Cartridge Shelf console: mount USB sticks automatically (games on them show up on the shelf)
+ACTION=="add", SUBSYSTEMS=="usb", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", RUN{program}+="/usr/local/bin/cartridge-usb-mount $devnode"
+ACTION=="remove", SUBSYSTEMS=="usb", SUBSYSTEM=="block", ENV{ID_FS_USAGE}=="filesystem", RUN{program}+="/usr/bin/systemd-umount $devnode"

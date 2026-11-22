@@ -612,3 +612,7 @@ body[data-theme="night"] #grid-floor {
 .ach-grid b { font-weight: normal; font-size: 21px; color: var(--ink); }
 .ach-grid span { font-size: 17px; color: var(--dim); }
 .stats .fine { margin: 14px 30px 0; font-size: 17px; color: var(--dim); }
+
+/* ------------------------------------------------------------ console (Raspberry Pi) build */
+body.console [data-act="add"], body.console .empty-actions { display: none; }
+body.console { cursor: none; }

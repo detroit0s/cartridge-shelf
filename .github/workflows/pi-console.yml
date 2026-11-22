@@ -1,0 +1,59 @@
+# Builds the Raspberry Pi console version (Linux, arm64) and checks the Linux backend starts.
+# The result is a download on the workflow run page: cartridge-shelf-pi.tar.gz
+name: Pi console build
+
+on:
+  push:
+    branches: [pi-console]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          rustup update stable
+          rustup target add aarch64-unknown-linux-gnu
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+
+      - name: Smoke test (Linux backend on this runner)
+        working-directory: native
+        run: |
+          cargo build --release
+          ./target/release/cartridge-shelf > /tmp/shelf.log 2>&1 &
+          for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:47900/ && break; sleep 0.2; done
+          TOKEN=$(curl -s http://127.0.0.1:47900/ | grep -o 'LAUNCHER_TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
+          test -n "$TOKEN"
+          LIB=$(curl -s -X POST -H "X-Launcher-Token: $TOKEN" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:47900/api/library)
+          echo "$LIB" | head -c 400; echo
+          echo "$LIB" | grep -q '"console":true'
+          curl -s -X POST -H "X-Launcher-Token: $TOKEN" -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:47900/api/scan-roms | head -c 300; echo
+          curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:47900/vendor/retro-cores/retro_cores.wasm | grep -q 200
+          cat /tmp/shelf.log
+
+      - name: Build for the Pi (arm64)
+        working-directory: native
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: cargo build --release --target aarch64-unknown-linux-gnu
+
+      - name: Package
+        run: |
+          mkdir -p dist/cartridge-shelf/models
+          cp native/target/aarch64-unknown-linux-gnu/release/cartridge-shelf dist/cartridge-shelf/
+          cp -r app pi dist/cartridge-shelf/
+          cp models/README.txt dist/cartridge-shelf/models/
+          chmod +x dist/cartridge-shelf/pi/install.sh dist/cartridge-shelf/pi/files/cartridge-kiosk dist/cartridge-shelf/pi/files/cartridge-usb-mount
+          file dist/cartridge-shelf/cartridge-shelf
+          tar -C dist -czf cartridge-shelf-pi.tar.gz cartridge-shelf
+          ls -la cartridge-shelf-pi.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartridge-shelf-pi
+          path: cartridge-shelf-pi.tar.gz

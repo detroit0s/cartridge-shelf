@@ -1,0 +1,9 @@
+#!/bin/sh
+# Called by udev when a USB drive appears: mounts it at /media/usb-<id> for the console user.
+DEV="$1"
+NAME="usb-${ID_FS_UUID:-$(basename "$DEV")}"
+case "$ID_FS_TYPE" in
+  vfat|exfat|ntfs|ntfs3) OPTS="--options=uid=@UID@,gid=@GID@,umask=022" ;;
+  *) OPTS="" ;;
+esac
+exec /usr/bin/systemd-mount --no-block --collect $OPTS "$DEV" "/media/$NAME"

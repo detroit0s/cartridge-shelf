@@ -1,0 +1,13 @@
+#!/bin/sh
+# Shows the shelf full screen. Started by cartridge-kiosk.service inside the cage compositor.
+B="$(command -v chromium || command -v chromium-browser)"
+URL="http://127.0.0.1:47900/?console=1"
+# wait (up to 15 s) for the backend
+i=0; while [ $i -lt 75 ] && ! curl -s -o /dev/null "$URL"; do sleep 0.2; i=$((i+1)); done
+exec "$B" --kiosk --app="$URL" \
+  --ozone-platform=wayland --enable-features=UseOzonePlatform \
+  --noerrdialogs --disable-infobars --no-first-run --disable-session-crashed-bubble \
+  --disable-features=Translate,TouchpadOverscrollHistoryNavigation --overscroll-history-navigation=0 \
+  --autoplay-policy=no-user-gesture-required --ignore-gpu-blocklist --enable-gpu-rasterization \
+  --password-store=basic --check-for-update-interval=31536000 \
+  --user-data-dir="$HOME/.config/cartridge-kiosk"

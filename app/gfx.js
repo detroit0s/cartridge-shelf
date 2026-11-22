@@ -126,8 +126,10 @@ const FONT = '"Press Start 2P", Consolas, monospace';
 
 // ======================================================================== main
 export function createGfx({ canvas, carts, systems, shells }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // the Raspberry Pi console (?console=1) trades a little sharpness for a smooth frame rate
+  const LOW = new URLSearchParams(location.search).has('console');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, alpha: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(LOW ? 1 : Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
@@ -150,7 +152,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   const key = new THREE.DirectionalLight(0xfff1dc, 2.2);
   key.position.set(4, 9, 8);
   key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048);
+  key.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -12, right: 12, top: 10, bottom: -10, near: 1, far: 40 });
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.02;

@@ -14,13 +14,69 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+#[cfg(windows)]
 use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::{Fullscreen, Icon, WindowBuilder},
 };
+#[cfg(windows)]
 use wry::{WebContext, WebViewBuilder};
+
+/// The Raspberry Pi console build: no window of its own (Chromium shows the UI full screen),
+/// no PC games, no file dialogs; ROMs come from ~/roms and USB sticks.
+const CONSOLE: bool = cfg!(not(windows));
+
+// headless builds have no window to send events to
+#[cfg(not(windows))]
+#[derive(Clone)]
+struct EventLoopProxy<T>(std::marker::PhantomData<T>);
+#[cfg(not(windows))]
+impl<T> EventLoopProxy<T> {
+    fn send_event(&self, _e: T) -> Result<(), ()> { Ok(()) }
+}
+
+/// Ask the user for a folder. On the console there is nobody to ask: use the first USB stick.
+fn pick_folder(title: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    { rfd::FileDialog::new().set_title(title).pick_folder() }
+    #[cfg(not(windows))]
+    { let _ = title; usb_drives().into_iter().next() }
+}
+/// Ask the user for a file (desktop only).
+fn pick_file(title: &str, filters: &[(&str, &[&str])]) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let mut d = rfd::FileDialog::new().set_title(title);
+        for (name, ext) in filters { d = d.add_filter(*name, ext); }
+        d.pick_file()
+    }
+    #[cfg(not(windows))]
+    { let _ = (title, filters); None }
+}
+/// Mounted USB drives (console). The console's udev rule mounts sticks at /media/usb-<name>;
+/// a desktop-style automounter would use /media/<user>/<label>, so those are picked up too.
+fn usb_drives() -> Vec<PathBuf> {
+    let mut out = vec![];
+    if !CONSOLE {
+        return out;
+    }
+    let Ok(rd) = fs::read_dir("/media") else { return out };
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_dir() { continue; }
+        if e.file_name().to_string_lossy().starts_with("usb") {
+            out.push(p);
+        } else if let Ok(inner) = fs::read_dir(&p) {
+            out.extend(inner.flatten().map(|x| x.path()).filter(|x| x.is_dir()));
+        }
+    }
+    // an unplugged stick can leave its empty mount folder behind
+    out.retain(|p| fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false));
+    out.sort();
+    out
+}
 
 #[derive(Debug, Clone)]
 enum UserEvent {
@@ -213,6 +269,9 @@ fn set_art(paths: &Paths, g: &mut Value, kind: &str, src: Src) -> Res<()> {
 }
 
 // ====================================================================== Steam
+#[cfg(not(windows))]
+fn steam_path() -> Option<PathBuf> { None }
+#[cfg(windows)]
 fn steam_path() -> Option<PathBuf> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let k = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam").ok()?;
@@ -485,7 +544,10 @@ const EMU_NAMES: &[(&str, &[&str])] = &[
     ("3ds", &["azahar", "citra", "lime3ds", "mandarine"]),
 ];
 
+#[cfg(not(windows))]
+fn detect_emulators(_cfg: &mut Value) -> bool { false }
 // look through Start-menu and desktop shortcuts for installed emulators (fills in config.emulators)
+#[cfg(windows)]
 fn detect_emulators(cfg: &mut Value) -> bool {
     let missing: Vec<&str> = EMU_NAMES.iter().map(|(s, _)| *s)
         .filter(|s| !cfg["emulators"][*s].as_str().map(|p| Path::new(p).exists()).unwrap_or(false))
@@ -528,6 +590,7 @@ static EMU_RUNNING: AtomicBool = AtomicBool::new(false);
 static EMU_STOP: AtomicBool = AtomicBool::new(false);   // the launcher asked the emulator to close
 static EMU_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 
+#[cfg(windows)]
 mod win {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -608,6 +671,11 @@ mod win {
     }
 }
 
+#[cfg(not(windows))]
+fn launch_external(_emu: &Path, _rom: &Path) -> Res<()> {
+    Err("This console only plays games that have a built-in emulator.".into())
+}
+#[cfg(windows)]
 fn launch_external(emu: &Path, rom: &Path) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) {
         return Err("A game is already running.".into());
@@ -635,6 +703,7 @@ fn launch_external(emu: &Path, rom: &Path) -> Res<()> {
 }
 
 // keeps the emulator inside the launcher, and stops it on F10 or SELECT+START (held 1 s)
+#[cfg(windows)]
 fn watch_emulator(pid: u32) {
     let started = std::time::Instant::now();
     let mut combo_since: Option<std::time::Instant> = None;
@@ -748,7 +817,17 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
 
 fn import_roms(st: &mut State) -> Value {
     let cfg = config(&st.paths);
-    let folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    let mut folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
+    if CONSOLE {
+        // the console always looks in ~/roms and on every USB stick
+        if let Some(home) = std::env::var_os("HOME") {
+            let r = PathBuf::from(home).join("roms");
+            let _ = fs::create_dir_all(&r);
+            folders.push(r.to_string_lossy().to_string());
+        }
+        folders.extend(usb_drives().iter().map(|p| p.to_string_lossy().to_string()));
+    }
+    let sep = std::path::MAIN_SEPARATOR;
     let lib = &mut st.lib;
     let hidden: Vec<String> = lib["hiddenRoms"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(|x| x.to_lowercase())).collect();
     let mut known: Vec<String> = games(lib).iter().filter(|g| s(g, "type") == "rom").map(|g| s(g, "path").to_lowercase()).collect();
@@ -762,6 +841,9 @@ fn import_roms(st: &mut State) -> Value {
                 continue;
             }
             let Some(sys) = rom_system(&p) else { continue };
+            if CONSOLE && EXTERNAL.contains(&sys) {
+                continue; // needs a PC emulator
+            }
             // the built-in emulator loads the whole file into memory; external ones don't care
             if !EXTERNAL.contains(&sys) && fs::metadata(&p).map(|m| m.len() > 256 * 1024 * 1024).unwrap_or(true) {
                 continue;
@@ -777,14 +859,25 @@ fn import_roms(st: &mut State) -> Value {
             added += 1;
         }
     }
+    // games on a USB stick that is unplugged stay on the shelf (with their play time and art),
+    // just hidden until the stick comes back
+    for g in games(lib).iter_mut().filter(|g| s(g, "type") == "rom") {
+        let p = s(g, "path");
+        if CONSOLE && p.starts_with("/media/") {
+            g["offline"] = json!(!Path::new(&p).exists());
+        }
+    }
     let before = games(lib).len();
     games(lib).retain(|g| {
         if s(g, "type") != "rom" {
             return true;
         }
         let p = s(g, "path");
+        if CONSOLE && p.starts_with("/media/") {
+            return true;
+        }
         let lp = p.to_lowercase();
-        Path::new(&p).exists() && folders.iter().any(|f| lp.starts_with(&(f.trim_end_matches('\\').to_lowercase() + "\\")))
+        Path::new(&p).exists() && folders.iter().any(|f| lp.starts_with(&(f.trim_end_matches(sep).to_lowercase() + &sep.to_string())))
     });
     let removed = before - games(lib).len();
     write_json(&st.paths.lib, &st.lib);
@@ -809,6 +902,11 @@ fn complete_rom_art(paths: &Paths, cache: &mut HashMap<String, Vec<String>>, g: 
 }
 
 // ====================================================================== OS helpers
+#[cfg(not(windows))]
+fn shell_open(target: &str, _dir: Option<&Path>) -> Res<()> {
+    Err(format!("{target} can't be started on the console"))
+}
+#[cfg(windows)]
 fn shell_open(target: &str, dir: Option<&Path>) -> Res<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
@@ -836,6 +934,8 @@ fn state_json(st: &State) -> Value {
         "firstRun": st.first_run,
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
+        "console": CONSOLE,
+        "usbDrives": usb_drives().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
         "backupFolder": config(&st.paths)["backupFolder"],
         "pocketFolder": config(&st.paths)["pocketFolder"],
         "models": fs::read_dir(&st.paths.models).map(|rd| rd.flatten()
@@ -902,6 +1002,16 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             if let Some(p) = proxy { let _ = p.send_event(UserEvent::Quit); }
             Ok(json!({"ok": true}))
         }
+        // console: turn the whole machine off or restart it (allowed by the sudoers rule install.sh adds)
+        "power" => {
+            if !CONSOLE {
+                return Err("Only the console can be turned off from here.".into());
+            }
+            let what = if s(body, "action") == "reboot" { "reboot" } else { "poweroff" };
+            log(&st.paths, &format!("power: {what}"));
+            std::process::Command::new("sudo").args(["-n", "/usr/bin/systemctl", what]).spawn().map_err(|e| e.to_string())?;
+            Ok(json!({"ok": true}))
+        }
         "fullscreen" => {
             if let Some(p) = proxy { let _ = p.send_event(UserEvent::ToggleFullscreen); }
             Ok(json!({"ok": true}))
@@ -912,11 +1022,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(with_state(st, json!({"result": r})))
         }
         "add-game" => {
-            let Some(p) = rfd::FileDialog::new()
-                .set_title("Pick a game (.exe, shortcut or .url)")
-                .add_filter("Games and shortcuts", &["exe", "lnk", "url", "bat"])
-                .add_filter("All files", &["*"])
-                .pick_file()
+            let Some(p) = pick_file("Pick a game (.exe, shortcut or .url)", &[("Games and shortcuts", &["exe", "lnk", "url", "bat"]), ("All files", &["*"])])
             else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
@@ -930,10 +1036,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         "set-cover" => {
             let gname = s(find_game(&mut st.lib, &id)?, "name");
-            let Some(p) = rfd::FileDialog::new()
-                .set_title(format!("Pick a cover for {}", gname))
-                .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif"])
-                .pick_file()
+            let Some(p) = pick_file(&format!("Pick a cover for {}", gname), &[("Images", &["jpg", "jpeg", "png", "webp", "gif"])])
             else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
@@ -973,6 +1076,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             let dir = st.paths.data.join(&area);
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            if CONSOLE {
+                return Err("There is no file browser on the console. The files are in ~/cartridge-shelf/data.".into());
+            }
             std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
             Ok(json!({ "ok": true }))
         }
@@ -1011,7 +1117,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 if s(body, "auto") == "1" {
                     return Ok(json!({"skipped": true}));
                 }
-                let Some(p) = rfd::FileDialog::new().set_title("Where should save backups go?").pick_folder() else {
+                let Some(p) = pick_folder("Where should save backups go?") else {
                     return Ok(json!({"cancelled": true}));
                 };
                 folder = p;
@@ -1046,7 +1152,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let mut cfg = config(&st.paths);
             let mut sd = PathBuf::from(s(&cfg, "pocketFolder"));
             if s(body, "choose") == "1" || sd.as_os_str().is_empty() || !sd.is_dir() {
-                let Some(p) = rfd::FileDialog::new().set_title("Pick the Cartridge Pocket SD card (its top folder)").pick_folder() else {
+                let Some(p) = pick_folder("Pick the Cartridge Pocket SD card (its top folder)") else {
                     return Ok(json!({"cancelled": true}));
                 };
                 sd = p;
@@ -1234,10 +1340,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         "set-emulator" => {
             let sys = s(body, "system");
-            let Some(p) = rfd::FileDialog::new()
-                .set_title(format!("Pick the emulator program for {}", sys))
-                .add_filter("Programs", &["exe"])
-                .pick_file()
+            let Some(p) = pick_file(&format!("Pick the emulator program for {}", sys), &[("Programs", &["exe"])])
             else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
@@ -1247,7 +1350,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "add-rom-folder" => {
-            let Some(p) = rfd::FileDialog::new().set_title("Pick the folder with your ROMs (subfolders are scanned too)").pick_folder() else {
+            let Some(p) = pick_folder("Pick the folder with your ROMs (subfolders are scanned too)") else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
             let mut cfg = config(&st.paths);
@@ -1489,6 +1592,7 @@ fn find_root() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
 }
 
+#[cfg(windows)]
 fn window_icon() -> Option<Icon> {
     let rgba = include_bytes!("../icon.rgba").to_vec();
     Icon::from_rgba(rgba, 64, 64).ok()
@@ -1510,6 +1614,7 @@ fn main() {
     let mut cfg = config(&paths);
     detect_emulators(&mut cfg);
     write_json(&paths.cfg, &cfg);
+    #[cfg_attr(not(windows), allow(unused_variables))]
     let fullscreen = cfg["fullscreen"].as_bool().unwrap_or(true);
     let (lib, first_run) = load_library(&paths);
     log(&paths, "starting");
@@ -1517,16 +1622,20 @@ fn main() {
     // dev mode: `cartridge-shelf.exe --serve 47900` serves the UI on that port with no window,
     // so it can be opened in a normal browser while working on the frontend
     let args: Vec<String> = std::env::args().collect();
-    if let Some(i) = args.iter().position(|a| a == "--serve") {
-        let port: u16 = args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(47900);
+    // the console (Linux) always runs this way, with Chromium in kiosk mode showing the page
+    let serve_at = args.iter().position(|a| a == "--serve").map(|i| args.get(i + 1).and_then(|p| p.parse().ok()).unwrap_or(47900u16));
+    if serve_at.is_some() || CONSOLE {
+        let port = serve_at.unwrap_or(47900);
         let server = tiny_http::Server::http(format!("127.0.0.1:{}", port)).expect("port in use");
         let token = uuid::Uuid::new_v4().simple().to_string();
-        println!("Cartridge Shelf dev server on http://127.0.0.1:{}/", port);
+        println!("Cartridge Shelf {} on http://127.0.0.1:{}/", if CONSOLE { "console" } else { "dev server" }, port);
         let state = Arc::new(Mutex::new(State { paths, lib, first_run, sgdb_cache: HashMap::new() }));
         serve(server, port, token, state, None);
         return;
     }
 
+    #[cfg(windows)]
+    {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
@@ -1591,4 +1700,5 @@ fn main() {
             _ => {}
         }
     });
+}
 }

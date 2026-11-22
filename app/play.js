@@ -11,6 +11,7 @@ const TOKEN = q.get('token');
 const NAME = q.get('name') || 'game';
 const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4 }[SYSTEM];
 const DS = SYSTEM === 'nds';
+const ON_CONSOLE = (() => { try { return !!parent.__console; } catch { return false; } })(); // Raspberry Pi build
 if (DS) document.body.classList.add('ds'); // the mouse is the stylus: keep it visible
 const BTN = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048 };
 const $ = (s) => document.querySelector(s);
@@ -812,8 +813,10 @@ function optionsPage() {
       choice('Pause when in background', 'pauseOnBlur', onOff),
       choice('Power-on animation', 'bootAnim', onOff),
       choice('Continue where I left off', 'resume', [['ask', 'Ask'], ['always', 'Always'], ['never', 'Never']]),
-      { label: 'Open screenshots folder', act: () => api('open-folder', { area: 'screenshots' }) },
-      { label: 'Open save states folder', act: () => api('open-folder', { area: 'states' }) },
+      ...(ON_CONSOLE ? [] : [
+        { label: 'Open screenshots folder', act: () => api('open-folder', { area: 'screenshots' }) },
+        { label: 'Open save states folder', act: () => api('open-folder', { area: 'states' }) },
+      ]),
     ],
   };
 }
