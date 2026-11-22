@@ -214,11 +214,20 @@ fn set_art(paths: &Paths, g: &mut Value, kind: &str, src: Src) -> Res<()> {
 }
 
 // ====================================================================== Steam
+#[cfg(windows)]
 fn steam_path() -> Option<PathBuf> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let k = RegKey::predef(HKEY_CURRENT_USER).open_subkey("Software\\Valve\\Steam").ok()?;
     let p: String = k.get_value("SteamPath").ok()?;
     Some(PathBuf::from(p.replace('/', "\\")))
+}
+
+#[cfg(not(windows))]
+fn steam_path() -> Option<PathBuf> {
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    [home.join("Library/Application Support/Steam"), home.join(".steam/steam"), home.join(".local/share/Steam")]
+        .into_iter()
+        .find(|p| p.join("steamapps").is_dir())
 }
 
 fn steam_games() -> Vec<(String, String)> {
@@ -227,7 +236,7 @@ fn steam_games() -> Vec<(String, String)> {
     let path_re = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
     if let Ok(t) = fs::read_to_string(steam.join("steamapps").join("libraryfolders.vdf")) {
         for c in path_re.captures_iter(&t) {
-            let p = PathBuf::from(c[1].replace("\\\\", "\\"));
+            let p = PathBuf::from(if cfg!(windows) { c[1].replace("\\\\", "\\") } else { c[1].to_string() });
             if !libs.iter().any(|l| l.to_string_lossy().eq_ignore_ascii_case(&p.to_string_lossy())) {
                 libs.push(p);
             }
@@ -486,7 +495,13 @@ const EMU_NAMES: &[(&str, &[&str])] = &[
     ("3ds", &["azahar", "citra", "lime3ds", "mandarine"]),
 ];
 
+#[cfg(not(windows))]
+fn detect_emulators(_cfg: &mut Value) -> bool {
+    false
+}
+
 // look through Start-menu and desktop shortcuts for installed emulators (fills in config.emulators)
+#[cfg(windows)]
 fn detect_emulators(cfg: &mut Value) -> bool {
     let missing: Vec<&str> = EMU_NAMES.iter().map(|(s, _)| *s)
         .filter(|s| !cfg["emulators"][*s].as_str().map(|p| Path::new(p).exists()).unwrap_or(false))
@@ -529,6 +544,19 @@ static EMU_RUNNING: AtomicBool = AtomicBool::new(false);
 static EMU_STOP: AtomicBool = AtomicBool::new(false);   // the launcher asked the emulator to close
 static EMU_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 
+// elsewhere the emulator just runs in its own window; it is closed by stopping the process
+#[cfg(not(windows))]
+#[allow(dead_code)]
+mod win {
+    pub fn windows_of(_pid: u32) -> Vec<(isize, i64)> { vec![] }
+    pub fn fit(_child: isize, _parent: isize) {}
+    pub fn front(_w: isize) {}
+    pub fn close(_w: isize) {}
+    pub fn key_down(_vk: i32) -> bool { false }
+    pub fn pad_exit_combo() -> bool { false }
+}
+
+#[cfg(windows)]
 mod win {
     use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -675,7 +703,8 @@ fn watch_emulator(pid: u32) {
             close_sent = Some(std::time::Instant::now());
         }
         // emulators that ask "are you sure?" or hang get stopped after 4 s
-        if close_sent.map(|t| t.elapsed() > Duration::from_secs(4)).unwrap_or(false) {
+        // (without Windows' window handles there is nothing to ask politely: stop it right away)
+        if close_sent.map(|t| !cfg!(windows) || t.elapsed() > Duration::from_secs(4)).unwrap_or(false) {
             if let Some(c) = EMU_CHILD.lock().unwrap().as_mut() { let _ = c.kill(); }
         }
     }
@@ -836,7 +865,8 @@ fn import_roms(st: &mut State) -> Value {
         }
         let p = s(g, "path");
         let lp = p.to_lowercase();
-        Path::new(&p).exists() && folders.iter().any(|f| lp.starts_with(&(f.trim_end_matches('\\').to_lowercase() + "\\")))
+        let sep = std::path::MAIN_SEPARATOR;
+        Path::new(&p).exists() && folders.iter().any(|f| lp.starts_with(&format!("{}{sep}", f.trim_end_matches(sep).to_lowercase())))
     });
     let removed = before - games(lib).len();
     write_json(&st.paths.lib, &st.lib);
@@ -893,6 +923,18 @@ fn complete_rom_art(paths: &Paths, cache: &mut HashMap<String, Vec<String>>, g: 
 }
 
 // ====================================================================== OS helpers
+#[cfg(not(windows))]
+fn shell_open(target: &str, dir: Option<&Path>) -> Res<()> {
+    let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    let mut cmd = std::process::Command::new(opener);
+    cmd.arg(target);
+    if let Some(d) = dir {
+        cmd.current_dir(d);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start {target}: {e}"))
+}
+
+#[cfg(windows)]
 fn shell_open(target: &str, dir: Option<&Path>) -> Res<()> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
@@ -996,11 +1038,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(with_state(st, json!({"result": r})))
         }
         "add-game" => {
-            let Some(p) = rfd::FileDialog::new()
-                .set_title("Pick a game (.exe, shortcut or .url)")
-                .add_filter("Games and shortcuts", &["exe", "lnk", "url", "bat"])
-                .add_filter("All files", &["*"])
-                .pick_file()
+            let dlg = rfd::FileDialog::new().set_title("Pick a game (.exe, shortcut or .url)");
+            let dlg = if cfg!(windows) { dlg.add_filter("Games and shortcuts", &["exe", "lnk", "url", "bat"]).add_filter("All files", &["*"]) } else { dlg };
+            let Some(p) = dlg.pick_file()
             else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
@@ -1057,7 +1097,11 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             let dir = st.paths.data.join(&area);
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+            if cfg!(windows) {
+                std::process::Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+            } else {
+                shell_open(&dir.to_string_lossy(), None)?;
+            }
             Ok(json!({ "ok": true }))
         }
         "save-read" => {
@@ -1336,10 +1380,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         "set-emulator" => {
             let sys = s(body, "system");
-            let Some(p) = rfd::FileDialog::new()
-                .set_title(format!("Pick the emulator program for {}", sys))
-                .add_filter("Programs", &["exe"])
-                .pick_file()
+            let dlg = rfd::FileDialog::new().set_title(format!("Pick the emulator program for {}", sys));
+            let dlg = if cfg!(windows) { dlg.add_filter("Programs", &["exe"]) } else { dlg };
+            let Some(p) = dlg.pick_file()
             else {
                 return Ok(with_state(st, json!({"cancelled": true})));
             };
@@ -1570,9 +1613,41 @@ fn find_root() -> PathBuf {
         if p.join("app").join("index.html").exists() {
             return p;
         }
+        // inside a Mac app: Cartridge Shelf.app/Contents/{MacOS/the program, Resources/app}
+        if p.join("Resources").join("app").join("index.html").exists() {
+            return p.join("Resources");
+        }
         d = p.parent().map(Path::to_path_buf);
     }
     std::env::current_dir().unwrap_or_default()
+}
+
+/// Where the library, covers and saves go. Next to the program, except in a Mac app, whose
+/// bundle can't be written to: there it's ~/Library/Application Support/Cartridge Shelf.
+fn data_dir(root: &Path) -> PathBuf {
+    if cfg!(target_os = "macos") && root.ends_with("Contents/Resources") {
+        if let Some(home) = std::env::var_os("HOME") {
+            return PathBuf::from(home).join("Library/Application Support/Cartridge Shelf");
+        }
+    }
+    root.join("data")
+}
+
+#[cfg(target_os = "macos")]
+fn mac_menu() -> muda::Menu {
+    use muda::{Menu, PredefinedMenuItem as P, Submenu};
+    let menu = Menu::new();
+    let app = Submenu::with_items("Cartridge Shelf", true, &[
+        &P::about(None, None), &P::separator(), &P::hide(None), &P::hide_others(None), &P::show_all(None), &P::separator(), &P::quit(None),
+    ]).expect("menu");
+    // without an Edit menu, Cmd+C / Cmd+V don't reach the web view (online play codes are pasted)
+    let edit = Submenu::with_items("Edit", true, &[
+        &P::undo(None), &P::redo(None), &P::separator(), &P::cut(None), &P::copy(None), &P::paste(None), &P::select_all(None),
+    ]).expect("menu");
+    let window = Submenu::with_items("Window", true, &[&P::minimize(None), &P::fullscreen(None), &P::close_window(None)]).expect("menu");
+    let _ = menu.append_items(&[&app, &edit, &window]);
+    menu.init_for_nsapp();
+    menu
 }
 
 fn window_icon() -> Option<Icon> {
@@ -1582,10 +1657,11 @@ fn window_icon() -> Option<Icon> {
 
 fn main() {
     let root = find_root();
-    let data = root.join("data");
+    let data = data_dir(&root);
+    let in_bundle = data != root.join("data");
     let paths = Paths {
         app: root.join("app"),
-        models: root.join("models"),
+        models: if in_bundle { data.join("models") } else { root.join("models") },
         covers: data.join("covers"),
         lib: data.join("library.json"),
         cfg: data.join("config.json"),
@@ -1633,10 +1709,13 @@ fn main() {
         .with_fullscreen(if fullscreen { Some(Fullscreen::Borderless(None)) } else { None })
         .build(&event_loop)
         .expect("window");
+    #[cfg(windows)]
     {
         use tao::platform::windows::WindowExtWindows;
         OUR_HWND.store(window.hwnd() as isize, Ordering::SeqCst);
     }
+    #[cfg(target_os = "macos")]
+    let _menu = mac_menu();
 
     // let sounds play before the first click
     unsafe { std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required") };

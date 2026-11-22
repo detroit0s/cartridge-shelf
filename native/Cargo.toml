@@ -5,16 +5,22 @@ edition = "2024"
 
 [dependencies]
 regex = "1.13.2"
-rfd = "0.18.0"
 serde_json = "1.0.154"
-tao = "0.37.3"
 tiny_http = "0.12.0"
 ureq = "2"
 uuid = { version = "1.29.3", features = ["v4"] }
+zip = { version = "9.1.2", default-features = false, features = ["deflate"] }
+rfd = "0.18.0"
+tao = "0.37.3"
+wry = "0.57.3"
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_UI_Shell", "Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_XboxController"] }
 winreg = "0.56.0"
-wry = "0.57.3"
-zip = { version = "9.1.2", default-features = false, features = ["deflate"] }
+
+# the Mac app needs a menu bar for Cmd+C / Cmd+V / Cmd+Q to work in the web view
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.21"
 
 [build-dependencies]
 winresource = "0.1.34"
