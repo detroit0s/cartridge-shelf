@@ -11,8 +11,8 @@ android {
         minSdk 29
         targetSdk 35
         // every GitHub build gets a higher number, so Android accepts it as an update
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
-        versionName "0.1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName = "0.1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
     }
 
     // one fixed key: new builds install over the old one and keep your games and saves
