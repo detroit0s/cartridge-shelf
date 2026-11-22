@@ -1679,19 +1679,23 @@ import { createGfx } from './gfx.js';
           if (loaded.length) toast(`Using your 3D models for: ${loaded.map((k) => SYSTEMS[k]?.name || k).join(', ')}`);
         });
       }
-      if (st.console) {
-        bs?.set(0.6, 'looking for games');
-        await rescanConsole(true);
-        bs?.set(0.9, `${lib.games.filter((g) => !g.offline).length} games ready`);
-        watchUsb();
-      } else if (st.firstRun) {
-        const r = await run('import-steam', {}, 'First start: scanning your Steam library');
-        if (r?.result?.found) toast(`Found ${r.result.added} Steam games!`);
-      } else if (st.romFolders?.length || st.library.games.some((g) => g.type === 'rom')) {
-        const r = await api('scan-roms').catch(() => null);
-        if (r && (r.result.added || r.result.removed)) setLibrary(r);
-      }
-      if (bs) await bs.done(); else Sfx.boot();
+      const scan = (async () => {
+        if (st.console) {
+          bs?.set(0.6, 'looking for games');
+          await rescanConsole(true);
+          bs?.set(0.9, `${lib.games.filter((g) => !g.offline).length} games ready`);
+          watchUsb();
+        } else if (st.firstRun) {
+          const r = await run('import-steam', {}, 'First start: scanning your Steam library');
+          if (r?.result?.found) toast(`Found ${r.result.added} Steam games!`);
+        } else if (st.romFolders?.length || st.library.games.some((g) => g.type === 'rom')) {
+          const r = await api('scan-roms').catch(() => null);
+          if (r && (r.result.added || r.result.removed)) setLibrary(r);
+        }
+      })();
+      // the boot screen waits for the scan at most 5 s (box art downloads can keep the backend busy);
+      // the scan finishes in the background and new games appear by themselves
+      if (bs) { await Promise.race([scan, sleep(5000)]); await bs.done(); } else { await scan; Sfx.boot(); }
       backupSaves(true); // once a day, if a backup folder was picked
       // dev only: ?consoleTest=snes renders that console with a cartridge inserted
       const ct = new URLSearchParams(location.search).get('consoleTest');
