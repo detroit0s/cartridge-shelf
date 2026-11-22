@@ -2,6 +2,7 @@ package com.cartridgeshelf.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.AssetManager;
@@ -23,6 +24,9 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -68,7 +72,15 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Bridge(), "Android");
         setContentView(web);
         hideSystemBars();
-        web.loadData("<body style='background:#0b0a14;color:#ffcc33;font:20px monospace;display:grid;place-items:center;height:90vh'>STARTING…</body>", "text/html", "utf-8");
+        // the same boot screen the shelf shows, until the backend is up (images from the APK itself)
+        web.loadDataWithBaseURL("file:///android_asset/app/",
+            "<body style='margin:0;height:100vh;display:grid;place-items:center;background:linear-gradient(#0a0a14,#120816)'>" +
+            "<div style='display:grid;justify-items:center;gap:2.2vh;width:min(52vw,620px)'>" +
+            "<img src='boot/logo.png' style='width:100%;image-rendering:pixelated'>" +
+            "<div style='width:72%;height:max(6px,1vh);margin-top:3vh;background:#2a2440;box-shadow:0 0 0 2px #000'>" +
+            "<i style='display:block;height:100%;width:8%;background:#ff4f7b'></i></div>" +
+            "<div style='font:clamp(7px,1.3vw,12px) monospace;color:#8d88a8;letter-spacing:2px'>starting</div></div></body>",
+            "text/html", "utf-8", null);
 
         hadFilesAccess = hasFilesAccess();
         if (!hadFilesAccess) askFilesAccess();
@@ -166,6 +178,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        // back from an emulator app: the shelf ejects the cartridge
+        if (web != null) web.evaluateJavascript("window.__androidResumed && window.__androidResumed()", null);
         // permission just granted: show the games
         if (!hadFilesAccess && hasFilesAccess()) {
             hadFilesAccess = true;
@@ -272,6 +286,16 @@ public class MainActivity extends Activity {
             "else{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape',bubbles:true}));}})()", null);
     }
 
+    /** First installed one of these "package/activity" names. */
+    private ComponentName findComponent(JSONArray names) {
+        for (int i = 0; i < names.length(); i++) {
+            ComponentName c = ComponentName.unflattenFromString(names.optString(i));
+            if (c == null) continue;
+            try { getPackageManager().getActivityInfo(c, 0); return c; } catch (Exception ignored) { }
+        }
+        return null;
+    }
+
     /** Called from the page (window.Android.*). */
     private class Bridge {
         @JavascriptInterface
@@ -281,6 +305,66 @@ public class MainActivity extends Activity {
             b.append("],\"axes\":[");
             for (int i = 0; i < axes.length; i++) { if (i > 0) b.append(','); b.append(axes[i]); }
             return b.append("]}").toString();
+        }
+
+        /**
+         * Which of these emulators is installed? {@code list} is a JSON array of candidates
+         * ({"name", "c": [package/activity, ...]}). Returns the name of the first installed one, or "".
+         */
+        @JavascriptInterface
+        public String installed(String list) {
+            try {
+                JSONArray a = new JSONArray(list);
+                for (int i = 0; i < a.length(); i++) {
+                    if (findComponent(a.getJSONObject(i).getJSONArray("c")) != null) return a.getJSONObject(i).getString("name");
+                }
+            } catch (Exception e) { Log.w(TAG, "installed", e); }
+            return "";
+        }
+
+        /**
+         * Start a game in another emulator app. {@code json}: {"path": ROM file, "emus": [candidates]}.
+         * A candidate: {"name", "c": [components], "action"?, "category"?, "data"?: true,
+         * "extras"?: {key: "rom" | value}, "bools"?: {key: bool}, "clear"?: true}.
+         * Returns the emulator's name, or "" when none of them is installed.
+         */
+        @JavascriptInterface
+        public String launch(String json) {
+            try {
+                JSONObject o = new JSONObject(json);
+                File rom = new File(o.getString("path"));
+                Uri uri = RomProvider.uriFor(rom);
+                JSONArray emus = o.getJSONArray("emus");
+                for (int i = 0; i < emus.length(); i++) {
+                    JSONObject e = emus.getJSONObject(i);
+                    ComponentName comp = findComponent(e.getJSONArray("c"));
+                    if (comp == null) continue;
+                    Intent it = new Intent(e.optString("action", Intent.ACTION_VIEW));
+                    it.setComponent(comp);
+                    if (e.has("category")) it.addCategory(e.getString("category"));
+                    if (e.optBoolean("data")) it.setDataAndType(uri, "application/octet-stream");
+                    JSONObject ex = e.optJSONObject("extras");
+                    if (ex != null) for (java.util.Iterator<String> k = ex.keys(); k.hasNext(); ) {
+                        String key = k.next(), v = ex.getString(key);
+                        it.putExtra(key, "rom".equals(v) ? uri.toString() : v);
+                    }
+                    JSONObject bl = e.optJSONObject("bools");
+                    if (bl != null) for (java.util.Iterator<String> k = bl.keys(); k.hasNext(); ) {
+                        String key = k.next();
+                        it.putExtra(key, bl.getBoolean(key));
+                    }
+                    it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    if (e.optBoolean("clear")) it.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    // the address also travels as text in extras, so grant it to the app directly too
+                    grantUriPermission(comp.getPackageName(), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    final Intent go = it;
+                    runOnUiThread(() -> {
+                        try { startActivity(go); } catch (Exception err) { Log.e(TAG, "launch", err); }
+                    });
+                    return e.getString("name");
+                }
+            } catch (Exception e) { Log.e(TAG, "launch", e); }
+            return "";
         }
 
         @JavascriptInterface

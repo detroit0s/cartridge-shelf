@@ -568,10 +568,13 @@ const ROM_SYSTEMS: &[RomSys] = &[
     RomSys { key: "gc", ext: &["gcm", "gcz"], folders: &["gc", "gcn", "gamecube", "nintendo gamecube"], thumbs: "Nintendo - GameCube" },
     RomSys { key: "wii", ext: &["wbfs", "wad"], folders: &["wii", "nintendo wii"], thumbs: "Nintendo - Wii" },
     RomSys { key: "wiiu", ext: &["wux", "wud", "wua", "rpx"], folders: &["wiiu", "wii u", "nintendo wii u"], thumbs: "Nintendo - Wii U" },
+    RomSys { key: "psx", ext: &["cue", "pbp", "m3u", "ccd"], folders: &["psx", "ps1", "playstation", "sony playstation"], thumbs: "Sony - PlayStation" },
+    RomSys { key: "psp", ext: &["cso"], folders: &["psp", "playstation portable", "sony psp"], thumbs: "Sony - PlayStation Portable" },
+    RomSys { key: "ps2", ext: &[], folders: &["ps2", "playstation 2", "sony playstation 2"], thumbs: "Sony - PlayStation 2" },
 ];
 
 // systems that are played in an external emulator (too big / heavy for the built-in one)
-const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu"];
+const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu", "psx", "psp", "ps2"];
 
 // which emulator program runs each external system (names to look for in Start-menu / desktop shortcuts)
 const EMU_NAMES: &[(&str, &[&str])] = &[
@@ -579,6 +582,9 @@ const EMU_NAMES: &[(&str, &[&str])] = &[
     ("gc", &["dolphin"]),
     ("wii", &["dolphin"]),
     ("3ds", &["azahar", "citra", "lime3ds", "mandarine"]),
+    ("psx", &["duckstation"]),
+    ("psp", &["ppsspp"]),
+    ("ps2", &["pcsx2"]),
 ];
 
 #[cfg(not(windows))]
@@ -814,7 +820,11 @@ fn rom_system(p: &Path) -> Option<&'static str> {
             return Some(s);
         }
     }
-    if ["zip", "7z", "bin", "iso", "rvz", "ciso"].contains(&ext.as_str()) {
+    // a .bin next to a .cue is part of that disc, not a game of its own
+    if ext == "bin" && p.parent().and_then(|d| fs::read_dir(d).ok()).map(|rd| rd.flatten().any(|e| e.path().extension().map(|x| x.eq_ignore_ascii_case("cue")).unwrap_or(false))).unwrap_or(false) {
+        return None;
+    }
+    if ["zip", "7z", "bin", "iso", "rvz", "ciso", "chd", "cso", "pbp"].contains(&ext.as_str()) {
         let mut d = p.parent();
         while let Some(dir) = d {
             let n = dir.file_name().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -879,8 +889,8 @@ fn import_roms(st: &mut State) -> Value {
                 continue;
             }
             let Some(sys) = rom_system(&p) else { continue };
-            if console() && EXTERNAL.contains(&sys) {
-                continue; // needs a PC emulator
+            if console() && !cfg!(target_os = "android") && EXTERNAL.contains(&sys) {
+                continue; // needs a PC emulator (Android launches its own emulator apps)
             }
             // the built-in emulator loads the whole file into memory; external ones don't care
             if !EXTERNAL.contains(&sys) && fs::metadata(&p).map(|m| m.len() > 256 * 1024 * 1024).unwrap_or(true) {
@@ -1360,7 +1370,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             match s(g, "type").as_str() {
                 "rom" => {
                     let sys = s(g, "system");
-                    if EXTERNAL.contains(&sys.as_str()) {
+                    // Android: the app itself starts the emulator app; this only records the play
+                    if EXTERNAL.contains(&sys.as_str()) && !cfg!(target_os = "android") {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
                             return Err(format!("NO_EMULATOR:{}", sys));

@@ -5,6 +5,8 @@
     <!-- read ROMs anywhere on the device, SD cards and USB sticks -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- see which emulator apps are installed (DuckStation, PPSSPP, melonDS...) -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
 
@@ -33,5 +35,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <!-- hands one ROM file to the emulator app that starts it -->
+        <provider
+            android:name=".RomProvider"
+            android:authorities="com.cartridgeshelf.app.roms"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

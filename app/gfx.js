@@ -26,12 +26,14 @@ CORNERS.gbc = CORNERS.gb;
 CORNERS.nds = [[0.03, 'r'], [0.2, 'c'], [0.03, 'r'], [0.03, 'r']];
 CORNERS['3ds'] = CORNERS.nds;
 CORNERS.steam = CORNERS.pc;
+CORNERS.psp = [[0.18, 'r'], [0.18, 'r'], [0.18, 'r'], [0.18, 'r']];
 
 // colour of the band at the top of each game case
 const BANNER = {
   pc: ['#2b2b33', '#ffcc33'], steam: ['#1b2838', '#66c0f4'], nes: ['#1a1a1a', '#e8e8e8'], snes: ['#5b4fa8', '#ffffff'],
   md: ['#111111', '#e23b3b'], gb: ['#8b8b96', '#2a2a6e'], gbc: ['#5b3fa8', '#ffe14d'], gba: ['#3a2f9e', '#ffffff'], n64: ['#1d1d1f', '#3cba54'],
   nds: ['#e8e8ec', '#2b2b33'], '3ds': ['#d12229', '#ffffff'], gc: ['#4d3f8c', '#ffffff'], wii: ['#f4f4f6', '#33a6e6'], wiiu: ['#1e8fd6', '#ffffff'],
+  psx: ['#c9c9cf', '#1d1d24'], psp: ['#111114', '#e8e8ee'], ps2: ['#0f1430', '#e8e8ee'],
 };
 
 const ease = {
@@ -989,6 +991,70 @@ export function createGfx({ canvas, carts, systems, shells }) {
         view: { pos: [4.5, 4.6, 13.5], look: [0, 0.9, 1.5] }, dive: [-0.35, 0.95, 3.9] };
     },
 
+    // PS1-style: flat light-grey box, big round lid over the disc on the top
+    psx() {
+      const g = new THREE.Group();
+      const grey = plastic('#c9c9cf', { rough: 0.55, coat: 0.15 }), dark = plastic('#a4a4ac', { rough: 0.6 });
+      g.add(feet(7.2, 6.2, rubber('#111')));
+      g.add(mesh(rb(7.2, 1.5, 6.2, 0.18), grey, 0, 0.06, 0));
+      g.add(mesh(box(7.22, 0.05, 6.22), dark, 0, 0.75, 0));                                  // seam
+      g.add(mesh(new THREE.CylinderGeometry(2.35, 2.35, 0.06, 64), hole(), -0.9, 1.58, -0.3)); // disc bay
+      const lid = new THREE.Group();
+      lid.position.set(-0.9, 1.6, -2.75);                                                    // hinged at the back
+      lid.add(mesh(new THREE.CylinderGeometry(2.45, 2.45, 0.12, 64), grey, 0, 0.06, 2.45));
+      const ring = mesh(new THREE.TorusGeometry(2.2, 0.03, 8, 64), dark, 0, 0.13, 2.45);
+      ring.rotation.x = -Math.PI / 2;
+      lid.add(ring);
+      g.add(lid);
+      for (const [x, z, c] of [[2.4, -1.4, '#8d8d96'], [2.4, 0.1, '#8d8d96'], [2.4, 1.6, '#8d8d96']]) {
+        g.add(button(x, 1.6, z, c, 0.32)).children.at(-1).rotation.x = -Math.PI / 2;
+      }
+      for (const x of [-2.2, -0.8]) g.add(port(x, 0.45, 3.11, 0.8, 0.42));
+      const led = frontLed(2.9, 1.15, 3.11, 0.04); g.add(led);
+      return { g, led, flap: lid, loader: 'lid', slot: new THREE.Vector3(-0.9, 1.6, -0.3),
+        view: { pos: [0, 8.4, 11.8], look: [0, 1.0, 0] }, dive: [-0.9, 2.0, -0.3] };
+    },
+
+    // PS2-style: black ribbed slab, tray slot in the front, blue light
+    ps2() {
+      const g = new THREE.Group();
+      const black = plastic('#16161a', { rough: 0.35, coat: 0.6 }), rib = plastic('#0c0c0f', { rough: 0.5 });
+      g.add(feet(7.0, 6.0, rubber('#111')));
+      g.add(mesh(rb(7.0, 1.5, 6.0, 0.12), black, 0, 0.06, 0));
+      for (let i = 0; i < 9; i++) g.add(mesh(box(7.02, 0.04, 0.12), rib, 0, 1.57, -2.6 + i * 0.62)); // top ribs
+      g.add(mesh(box(0.12, 1.4, 6.02), rib, -1.4, 0.8, 0));                                   // split line
+      g.add(front(4.0, 0.06, hole(), -0.8, 1.05, 3.02));                                      // disc tray
+      g.add(mesh(rb(0.36, 0.2, 0.06, 0.06, 2), plastic('#26262c'), 2.6, 1.05, 3.01));        // eject
+      g.add(mesh(rb(0.36, 0.2, 0.06, 0.06, 2), plastic('#26262c'), 2.6, 0.7, 3.01));         // power
+      for (const x of [-2.2, -1.0]) g.add(port(x, 0.45, 3.02, 0.8, 0.36));
+      const led = frontLed(3.05, 0.7, 3.03, 0.04); g.add(led);
+      led.userData.bulb.material.emissive.set('#3a6bff'); led.userData.light.color.set('#3a6bff');
+      return { g, led, loader: 'slot', discQuat: Q(-Math.PI / 2, 0, 0), slot: new THREE.Vector3(-0.8, 1.05, 3.0),
+        view: { pos: [4.5, 4.6, 13.5], look: [0, 0.9, 1.5] }, dive: [-0.8, 1.05, 3.1] };
+    },
+
+    // PSP-style: glossy black widescreen handheld; the game card goes in the top slot
+    psp() {
+      const g = new THREE.Group();
+      const body = plastic('#1a1a1f', { rough: 0.18, coat: 0.95 }), trim = plastic('#3a3a44', { rough: 0.4 });
+      g.add(mesh(profile(6.8, 2.9, 0.8, allRound(1.3), 0.12), body));
+      for (const s of [-1, 1]) {
+        const sh = mesh(rb(1.2, 0.2, 0.55, 0.08), trim, s * 2.15, 2.72, -0.08);
+        sh.rotation.z = -s * 0.32; g.add(sh);
+      }
+      g.add(mesh(profile(4.3, 2.4, 0.04, allRound(0.12), 0.01), plastic('#08080a'), 0, 0.25, 0.41)); // glass
+      const scr = screenFor(3.9, 2.2, '#101014', '#e8f0ff', '#2c5bd8');
+      scr.mesh.position.set(0, 1.45, 0.44); g.add(scr.mesh);
+      g.add(dpad(-2.75, 1.75, 0.41, 0.85));
+      for (const [x, y] of [[2.75, 2.15], [2.75, 1.35], [2.35, 1.75], [3.15, 1.75]]) g.add(button(x, y, 0.41, '#2a2a32', 0.16));
+      const stick = mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.07, 24), trim, -2.75, 0.75, 0.43);
+      stick.rotation.x = Math.PI / 2; g.add(stick);
+      g.add(flat(2.0, 0.22, hole(), 0, 2.9, -0.12));
+      const led = frontLed(-2.95, 0.4, 0.41, 0.035); g.add(led);
+      return { g, led, screen: scr, loader: 'handheld', slot: new THREE.Vector3(0, 2.9, -0.12), stickOut: 0.5,
+        view: { pos: [0, 3.6, 11.0], look: [0, 1.8, 0] }, dive: [0, 1.45, 0.44] };
+    },
+
     gb() { return dmg(); },
     gbc() { return gbcBuild(); },
 
@@ -1172,7 +1238,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   // ------------------------------------------------------------------ your own console models (models/<system>.glb)
   const custom = {};      // system -> loaded glTF scene
   let overrides = {};     // models/models.json
-  const WIDTH = { nes: 7.2, snes: 7.2, md: 7.4, n64: 7.6, gb: 3.2, gbc: 3.2, gba: 5.9, nds: 4.8, '3ds': 4.6, gc: 4.6, wii: 1.4, wiiu: 5.0 };
+  const WIDTH = { nes: 7.2, snes: 7.2, md: 7.4, n64: 7.6, gb: 3.2, gbc: 3.2, gba: 5.9, nds: 4.8, '3ds': 4.6, gc: 4.6, wii: 1.4, wiiu: 5.0, psx: 7.2, ps2: 7.0, psp: 6.8 };
 
   async function loadCustomModels(files = []) {
     const names = new Set(files.map((f) => f.toLowerCase()));
@@ -1632,7 +1698,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   let shelfItems = [];
   let shelfKeys = '';
   let csActive = 'all', csHover = null, csFocus = null;
-  const LABELS = { all: 'ALL GAMES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U' };
+  const LABELS = { all: 'ALL GAMES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U', psx: 'PLAYSTATION', psp: 'PSP', ps2: 'PS2' };
 
   function miniAll() {
     const g = new THREE.Group();
