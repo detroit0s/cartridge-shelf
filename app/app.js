@@ -200,7 +200,9 @@ import { createGfx } from './gfx.js';
       $('#empty p').textContent = 'No cartridges for this console. Press Esc and change "Show".';
     } else {
       $('#empty h1').textContent = 'NO CARTRIDGES';
-      $('#empty p').textContent = CONSOLE
+      .textContent = new URLSearchParams(location.search).has('android')
+        ? 'Your shelf is empty. Put your games (ROM files, any folders) in the ROMs folder or on the SD card.'
+        : CONSOLE
         ? 'Your shelf is empty. Plug in a USB stick with your games (ROM files, any folders).'
         : 'Your shelf is empty. Pull in your Steam games, add a PC game, or add a ROM folder.';
     }
