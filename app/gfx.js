@@ -318,8 +318,45 @@ export function createGfx({ canvas, carts, systems, shells }) {
     return t.tex;
   }
 
+  // front of a series folder: up to four covers in a grid, the series name and how many games
+  function folderTexture(game, sysKey) {
+    const W = 576, H = 800;
+    const [band, ink] = BANNER[sysKey] || BANNER.pc;
+    const files = (game.covers || []).slice(0, 4);
+    const imgs = new Array(files.length).fill(null);
+    const t = canvasTex(W, H, (c) => {
+      c.fillStyle = band; c.fillRect(0, 0, W, H);
+      const top = 64, bottom = 150, gap = 8;
+      const n = Math.max(1, files.length);
+      const cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
+      const cw = (W - gap * (cols + 1)) / cols, ch = (H - top - bottom - gap * (rows + 1)) / rows;
+      for (let k = 0; k < Math.max(1, Math.min(4, n === 3 ? 4 : n)); k++) {
+        const x = gap + (k % cols) * (cw + gap), y = top + gap + Math.floor(k / cols) * (ch + gap);
+        if (imgs[k]) coverFit(c, imgs[k], x, y, cw, ch);
+        else { c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(x, y, cw, ch); }
+      }
+      if (!files.length) genArt(c, gap, top + gap, W - gap * 2, H - top - bottom - gap * 2, game, sysKey, 30);
+      // header: console name and "SERIES"
+      c.fillStyle = ink; c.textBaseline = 'middle'; c.font = `22px ${FONT}`;
+      c.textAlign = 'left'; c.fillText((systems[sysKey]?.name || 'PC').toUpperCase(), 24, top / 2 + 2);
+      c.textAlign = 'right'; c.fillText('SERIES', W - 24, top / 2 + 2);
+      // footer: the series name and count
+      c.fillStyle = 'rgba(0,0,0,.35)'; c.fillRect(0, H - bottom, W, bottom);
+      c.fillStyle = '#fff'; c.textAlign = 'center';
+      c.font = `30px ${FONT}`;
+      const lines = wrapLines(c, game.name.toUpperCase(), W - 50).slice(0, 2);
+      lines.forEach((l, i) => c.fillText(l, W / 2, H - bottom + 44 + i * 40 - (lines.length - 1) * 8));
+      c.font = `18px ${FONT}`; c.fillStyle = ink;
+      c.fillText(`${game.games.length} GAMES`, W / 2, H - 26);
+    });
+    files.forEach((f, k) => loadImg('/covers/' + encodeURIComponent(f), (i) => { imgs[k] = i; t.redraw(); }));
+    document.fonts?.load(`16px ${FONT}`).then(() => t.redraw()).catch(() => {});
+    return t.tex;
+  }
+
   // front cover of the game case: coloured banner + cover art
   function coverTexture(game, sysKey) {
+    if (game.folder) return folderTexture(game, sysKey);
     const W = 576, H = 800;
     const [band, ink] = BANNER[sysKey] || BANNER.pc;
     let img = null;
@@ -349,9 +386,10 @@ export function createGfx({ canvas, carts, systems, shells }) {
       c.fillStyle = band; c.fillRect(0, 0, W, H);
       c.fillStyle = ink; c.textBaseline = 'middle'; c.textAlign = 'left';
       c.font = `26px ${FONT}`;
-      let name = game.name;
+      const full = game.folder ? `${game.name} (${game.games.length})` : game.name;
+      let name = full;
       while (c.measureText(name).width > W - 180 && name.length > 4) name = name.slice(0, -2);
-      if (name !== game.name) name = name.trimEnd() + '…';
+      if (name !== full) name = name.trimEnd() + '…';
       c.fillText(name, 30, H / 2 + 2);
       c.textAlign = 'right'; c.font = `16px ${FONT}`;
       c.fillText(systems[sysKey]?.tag || '', W - 26, H / 2 + 2);
@@ -469,6 +507,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   const wallLR = box(0.07, CASE.h - 0.08, CASE.d - 0.12);
   const clipGeo = rb(0.5, 0.12, 0.2, 0.04, 2);
 
+  let stackGeo = null;
   function makeCase(entry) {
     const { game, sys, shell } = entry;
     const W = CASE.w, H = CASE.h, D = CASE.d;
@@ -483,6 +522,13 @@ export function createGfx({ canvas, carts, systems, shells }) {
     inner.add(mesh(wallLR, caseMat, -W / 2 + 0.035, 0, 0.02));
     inner.add(mesh(wallLR, caseMat, W / 2 - 0.035, 0, 0.02));
     inner.add(front(W - 0.16, H - 0.16, caseInnerMat, 0, 0, -D / 2 + 0.072));
+    // a series folder looks like a small stack of cases
+    if (game.folder) {
+      const dd = CASE.d * 0.8;
+      if (!stackGeo) { stackGeo = rb(CASE.w, CASE.h, dd, 0.035, 3); stackGeo.translate(0, -CASE.h / 2, 0); }
+      // two more cases behind this one, each a little higher and to the right
+      for (const k of [1, 2]) inner.add(mesh(stackGeo, caseMat, k * 0.12, k * 0.1, -D / 2 - k * (dd + 0.03) + dd / 2));
+    }
     const spineTex = spineTexture(game, sys);
     const spineMat = new THREE.MeshStandardMaterial({ map: spineTex, roughness: 0.45 });
     for (const sgn of [-1, 1]) {
@@ -714,11 +760,12 @@ export function createGfx({ canvas, carts, systems, shells }) {
       g.rotation.set(0, p.ry, 0);
       g.scale.setScalar(p.sc);
       const active = i === activeIdx && !playing;
+      const folder = !!u.entry.game.folder; // series folders have no cartridge inside
       if (active) {
-        ensureCart(g);
+        if (!folder) ensureCart(g);
         u.inner.position.y += ((0.1 + Math.sin(time * 2.2) * 0.06) - u.inner.position.y) * Math.min(1, dt * 8);
         u.inner.rotation.y = Math.sin(time * 0.8) * 0.06;
-        if (i !== previewIdx || u.lidTarget === 0) u.lidTarget = -0.55;
+        if (!folder && (i !== previewIdx || u.lidTarget === 0)) u.lidTarget = -0.55;
       } else {
         u.inner.position.y += (0 - u.inner.position.y) * Math.min(1, dt * 8);
         u.inner.rotation.y *= 1 - Math.min(1, dt * 6);

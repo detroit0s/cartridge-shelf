@@ -31,7 +31,7 @@ import { createGfx } from './gfx.js';
   let sgdb = false;
   let view = [];      // games in display order
   const gfx = createGfx({ canvas: document.getElementById('gl'), carts: CARTS, systems: SYSTEMS, shells: SHELLS });
-  if (location.search.includes('debug')) window.__gfx = { gfx, get target() { return target; } };
+  if (location.search.includes('debug')) window.__gfx = { gfx, get target() { return target; }, get view() { return view; } };
   let pos = 0;        // animated carousel position (float)
   let target = 0;     // selected index
   let busy = false;
@@ -97,7 +97,7 @@ import { createGfx } from './gfx.js';
 
   // ------------------------------------------------------------------ helpers
   function hash(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) | 0; return Math.abs(h); }
-  function sysOf(g) { return g.type === 'rom' ? g.system : (g.type === 'steam' ? 'steam' : 'pc'); }
+  function sysOf(g) { return g.type === 'rom' || g.folder ? g.system : (g.type === 'steam' ? 'steam' : 'pc'); }
   function shellKey(g) {
     if (SHELLS[g.color]) return g.color;
     const def = SYSTEMS[sysOf(g)]?.shell;
@@ -138,6 +138,111 @@ import { createGfx } from './gfx.js';
   // one collator for every comparison (localeCompare with options builds a new one each call,
   // which made sorting a 1,000-game shelf take a noticeable moment)
   const COLLATE = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+
+  // ------------------------------------------------------------------ series folders
+  // When one console is shown, games of the same series sit together in a folder
+  // (all the Zeldas, all the Final Fantasys...). Known series are matched anywhere in the
+  // title ("Zelda II", "Dr. Mario"); other games are grouped when their titles start the same.
+  const SERIES = [
+    [/\bzelda\b/, 'The Legend of Zelda'], [/pok.?mon|^poke(?!r)/, 'Pokémon'], [/\bfinal fantasy\b/, 'Final Fantasy'],
+    [/\bfire emblem\b/, 'Fire Emblem'], [/\bwario\b/, 'Wario'], [/\bmario\b/, 'Mario'], [/\bmetroid\b/, 'Metroid'],
+    [/\bkirby/, 'Kirby'], [/\bdonkey kong\b/, 'Donkey Kong'], [/\bmega ?man\b|\brockman\b/, 'Mega Man'],
+    [/\bcastlevania\b|\bdracula\b/, 'Castlevania'], [/\bdragon (warrior|quest)\b/, 'Dragon Quest'], [/\bsonic\b/, 'Sonic'],
+    [/\byoshi/, 'Yoshi'], [/\bharvest moon\b|\bstory of seasons\b/, 'Harvest Moon'], [/\btetris\b/, 'Tetris'],
+    [/\bbomberman\b/, 'Bomberman'], [/\bcontra\b/, 'Contra'], [/\bgolden sun\b/, 'Golden Sun'], [/\badvance wars\b/, 'Advance Wars'],
+    [/\bkingdom hearts\b/, 'Kingdom Hearts'], [/\bdragon ball\b/, 'Dragon Ball'], [/\byu-?gi-?oh/, 'Yu-Gi-Oh!'],
+    [/\bdigimon\b/, 'Digimon'], [/\bspider-?man\b/, 'Spider-Man'], [/\bstar wars\b/, 'Star Wars'], [/\blego\b/, 'LEGO'],
+    [/\bmedabots?\b/, 'Medabots'], [/\bharry potter\b/, 'Harry Potter'], [/\blooney tunes\b|\bbugs bunny\b|\bdaffy duck\b/, 'Looney Tunes'],
+    [/\btiny toon/, 'Tiny Toon Adventures'], [/\bbatman\b/, 'Batman'], [/\bspongebob\b/, 'SpongeBob'], [/\brayman\b/, 'Rayman'],
+    [/\btomb raider\b|\blara croft\b/, 'Tomb Raider'], [/\bpac-? ?man\b/, 'Pac-Man'], [/\bstreet fighter\b/, 'Street Fighter'],
+    [/\bmortal kombat\b/, 'Mortal Kombat'], [/\btony hawk/, 'Tony Hawk'], [/\bfifa\b/, 'FIFA'], [/\bmadden\b/, 'Madden NFL'],
+    [/\bnba\b/, 'NBA'], [/\bnhl\b/, 'NHL'], [/\bww[fe]\b/, 'Wrestling'], [/\bturok\b/, 'Turok'], [/\bmetal gear\b/, 'Metal Gear'],
+    [/\bresident evil\b/, 'Resident Evil'], [/\bcrash bandicoot\b|\bcrash nitro\b/, 'Crash Bandicoot'], [/\bspyro\b/, 'Spyro'],
+    [/\bshantae\b/, 'Shantae'], [/\bpicross\b/, 'Picross'], [/\bgame & watch\b/, 'Game & Watch'], [/\bwizardry\b/, 'Wizardry'],
+    [/\barmy men\b/, 'Army Men'], [/\bsurvival kids\b/, 'Survival Kids'], [/\bmicro machines\b/, 'Micro Machines'],
+    [/\bbust-? ?a-? ?move\b|\bpuzzle bobble\b/, 'Bust-A-Move'], [/\blufia\b/, 'Lufia'], [/\boddworld\b/, 'Oddworld'],
+    [/\bsuper robot\b/, 'Super Robot Wars'], [/\bteenage mutant\b|\btmnt\b/, 'Teenage Mutant Ninja Turtles'],
+    [/\bx-? ?men\b/, 'X-Men'], [/\bdouble dragon\b/, 'Double Dragon'], [/\bblaster master\b/, 'Blaster Master'],
+    [/\bstar ocean\b/, 'Star Ocean'], [/\br-? ?type\b/, 'R-Type'], [/\bmegami tensei\b|\bpersona\b/, 'Megami Tensei'],
+    [/\btales of\b/, 'Tales of'], [/\bbreath of fire\b/, 'Breath of Fire'], [/\bf-? ?zero\b/, 'F-Zero'], [/\bstar ?fox\b/, 'Star Fox'],
+    [/\bpikmin\b/, 'Pikmin'], [/\banimal crossing\b/, 'Animal Crossing'], [/\bprofessor layton\b/, 'Professor Layton'],
+    [/\bace attorney\b|\bphoenix wright\b/, 'Ace Attorney'], [/\bnaruto\b/, 'Naruto'], [/\bthe sims\b|\bsims \d/, 'The Sims'],
+    [/\bfrogger\b/, 'Frogger'], [/\blemmings\b/, 'Lemmings'], [/\bking of fighters\b/, 'The King of Fighters'],
+    [/\bdisney'?s?\b/, 'Disney'], [/\bsimpsons\b/, 'The Simpsons'], [/\bscooby/, 'Scooby-Doo'], [/\bpower rangers\b/, 'Power Rangers'],
+    [/\bmonster rancher\b/, 'Monster Rancher'], [/\bsmurfs?\b/, 'The Smurfs'], [/\bjurassic park\b/, 'Jurassic Park'],
+    [/\bshin ?chan\b/, 'Crayon Shin-chan'], [/\bconan\b/, 'Detective Conan'], [/\bmight (and|&) magic\b/, 'Might and Magic'], [/\bdragon slayer\b/, 'Dragon Slayer'], [/\bninja gaiden\b/, 'Ninja Gaiden'],
+  ];
+  const ROMAN = /^(i|ii|iii|iv|v|vi|vii|viii|ix|x|xi|xii|\d+|dx|deluxe|advance|color|gb|gbc)$/;
+  /** -> [key, display name] for a game's series; titles that match nothing get an automatic key. */
+  function seriesOf(name) {
+    const n = name.toLowerCase();
+    for (const [re, label] of SERIES) if (re.test(n)) return ['s:' + label, label];
+    // automatic: the main title (before " - ", ":" or "(") without "The" and sequel numbers, first two words
+    let main = n.replace(/^(the|a)\s+/, '').split(/\s+-\s+|:|\(/)[0].replace(/[^a-z0-9'&!. ]+/g, ' ').trim();
+    const words = main.split(/\s+/).filter(Boolean);
+    while (words.length > 1 && ROMAN.test(words[words.length - 1])) words.pop();
+    // two words, more when the second is a filler ("Adventures of Lolo", "Tom and Jerry")
+    let wc = Math.min(2, words.length);
+    while (wc < words.length && wc < 4 && /^(of|the|and|&|no|de|to|a|in|on|vs\.?)$/.test(words[wc - 1])) wc++;
+    if (/^(of|the|and|&|no|de|to|a|in|on)$/.test(words[wc - 1] || '')) return null;
+    const key = words.slice(0, wc).join(' ');
+    if (key.length < 4) return null;
+    const pretty = name.replace(/^(the|a)\s+/i, '').split(/\s+-\s+|:|\(/)[0].replace(/[-_]+/g, ' ').trim().split(/\s+/).slice(0, wc).join(' ');
+    return ['a:' + key, pretty];
+  }
+  let openFolder = null; // key of the folder that is open, or null
+  let openFolderName = '', folderReturnId = null;
+  let lastState = {};
+  // re-sort the shelf without asking the backend (opening / closing a folder)
+  function refreshView(keepId) { setLibrary({ ...lastState, library: lib }, keepId); }
+  function openFolderAt(g) {
+    openFolder = g.key; openFolderName = g.name; folderReturnId = g.id;
+    Sfx.open();
+    refreshView(g.games[0]?.id);
+    select(0, false);
+  }
+  function closeFolder() {
+    if (!openFolder) return;
+    openFolder = null;
+    Sfx.close();
+    refreshView(folderReturnId);
+  }
+  const foldersOn = () => lib.settings.folders !== false && (lib.settings.filter || 'all') !== 'all';
+  /** Group a sorted list into folders (2+ games of one series) and loose games, keeping the order. */
+  function groupSeries(arr, f) {
+    const groups = new Map();
+    for (const g of arr) {
+      const s = seriesOf(g.name);
+      if (!s) continue;
+      if (!groups.has(s[0])) groups.set(s[0], { label: s[1], games: [] });
+      groups.get(s[0]).games.push(g);
+    }
+    const out = [], placed = new Set();
+    for (const g of arr) {
+      const s = seriesOf(g.name);
+      const grp = s && groups.get(s[0]);
+      if (!grp || grp.games.length < 2) { out.push(g); continue; }
+      if (placed.has(s[0])) continue;
+      placed.add(s[0]);
+      out.push(makeFolder(f, s[0], grp));
+    }
+    return out;
+  }
+  function makeFolder(system, key, grp) {
+    const games = grp.games;
+    const withCover = games.filter((g) => g.cover);
+    const latest = (k) => games.map((g) => g[k] || '').sort().pop() || null;
+    return {
+      id: `folder:${system}:${key}`, folder: true, key, type: 'folder', system,
+      name: grp.label, games,
+      covers: withCover.slice(0, 4).map((g) => g.cover),
+      cover: withCover[0]?.cover || null,
+      hero: games.find((g) => g.hero)?.hero || null,
+      lastPlayed: latest('lastPlayed'), added: latest('added'),
+      playtime: games.reduce((a, g) => a + (g.playtime || 0), 0),
+      plays: games.reduce((a, g) => a + (g.plays || 0), 0),
+    };
+  }
   function sortGames() {
     const arr = [...lib.games];
     const byName = (a, b) => COLLATE.compare(a.name, b.name);
@@ -149,8 +254,16 @@ import { createGfx } from './gfx.js';
     else arr.sort(byName);
     const f = lib.settings.filter || 'all';
     if (f === 'all') return arr;
-    if (f === 'pc') return arr.filter((g) => g.type !== 'rom');
-    return arr.filter((g) => g.type === 'rom' && g.system === f);
+    const shown = f === 'pc' ? arr.filter((g) => g.type !== 'rom') : arr.filter((g) => g.type === 'rom' && g.system === f);
+    if (!foldersOn()) return shown;
+    const grouped = groupSeries(shown, f);
+    if (openFolder) {
+      const open = grouped.find((x) => x.folder && x.key === openFolder);
+      if (open) return open.games;
+      openFolder = null; // the folder is gone (games removed, renamed...)
+    }
+    if (!s || s === 'az') grouped.sort(byName); // folders by their series name
+    return grouped;
   }
 
   function makeCart(g, i) {
@@ -158,6 +271,7 @@ import { createGfx } from './gfx.js';
   }
 
   function setLibrary(state, keepId) {
+    lastState = state;
     lib = state.library;
     sgdb = !!state.sgdb;
     romFolders = state.romFolders || [];
@@ -184,7 +298,9 @@ import { createGfx } from './gfx.js';
     $('#hints').hidden = empty;
     const f = lib.settings.filter || 'all';
     const label = f === 'all' ? '' : ` · ${f === 'pc' ? 'PC' : SYSTEMS[f]?.name.toUpperCase()}`;
-    $('#count').textContent = empty && f === 'all' ? '' : `${view.length} CARTRIDGE${view.length === 1 ? '' : 'S'}${label}`;
+    const nGames = view.reduce((a, g) => a + (g.folder ? g.games.length : 1), 0);
+    const inFolder = openFolder ? ` · ${openFolderName.toUpperCase()} · ESC TO GO BACK` : '';
+    $('#count').textContent = empty && f === 'all' ? '' : `${nGames} CARTRIDGE${nGames === 1 ? '' : 'S'}${label}${inFolder}`;
     if (empty && f !== 'all') {
       $('#empty h1').textContent = 'NOTHING HERE';
       $('#empty p').textContent = 'No cartridges for this console. Press Esc and change "Show".';
@@ -313,6 +429,7 @@ import { createGfx } from './gfx.js';
     const src = document.createElement('span');
     src.className = 'src';
     src.textContent = (SYSTEMS[sysOf(g)]?.name || 'PC').toUpperCase();
+    if (g.folder) { meta.append(src, ` · SERIES · ${g.games.length} GAMES · ${target + 1}/${view.length}`); clearTimeout(heroTimer); heroTimer = setTimeout(() => setHero(view[target]), now ? 0 : 280); return; }
     meta.append(src, ` · ${g.lastPlayed ? 'PLAYED ' + ago(g.lastPlayed) : 'NEVER PLAYED'} · ${target + 1}/${view.length}`);
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => setHero(view[target]), now ? 0 : 280);
@@ -444,6 +561,7 @@ import { createGfx } from './gfx.js';
   async function play() {
     const g = view[target];
     if (!g || busy) return;
+    if (g.folder) { openFolderAt(g); return; }
     if (g.type === 'rom') { playRom(g); return; }
     busy = true;
     document.body.classList.add('playing');
@@ -583,6 +701,7 @@ import { createGfx } from './gfx.js';
   function cartMenu() {
     const g = view[target];
     if (!g || busy) return;
+    if (g.folder) { openFolderAt(g); return; }
     Sfx.open();
     openMenu({
       title: g.name.toUpperCase(),
@@ -620,32 +739,38 @@ import { createGfx } from './gfx.js';
         { label: 'Show', note: filterName(s.filter), act: async () => {
             const opts = filterOptions();
             const next = opts[(opts.indexOf(s.filter || 'all') + 1) % opts.length];
+            openFolder = null;
             await run('settings', { filter: next }, 'Saving', { keepMenu: true });
             mainMenu(3);
+          } },
+        { label: 'Series folders', note: s.folders === false ? 'OFF' : 'ON', act: async () => {
+            openFolder = null;
+            await run('settings', { folders: s.folders === false }, 'Saving', { keepMenu: true });
+            mainMenu(4);
           } },
         { label: 'Sort', note: SORTS[s.sort] || SORTS.az, act: async () => {
             const keys = Object.keys(SORTS);
             const next = keys[(keys.indexOf(s.sort) + 1) % keys.length];
             await run('settings', { sort: next }, 'Saving', { keepMenu: true });
-            mainMenu(4);
+            mainMenu(5);
           } },
         { label: 'Sound', note: s.sound === false ? 'OFF' : 'ON', act: async () => {
             await run('settings', { sound: s.sound === false }, 'Saving', { keepMenu: true });
-            mainMenu(5);
+            mainMenu(6);
           } },
         { label: 'Clean shelf', note: CLEAN[s.clean ?? '20'] || CLEAN[20], act: async () => {
             const keys = Object.keys(CLEAN);
             const next = keys[(keys.indexOf(String(s.clean ?? '20')) + 1) % keys.length];
             await run('settings', { clean: next }, 'Saving', { keepMenu: true });
             armClean();
-            mainMenu(6);
+            mainMenu(7);
           } },
         { label: 'Room', note: THEMES[s.theme] || THEMES.neon, act: async () => {
             const keys = Object.keys(THEMES);
             const next = keys[(keys.indexOf(s.theme || 'neon') + 1) % keys.length];
             await run('settings', { theme: next }, 'Redecorating', { keepMenu: true });
             unlock('decorator');
-            mainMenu(7);
+            mainMenu(8);
           } },
         { label: 'Stats & achievements', note: `${unlockedCount()}/${ACHIEVEMENTS.length}`, act: statsMenu },
         { label: 'Back up saves', note: backupFolder ? 'now' : 'pick folder', act: () => folderMenu('BACK UP SAVES', backupFolder, 'Back up now', backupSaves) },
@@ -763,7 +888,7 @@ import { createGfx } from './gfx.js';
     const note = document.createElement('p'); note.className = 'fine';
     note.textContent = 'Play time counts games played with the built-in emulators and external emulators. Steam keeps its own clock (see each game).';
     wrap.append(top, h1, ol, h2, grid, note);
-    openMenu({ title: 'STATS', wide: true, content: wrap, items: [{ label: 'Back', act: () => mainMenu(8) }], onCancel: () => {} });
+    openMenu({ title: 'STATS', wide: true, content: wrap, items: [{ label: 'Back', act: () => mainMenu(9) }], onCancel: () => {} });
   }
 
   // ------------------------------------------------------------------ backups and the handheld
@@ -1277,7 +1402,8 @@ import { createGfx } from './gfx.js';
       case 'End': select(view.length - 1); break;
       case 'Enter': case ' ': cartMenu(); break;
       case 'ArrowUp': cartMenu(); break;
-      case 'Escape': case 'Tab': mainMenu(); break;
+      case 'Escape': if (openFolder) closeFolder(); else mainMenu(); break;
+      case 'Tab': mainMenu(); break;
       case 'F11': api('fullscreen').catch(() => {}); break;
       default:
         if (e.key.length === 1 && /[a-z0-9]/i.test(e.key)) { jumpLetter(e.key); break; }
@@ -1408,6 +1534,8 @@ import { createGfx } from './gfx.js';
     if (!k || busy) return;
     const cur = lib.settings.filter || 'all';
     const next = k === cur && k !== 'all' ? 'all' : k; // clicking the active console again shows everything
+    // in a folder, picking the same console again just goes back out of the folder
+    if (openFolder) { const same = k === cur; openFolder = null; if (same) { leaveRow(false); Sfx.select(); refreshView(folderReturnId); return; } }
     leaveRow(false);
     Sfx.select();
     if (next !== cur) {
@@ -1481,6 +1609,7 @@ import { createGfx } from './gfx.js';
     else if (k === 'rb') move(5);
     else if (k === 'a') cartMenu();
     else if (k === 'y' || k === 'x' || k === 'up') cartMenu();
+    else if (k === 'b' && openFolder) closeFolder();
     else if (k === 'start' || k === 'back') mainMenu();
   }
 

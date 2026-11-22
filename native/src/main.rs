@@ -1240,7 +1240,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean", "theme", "achievements"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "achievements", "folders"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
