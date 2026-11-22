@@ -33,6 +33,8 @@ fn sim() -> Option<&'static PathBuf> { SIM_ROOT.get() }
 /// Where the console keeps games of its own: ~/roms (simulator: console-sim/roms).
 fn console_roms() -> Option<PathBuf> {
     if let Some(r) = sim() { return Some(r.join("roms")); }
+    // Android handheld: the "ROMs" folder in the phone's or handheld's own storage
+    if cfg!(target_os = "android") { return Some(PathBuf::from("/storage/emulated/0/ROMs")); }
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join("roms"))
 }
 /// Simulator: every folder in console-sim/usb-sticks is a USB stick; the menu plugs them in and out.
@@ -86,6 +88,15 @@ fn usb_drives() -> Vec<PathBuf> {
         let plugged = read_json(&r.join("data").join("config.json")).map(|c| sim_plugged(&c)).unwrap_or_default();
         out = sim_sticks().into_iter().filter(|p| p.file_name().map(|n| plugged.contains(&n.to_string_lossy().to_string())).unwrap_or(false)).collect();
         out.retain(|p| fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false));
+        return out;
+    }
+    if cfg!(target_os = "android") {
+        // SD cards and USB sticks show up as /storage/<id> (the built-in storage is /storage/emulated)
+        if let Ok(rd) = fs::read_dir("/storage") {
+            out = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir() && !matches!(p.file_name().and_then(|n| n.to_str()), Some("emulated" | "self"))).collect();
+        }
+        out.retain(|p| fs::read_dir(p).map(|mut r| r.next().is_some()).unwrap_or(false));
+        out.sort();
         return out;
     }
     let Ok(rd) = fs::read_dir("/media") else { return out };
@@ -845,7 +856,7 @@ fn import_roms(st: &mut State) -> Value {
     let cfg = config(&st.paths);
     let mut folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let drives = usb_drives();
-    let usb_root = sim().map(|r| r.join("usb-sticks")).unwrap_or_else(|| PathBuf::from("/media"));
+    let usb_root = sim().map(|r| r.join("usb-sticks")).unwrap_or_else(|| PathBuf::from(if cfg!(target_os = "android") { "/storage" } else { "/media" }));
     if console() {
         // the console always looks in ~/roms and on every USB stick
         if let Some(r) = console_roms() {
@@ -963,6 +974,7 @@ fn state_json(st: &State) -> Value {
         "emulators": config(&st.paths)["emulators"],
         "console": console(),
         "sim": sim().is_some(),
+        "android": cfg!(target_os = "android"),
         "simSticks": sim_sticks().iter().map(|p| { let n = p.file_name().unwrap().to_string_lossy().to_string(); json!({"name": n, "plugged": sim_plugged(&config(&st.paths)).contains(&n)}) }).collect::<Vec<_>>(),
         "usbDrives": usb_drives().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
         "backupFolder": config(&st.paths)["backupFolder"],
@@ -1035,6 +1047,10 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         "power" => {
             if !console() {
                 return Err("Only the console can be turned off from here.".into());
+            }
+            if cfg!(target_os = "android") {
+                // the Android app turns the screen off / closes itself (see MainActivity)
+                return Ok(json!({"ok": true, "android": true}));
             }
             if sim().is_some() {
                 // simulator: "turn off" closes the window, "restart" reloads the page
@@ -1662,7 +1678,9 @@ fn window_icon() -> Option<Icon> {
 }
 
 fn main() {
-    let root = find_root();
+    // `--root <dir>`: where app/ and data/ are (the Android app passes its own files folder)
+    let argv: Vec<String> = std::env::args().collect();
+    let root = argv.iter().position(|a| a == "--root").and_then(|i| argv.get(i + 1)).map(PathBuf::from).unwrap_or_else(find_root);
     // `--console-sim`: the Raspberry Pi console, simulated on this PC (its own games, sticks and saves)
     if std::env::args().any(|a| a == "--console-sim") {
         let r = root.join("console-sim");
