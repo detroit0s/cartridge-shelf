@@ -1709,7 +1709,8 @@ fn main() {
     let data = sim().map(|r| r.join("data")).unwrap_or_else(|| root.join("data"));
     let paths = Paths {
         app: root.join("app"),
-        models: root.join("models"),
+        // Android: models live in normal storage (CartridgeShelf/models) so you can copy them in yourself
+        models: if cfg!(target_os = "android") { PathBuf::from("/storage/emulated/0/CartridgeShelf/models") } else { root.join("models") },
         covers: data.join("covers"),
         lib: data.join("library.json"),
         cfg: data.join("config.json"),
