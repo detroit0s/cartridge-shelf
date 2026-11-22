@@ -252,18 +252,21 @@ import { createGfx } from './gfx.js';
     else if (s === 'added') arr.sort((a, b) => newer(a.added || '', b.added || '') || byName(a, b));
     else if (s === 'played') arr.sort((a, b) => (b.playtime || 0) - (a.playtime || 0) || (b.plays || 0) - (a.plays || 0) || byName(a, b));
     else arr.sort(byName);
+    // favorites are pinned at the start (in their usual order), and stay out of series folders
+    const pin = (list) => [...list.filter((g) => g.favorite), ...list.filter((g) => !g.favorite)];
     const f = lib.settings.filter || 'all';
-    if (f === 'all') return arr;
+    if (f === 'all') return pin(arr);
     const shown = f === 'pc' ? arr.filter((g) => g.type !== 'rom') : arr.filter((g) => g.type === 'rom' && g.system === f);
-    if (!foldersOn()) return shown;
-    const grouped = groupSeries(shown, f);
+    if (!foldersOn()) return pin(shown);
+    const favs = shown.filter((g) => g.favorite);
+    const grouped = groupSeries(shown.filter((g) => !g.favorite), f);
     if (openFolder) {
       const open = grouped.find((x) => x.folder && x.key === openFolder);
       if (open) return open.games;
       openFolder = null; // the folder is gone (games removed, renamed...)
     }
     if (!s || s === 'az') grouped.sort(byName); // folders by their series name
-    return grouped;
+    return [...favs, ...grouped];
   }
 
   function makeCart(g, i) {
@@ -322,7 +325,7 @@ import { createGfx } from './gfx.js';
     const old = view[vi];
     view[vi] = g;
     // rebuilding a case redraws its textures: only when something on it changed
-    const looks = (x) => [x.name, x.cover, x.color].join('|');
+    const looks = (x) => [x.name, x.cover, x.color, !!x.favorite].join('|');
     if (looks(old) !== looks(g)) gfx.refreshCart(vi, makeCart(g, vi));
     if (vi === target) updateInfo(true);
   }
@@ -430,6 +433,7 @@ import { createGfx } from './gfx.js';
     src.className = 'src';
     src.textContent = (SYSTEMS[sysOf(g)]?.name || 'PC').toUpperCase();
     if (g.folder) { meta.append(src, ` · SERIES · ${g.games.length} GAMES · ${target + 1}/${view.length}`); clearTimeout(heroTimer); heroTimer = setTimeout(() => setHero(view[target]), now ? 0 : 280); return; }
+    if (g.favorite) { const st = document.createElement('span'); st.className = 'fav'; st.textContent = ' ★ FAVORITE'; src.append(st); }
     meta.append(src, ` · ${g.lastPlayed ? 'PLAYED ' + ago(g.lastPlayed) : 'NEVER PLAYED'} · ${target + 1}/${view.length}`);
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => setHero(view[target]), now ? 0 : 280);
@@ -698,6 +702,18 @@ import { createGfx } from './gfx.js';
     return wrap;
   }
 
+  // favorites: pinned at the start of the shelf (also X on a controller, F2 on the keyboard)
+  async function toggleFavorite(g = view[target]) {
+    if (!g || g.folder || busy) return;
+    const on = !g.favorite;
+    await run('update', { id: g.id, favorite: on }, 'Saving');
+    // keep the same game selected: it just moved to the front (or back to its place)
+    const i = view.findIndex((x) => x.id === g.id);
+    if (i >= 0) select(i, false);
+    Sfx.select();
+    toast(on ? `★ ${g.name} pinned to the front` : `${g.name} unpinned`);
+  }
+
   function cartMenu() {
     const g = view[target];
     if (!g || busy) return;
@@ -710,6 +726,7 @@ import { createGfx } from './gfx.js';
       content: detailsContent(g),
       items: [
         { label: '▶ Play', play: true, act: () => { closeMenu(); play(); } },
+        { label: g.favorite ? '★ Remove from favorites' : '☆ Add to favorites', act: () => { closeMenu(); toggleFavorite(g); } },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
@@ -1405,6 +1422,7 @@ import { createGfx } from './gfx.js';
       case 'Escape': if (openFolder) closeFolder(); else mainMenu(); break;
       case 'Tab': mainMenu(); break;
       case 'F11': api('fullscreen').catch(() => {}); break;
+      case 'F2': toggleFavorite(); break;
       default:
         if (e.key.length === 1 && /[a-z0-9]/i.test(e.key)) { jumpLetter(e.key); break; }
         return;
@@ -1608,7 +1626,8 @@ import { createGfx } from './gfx.js';
     else if (k === 'lb') move(-5);
     else if (k === 'rb') move(5);
     else if (k === 'a') cartMenu();
-    else if (k === 'y' || k === 'x' || k === 'up') cartMenu();
+    else if (k === 'x') toggleFavorite();
+    else if (k === 'y' || k === 'up') cartMenu();
     else if (k === 'b' && openFolder) closeFolder();
     else if (k === 'start' || k === 'back') mainMenu();
   }

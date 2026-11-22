@@ -354,6 +354,21 @@ export function createGfx({ canvas, carts, systems, shells }) {
     return t.tex;
   }
 
+  // gold star sticker for favorites
+  function favBadge(c, x, y, r) {
+    c.save();
+    c.shadowColor = 'rgba(0,0,0,.5)'; c.shadowBlur = 8; c.shadowOffsetY = 3;
+    c.fillStyle = '#1a1430'; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
+    c.shadowColor = 'transparent';
+    c.fillStyle = '#ffd84a'; c.beginPath();
+    for (let k = 0; k < 10; k++) {
+      const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.36 : r * 0.78;
+      c[k ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+    }
+    c.closePath(); c.fill();
+    c.restore();
+  }
+
   // front cover of the game case: coloured banner + cover art
   function coverTexture(game, sysKey) {
     if (game.folder) return folderTexture(game, sysKey);
@@ -372,6 +387,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
       const nm = (systems[sysKey]?.name || 'PC').toUpperCase(), tag = systems[sysKey]?.tag || '';
       c.fillText(nm, 24, top / 2 + 2);
       if (tag && !nm.includes(tag)) { c.textAlign = 'right'; c.fillText(tag, W - 24, top / 2 + 2); }
+      if (game.favorite) favBadge(c, W - 58, top + 52, 40);
     });
     if (game.cover) loadImg('/covers/' + encodeURIComponent(game.cover), (i) => { img = i; t.redraw(); });
     else document.fonts?.load(`16px ${FONT}`).then(() => t.redraw()).catch(() => {});
@@ -386,7 +402,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
       c.fillStyle = band; c.fillRect(0, 0, W, H);
       c.fillStyle = ink; c.textBaseline = 'middle'; c.textAlign = 'left';
       c.font = `26px ${FONT}`;
-      const full = game.folder ? `${game.name} (${game.games.length})` : game.name;
+      const full = game.folder ? `${game.name} (${game.games.length})` : (game.favorite ? '★ ' : '') + game.name;
       let name = full;
       while (c.measureText(name).width > W - 180 && name.length > 4) name = name.slice(0, -2);
       if (name !== full) name = name.trimEnd() + '…';

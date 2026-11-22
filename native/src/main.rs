@@ -1189,6 +1189,10 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 if let Some(c) = body.get("color") {
                     g["color"] = c.clone();
                 }
+                // favorites are pinned at the start of the shelf (the value is when it was pinned)
+                if let Some(f) = body.get("favorite").and_then(|v| v.as_bool()) {
+                    g["favorite"] = if f { json!(now_iso()) } else { Value::Null };
+                }
             }
             st.sgdb_cache.retain(|k, _| !k.starts_with(&format!("{}|", id)));
             write_json(&st.paths.lib, &st.lib);
