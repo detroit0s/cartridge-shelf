@@ -1,0 +1,49 @@
+# Builds the Windows installer (Cartridge-Shelf-Setup.exe) and keeps it on the run's page
+# (Actions -> Windows installer -> Artifacts).
+name: Windows installer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["native/**", "app/**", "installer/**", ".github/workflows/windows-installer.yml"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            native/target
+          key: win-${{ hashFiles('native/Cargo.lock') }}
+
+      - name: Build the program
+        working-directory: native
+        run: cargo build --release --locked
+
+      - name: Smoke test (the server starts and serves the shelf)
+        shell: pwsh
+        run: |
+          $p = Start-Process native\target\release\cartridge-shelf.exe -ArgumentList '--serve','47900' -PassThru
+          $ok = $false
+          foreach ($i in 1..20) { try { $r = Invoke-WebRequest http://127.0.0.1:47900/ -UseBasicParsing; if ($r.Content -match 'CARTRIDGE') { $ok = $true; break } } catch {}; Start-Sleep -Milliseconds 500 }
+          Stop-Process $p -Force
+          if (-not $ok) { throw 'the shelf did not load' }
+
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc /Q "/DBuild=${{ github.run_number }}" installer\cartridge-shelf.iss
+          if ($LASTEXITCODE) { throw "Inno Setup failed" }
+          Get-Item dist\Cartridge-Shelf-Setup.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cartridge-Shelf-Setup
+          path: dist/Cartridge-Shelf-Setup.exe

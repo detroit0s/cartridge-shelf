@@ -23,3 +23,6 @@ models/*.glb
 
 # Mac app downloaded from GitHub Actions
 mac-build/
+
+# built installers
+dist/
