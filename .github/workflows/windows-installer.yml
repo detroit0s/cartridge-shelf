@@ -34,6 +34,11 @@ jobs:
           Stop-Process $p -Force
           if (-not $ok) { throw 'the shelf did not load' }
 
+      - name: Get the 3D console models (kept on the "installer-models" release, too big for git)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download installer-models --pattern "*.glb" --dir models --clobber
+
       - name: Make the installer
         shell: pwsh
         run: |

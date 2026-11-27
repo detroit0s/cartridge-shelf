@@ -31,6 +31,8 @@ enum UserEvent {
 #[derive(Clone)]
 struct Paths {
     app: PathBuf,
+    /// consoles this copy may play (from edition.json next to the program); empty = all
+    only: Vec<String>,
     models: PathBuf,
     data: PathBuf,
     covers: PathBuf,
@@ -840,6 +842,7 @@ fn import_roms(st: &mut State) -> Value {
             // a zip with a ROM inside plays like the ROM itself, wherever it sits
             let inner = if is_zip(&p) { zip_rom(&p) } else { None };
             let Some(sys) = inner.as_ref().map(|z| z.1).or_else(|| rom_system(&p)) else { continue };
+            if !allowed(&st.paths, sys) { continue; }
             // the built-in emulator loads the whole file into memory; external ones don't care
             let size = match &inner { Some(z) => Some(z.2), None => fs::metadata(&p).ok().map(|m| m.len()) };
             if !EXTERNAL.contains(&sys) && size.map(|n| n > 256 * 1024 * 1024).unwrap_or(true) {
@@ -860,9 +863,13 @@ fn import_roms(st: &mut State) -> Value {
         }
     }
     let before = games(lib).len();
+    let paths = &st.paths;
     games(lib).retain(|g| {
         if s(g, "type") != "rom" {
             return true;
+        }
+        if !allowed(paths, &s(g, "system")) {
+            return false;
         }
         let p = s(g, "path");
         let lp = p.to_lowercase();
@@ -961,6 +968,7 @@ fn state_json(st: &State) -> Value {
         "library": st.lib,
         "sgdb": sgdb_key(&st.paths).is_some(),
         "firstRun": st.first_run,
+        "systems": st.paths.only,
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
         "backupFolder": config(&st.paths)["backupFolder"],
@@ -1330,6 +1338,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             match s(g, "type").as_str() {
                 "rom" => {
                     let sys = s(g, "system");
+                    if !allowed(&st.paths, &sys) {
+                        return Err("This console isn't available in this version of Cartridge Shelf.".into());
+                    }
                     if EXTERNAL.contains(&sys.as_str()) {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
@@ -1623,6 +1634,18 @@ fn find_root() -> PathBuf {
     std::env::current_dir().unwrap_or_default()
 }
 
+/// A copy made for someone else can be limited to some consoles: edition.json next to the
+/// program, e.g. {"systems": ["gb", "gbc", "gba", "nes", "nds"]}. Without it, every console.
+fn edition_systems(root: &Path) -> Vec<String> {
+    let Ok(t) = fs::read_to_string(root.join("edition.json")) else { return vec![] };
+    let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
+    v["systems"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+fn allowed(paths: &Paths, sys: &str) -> bool {
+    paths.only.is_empty() || paths.only.iter().any(|s| s == sys)
+}
+
 /// Where the library, covers and saves go. Next to the program, except in a Mac app, whose
 /// bundle can't be written to: there it's ~/Library/Application Support/Cartridge Shelf.
 fn data_dir(root: &Path) -> PathBuf {
@@ -1661,6 +1684,7 @@ fn main() {
     let data = data_dir(&root);
     let in_bundle = data != root.join("data");
     let paths = Paths {
+        only: edition_systems(&root),
         app: root.join("app"),
         models: if in_bundle { data.join("models") } else { root.join("models") },
         covers: data.join("covers"),

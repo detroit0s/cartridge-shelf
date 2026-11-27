@@ -279,6 +279,7 @@ import { createGfx } from './gfx.js';
     sgdb = !!state.sgdb;
     romFolders = state.romFolders || [];
     emulators = state.emulators || emulators;
+    if (state.systems) onlySystems = state.systems;
     backupFolder = state.backupFolder || '';
     pocketFolder = state.pocketFolder || '';
     const theme = THEMES[lib.settings.theme] ? lib.settings.theme : 'neon';
@@ -1356,6 +1357,7 @@ import { createGfx } from './gfx.js';
   async function playRom(g) {
     const sys = SYSTEMS[g.system];
     if (!sys || (!sys.core && !sys.external)) { toast('No emulator for this console', true); return; }
+    if (onlySystems.length && !onlySystems.includes(g.system)) { toast("This console isn't in this version of Cartridge Shelf", true); return; }
     if (sys.external) { playExternal(g, sys); return; }
     busy = true;
     Sfx.select();
@@ -1401,6 +1403,7 @@ import { createGfx } from './gfx.js';
 
   // ------------------------------------------------------------------ external emulators (3DS, GameCube, Wii, Wii U)
   let emulators = {};
+  let onlySystems = []; // a copy made for a friend plays only some consoles (edition.json); empty = all
   let externalCtx = null;
 
   function emulatorSetup(sysKey) {
@@ -1534,6 +1537,8 @@ import { createGfx } from './gfx.js';
     if (e.data.type === 'emu-exit') closeEmulator();
     if (e.data.type === 'emu-fallback' && emuOpen && sceneCtx) {
       const g = sceneCtx.g;
+      // the public EmulatorJS isn't in a friend's copy: say so instead of falling back to it
+      if (onlySystems.length) { toast("This game doesn't run on the built-in emulator yet", true); closeEmulator(); return; }
       $('#emu-frame').src = emuUrl(g, SYSTEMS[g.system], false);
     }
     if (e.data.type === 'emu-error') { toast(e.data.message || 'The emulator failed to load', true); closeEmulator(); }

@@ -1,0 +1,4 @@
+{
+  "note": "Consoles this copy plays: only Cartridge Shelf's own emulators. Delete this file to allow every console.",
+  "systems": ["gb", "gbc", "gba", "nes", "nds"]
+}

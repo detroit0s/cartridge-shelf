@@ -38,7 +38,14 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 
 [Files]
 Source: "..\native\target\release\cartridge-shelf.exe"; DestDir: "{app}"; DestName: "Cartridge Shelf.exe"; Flags: ignoreversion
-Source: "..\app\*"; DestDir: "{app}\app"; Excludes: "nettest.html"; Flags: ignoreversion recursesubdirs createallsubdirs
+; only Cartridge Shelf's own emulators (GB, GBC, GBA, NES, DS): the public EmulatorJS is left out
+Source: "..\app\*"; DestDir: "{app}\app"; Excludes: "nettest.html,emu.html,\vendor\emulatorjs"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "edition.json"; DestDir: "{app}"; Flags: ignoreversion
+; your own 3D console models (the workflow downloads them from the "installer-models" release)
+Source: "..\models\gb.glb"; DestDir: "{app}\models"; Flags: ignoreversion
+Source: "..\models\gbc.glb"; DestDir: "{app}\models"; Flags: ignoreversion
+Source: "..\models\gba.glb"; DestDir: "{app}\models"; Flags: ignoreversion
+Source: "..\models\nes.glb"; DestDir: "{app}\models"; Flags: ignoreversion
 Source: "..\models\README.txt"; DestDir: "{app}\models"; Flags: ignoreversion
 
 [Icons]
