@@ -1443,10 +1443,12 @@ import { createGfx } from './gfx.js';
     externalCtx = { g, start: Date.now() };
     $('#scene-name').textContent = `${g.name} · starting ${SYSTEMS[g.system]?.emu?.split(' ')[0] || 'the emulator'}… this can take a minute  (F10 to eject)`;
     (async function watch() {
+      let errorShown = false;
       while (externalCtx && externalCtx.g === g) {
         await sleep(1000);
         let st = null;
         try { st = await api('external-status'); } catch { /* backend busy */ }
+        if (st?.error && !errorShown) { errorShown = true; toast(st.error, true); }
         if (st && !st.running) { ejectExternal(); return; }
       }
     })();

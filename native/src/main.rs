@@ -546,6 +546,7 @@ static EMU_HWND: AtomicIsize = AtomicIsize::new(0);
 static EMU_RUNNING: AtomicBool = AtomicBool::new(false);
 static EMU_STOP: AtomicBool = AtomicBool::new(false);   // the launcher asked the emulator to close
 static EMU_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
+static EMU_ERROR: Mutex<Option<String>> = Mutex::new(None); // why the emulator was stopped, for the shelf to show
 
 // elsewhere the emulator just runs in its own window; it is closed by stopping the process
 #[cfg(not(windows))]
@@ -553,6 +554,9 @@ static EMU_CHILD: Mutex<Option<std::process::Child>> = Mutex::new(None);
 mod win {
     pub fn windows_of(_pid: u32) -> Vec<(isize, i64)> { vec![] }
     pub fn fit(_child: isize, _parent: isize) {}
+    pub fn refit(_child: isize, _parent: isize) {}
+    pub fn title(_w: isize) -> String { String::new() }
+    pub fn is_front(_w: isize) -> bool { false }
     pub fn front(_w: isize) {}
     pub fn close(_w: isize) {}
     pub fn key_down(_vk: i32) -> bool { false }
@@ -592,32 +596,74 @@ mod win {
         (r.right - r.left, r.bottom - r.top)
     }
 
-    // turn a top-level window into a borderless child that fills the launcher
-    pub fn embed(child: isize, parent: isize) {
+    pub fn title(w: isize) -> String {
+        let mut buf = [0u16; 512];
+        let n = unsafe { GetWindowTextW(h(w), buf.as_mut_ptr(), buf.len() as i32) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+
+    fn rect(w: isize) -> RECT {
+        let mut r: RECT = unsafe { std::mem::zeroed() };
+        unsafe { GetWindowRect(h(w), &mut r) };
+        r
+    }
+
+    // the launcher's drawing area in screen coordinates
+    fn client_screen(w: isize) -> RECT {
+        let (cw, chh) = client_size(w);
+        let mut p = windows_sys::Win32::Foundation::POINT { x: 0, y: 0 };
+        unsafe { windows_sys::Win32::Graphics::Gdi::ClientToScreen(h(w), &mut p) };
+        RECT { left: p.x, top: p.y, right: p.x + cw, bottom: p.y + chh }
+    }
+
+    /// Makes the emulator's game window part of the launcher: owned by it (so it always sits
+    /// on top of the shelf and goes away with it), without borders, exactly over the shelf.
+    /// It stays a window of its own, so it keeps the keyboard and controller focus.
+    /// An emulator already running fullscreen over the shelf is left as it is.
+    pub fn fit(child: isize, parent: isize) {
+        if parent == 0 {
+            return;
+        }
+        let pr = client_screen(parent);
+        let cr = rect(child);
+        unsafe { SetWindowLongPtrW(h(child), GWLP_HWNDPARENT, parent) };
+        let covers = cr.left <= pr.left && cr.top <= pr.top && cr.right >= pr.right && cr.bottom >= pr.bottom;
+        if covers {
+            return;
+        }
         unsafe {
             let style = GetWindowLongPtrW(h(child), GWL_STYLE) as u32;
-            let style = (style & !(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)) | WS_CHILD | WS_VISIBLE;
+            let style = (style & !(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU)) | WS_POPUP | WS_VISIBLE;
             SetWindowLongPtrW(h(child), GWL_STYLE, style as isize);
             let ex = GetWindowLongPtrW(h(child), GWL_EXSTYLE) as u32;
-            SetWindowLongPtrW(h(child), GWL_EXSTYLE, (ex & !(WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE)) as isize);
-            SetParent(h(child), h(parent));
-        }
-        fit(child, parent);
-        unsafe {
-            SetForegroundWindow(h(parent));
-            windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus(h(child));
+            SetWindowLongPtrW(h(child), GWL_EXSTYLE, (ex & !(WS_EX_APPWINDOW | WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME)) as isize);
+            SetWindowPos(h(child), HWND_TOP, pr.left, pr.top, pr.right - pr.left, pr.bottom - pr.top, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
         }
     }
 
-    pub fn fit(child: isize, parent: isize) {
-        let (w, hgt) = client_size(parent);
+    pub fn front(w: isize) {
         unsafe {
-            SetWindowPos(h(child), HWND_TOP, 0, 0, w, hgt, SWP_SHOWWINDOW | SWP_FRAMECHANGED);
+            ShowWindow(h(w), SW_SHOW);
+            // Windows only lets the foreground app hand over the foreground; a tap of Alt
+            // (no key effect) lifts that lock when the launcher has just lost it
+            if SetForegroundWindow(h(w)) == 0 {
+                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
+                keybd_event(VK_MENU as u8, 0, 0, 0);
+                keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+                SetForegroundWindow(h(w));
+            }
         }
     }
+    pub fn is_front(w: isize) -> bool { unsafe { GetForegroundWindow() as isize == w } }
 
-    pub fn hide(w: isize) { unsafe { ShowWindow(h(w), SW_HIDE); } }
-    pub fn front(w: isize) { unsafe { ShowWindow(h(w), SW_SHOW); SetForegroundWindow(h(w)); } }
+    // the shelf moved or changed size: a game window we placed follows it
+    pub fn refit(child: isize, parent: isize) {
+        if parent == 0 { return; }
+        let style = unsafe { GetWindowLongPtrW(h(child), GWL_STYLE) } as u32;
+        if style & WS_CAPTION != 0 { return; } // not one we placed (its own fullscreen)
+        let pr = client_screen(parent);
+        unsafe { SetWindowPos(h(child), HWND_TOP, pr.left, pr.top, pr.right - pr.left, pr.bottom - pr.top, SWP_NOACTIVATE) };
+    }
     pub fn close(w: isize) { unsafe { PostMessageW(h(w), WM_CLOSE, 0, 0); } }
 
     pub fn key_down(vk: i32) -> bool {
@@ -661,6 +707,7 @@ fn launch_external(emu: &Path, rom: &Path) -> Res<()> {
     *EMU_CHILD.lock().unwrap() = Some(child);
     EMU_RUNNING.store(true, Ordering::SeqCst);
     EMU_STOP.store(false, Ordering::SeqCst);
+    *EMU_ERROR.lock().unwrap() = None;
     EMU_HWND.store(0, Ordering::SeqCst);
     std::thread::spawn(move || watch_emulator(pid));
     Ok(())
@@ -671,6 +718,7 @@ fn watch_emulator(pid: u32) {
     let started = std::time::Instant::now();
     let mut combo_since: Option<std::time::Instant> = None;
     let mut close_sent: Option<std::time::Instant> = None;
+    let mut answered: Vec<isize> = vec![];
     loop {
         std::thread::sleep(Duration::from_millis(100));
         // finished?
@@ -685,18 +733,45 @@ fn watch_emulator(pid: u32) {
             break;
         }
         let parent = OUR_HWND.load(Ordering::SeqCst);
-        // the emulator runs fullscreen in its own window so it gets focus (otherwise it ignores
-        // the controller); bring its biggest window to the front as it appears
-        let _ = parent;
-        if started.elapsed() < Duration::from_secs(30) {
-            let wins = win::windows_of(pid);
-            if let Some(&(best, _)) = wins.iter().max_by_key(|(_, a)| *a) {
-                if best != EMU_HWND.load(Ordering::SeqCst) {
-                    win::front(best);
-                    EMU_HWND.store(best, Ordering::SeqCst);
-                }
+        // Emulators can take a minute to show the game (Dolphin compiles shaders first), and show
+        // pop-ups on the way. Watch for the whole game: answer or report the pop-ups, and put
+        // each new game window over the shelf, in front, as soon as it appears.
+        let wins = win::windows_of(pid);
+        let mut game: Option<(isize, i64)> = None;
+        for &(w, area) in &wins {
+            let t = win::title(w);
+            if t == "Update Available" {
+                // Azahar asks on every start; "Ignore"
+                if !answered.contains(&w) { win::close(w); answered.push(w); }
+                continue;
+            }
+            if t.contains("Encrypted application") && EMU_ERROR.lock().unwrap().is_none() {
+                *EMU_ERROR.lock().unwrap() = Some(
+                    "Azahar says this 3DS game is encrypted and won't play it. Use a decrypted copy of the game (.3ds / .cci / .cxi).".into());
+                EMU_STOP.store(true, Ordering::SeqCst);
+                continue;
+            }
+            // small windows are questions from the emulator: show them, don't stretch them
+            if area < 300 * 250 {
+                if !answered.contains(&w) { win::front(w); answered.push(w); }
+                continue;
+            }
+            if game.map(|g| area > g.1).unwrap_or(true) { game = Some((w, area)); }
+        }
+        if let Some((best, _)) = game {
+            if best != EMU_HWND.load(Ordering::SeqCst) {
+                win::fit(best, parent);
+                win::front(best);
+                EMU_HWND.store(best, Ordering::SeqCst);
             }
         }
+        // the shelf itself got the focus back (a click on it, the game window re-created...):
+        // the game belongs in front of it. Other apps' focus is never taken.
+        let cur = EMU_HWND.load(Ordering::SeqCst);
+        if cur != 0 && parent != 0 && win::is_front(parent) {
+            win::front(cur);
+        }
+        let _ = started;
         // ways out: F10, or SELECT+START held for a second
         let pad = win::pad_exit_combo();
         if pad { combo_since.get_or_insert_with(std::time::Instant::now); } else { combo_since = None; }
@@ -1384,7 +1459,11 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             }
             Ok(state_json(st))
         }
-        "external-status" => Ok(json!({"running": EMU_RUNNING.load(Ordering::SeqCst), "embedded": EMU_HWND.load(Ordering::SeqCst) != 0})),
+        "external-status" => Ok(json!({
+            "running": EMU_RUNNING.load(Ordering::SeqCst),
+            "embedded": EMU_HWND.load(Ordering::SeqCst) != 0,
+            "error": EMU_ERROR.lock().unwrap().clone(),
+        })),
         "external-stop" => {
             // the watcher closes it (and force-closes it after 4 s if it doesn't listen)
             EMU_STOP.store(true, Ordering::SeqCst);
@@ -1770,9 +1849,9 @@ fn main() {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } | Event::UserEvent(UserEvent::Quit) => {
                 *control_flow = ControlFlow::Exit;
             }
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+            Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::Moved(_), .. } => {
                 let e = EMU_HWND.load(Ordering::SeqCst);
-                if e != 0 { win::fit(e, OUR_HWND.load(Ordering::SeqCst)); }
+                if e != 0 { win::refit(e, OUR_HWND.load(Ordering::SeqCst)); }
             }
             Event::UserEvent(UserEvent::ToggleFullscreen) => {
                 let fs_now = window.fullscreen().is_some();
