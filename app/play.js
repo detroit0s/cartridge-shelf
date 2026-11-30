@@ -133,16 +133,21 @@ function copyIn(bytes) {
 function bootCore() {
   return ex.load(CORE_ID, copyIn(romBytes), romBytes.length);
 }
-// DS layouts: where the top (0) and bottom (1) screen go on the canvas, in DS pixels
+// DS layouts: where the top (0) and bottom (1) screen go on the canvas: [x, y, scale]
+// (in the big-screen layouts the main screen is drawn at twice the size of the small one;
+// "swap screens" picks which one is big)
 let CW = 0, CH = 0;
 function dsPlacement() {
   const [first, second] = S.dsSwap ? [1, 0] : [0, 1];
   switch (S.dsLayout) {
-    case 'side': return { w: 512, h: 192, at: { [first]: [0, 0], [second]: [256, 0] } };
-    case 'single': return { w: 256, h: 192, at: { [first]: [0, 0] } };
-    default: return { w: 256, h: 384, at: { [first]: [0, 0], [second]: [0, 192] } };
+    case 'side': return { w: 512, h: 192, at: { [first]: [0, 0, 1], [second]: [256, 0, 1] } };
+    case 'single': return { w: 256, h: 192, at: { [first]: [0, 0, 1] } };
+    case 'big': return { w: 1024, h: 384, at: { [first]: [256, 0, 2], [second]: [768, 0, 1] } };
+    case 'big-side': return { w: 768, h: 384, at: { [first]: [0, 0, 2], [second]: [512, 0, 1] } };
+    default: return { w: 256, h: 384, at: { [first]: [0, 0, 1], [second]: [0, 192, 1] } };
   }
 }
+const dsScreen = [0, 1].map(() => { const c = document.createElement('canvas'); c.width = 256; c.height = 192; return c; });
 function layoutCanvas() {
   if (DS) { const p = dsPlacement(); CW = p.w; CH = p.h; } else { CW = W; CH = H; }
   canvas.width = CW; canvas.height = CH;
@@ -157,6 +162,19 @@ function draw() {
   }
   const p = dsPlacement();
   const row = 256 * 4;
+  if (Object.values(p.at).some((a) => a[2] !== 1)) {
+    // mixed sizes: each screen through its own small canvas, then scaled onto the big one
+    ctx2d.fillStyle = '#000';
+    ctx2d.fillRect(0, 0, CW, CH);
+    ctx2d.imageSmoothingEnabled = !!S.smooth;
+    for (const scr of [0, 1]) {
+      const at = p.at[scr];
+      if (!at) continue;
+      dsScreen[scr].getContext('2d').putImageData(new ImageData(src.slice(scr * 192 * row, (scr + 1) * 192 * row), 256, 192), 0, 0);
+      ctx2d.drawImage(dsScreen[scr], at[0], at[1], 256 * at[2], 192 * at[2]);
+    }
+    return;
+  }
   for (const scr of [0, 1]) {
     const at = p.at[scr];
     if (!at) continue;
@@ -171,7 +189,7 @@ function draw() {
 function toTouch(cx, cy) {
   const at = dsPlacement().at[1];
   if (!at) return null;
-  const x = Math.floor(cx - at[0]), y = Math.floor(cy - at[1]);
+  const x = Math.floor((cx - at[0]) / at[2]), y = Math.floor((cy - at[1]) / at[2]);
   return x >= 0 && x < 256 && y >= 0 && y < 192 ? [x, y] : null;
 }
 
@@ -743,7 +761,7 @@ function videoPage() {
       choice('Filter', 'filter', [['none', 'None'], ['scanlines', 'Scanlines (TV)'], ['lcd', 'LCD grid (handheld)']], applyVideo),
       choice('Show FPS', 'showFps', onOff, applyVideo),
       ...(DS ? [
-        choice('DS screens', 'dsLayout', [['stacked', 'Stacked'], ['side', 'Side by side'], ['single', 'One screen (swap to switch)']], () => { layoutCanvas(); applyVideo(); draw(); }),
+        choice('DS screens', 'dsLayout', [['stacked', 'Stacked'], ['side', 'Side by side'], ['big', 'Big + small, centred'], ['big-side', 'Big + small, bigger'], ['single', 'One screen (swap to switch)']], () => { layoutCanvas(); applyVideo(); draw(); }),
         choice('Swap screens', 'dsSwap', onOff, () => { layoutCanvas(); applyVideo(); draw(); }),
       ] : []),
     ],

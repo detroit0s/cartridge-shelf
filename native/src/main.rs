@@ -567,6 +567,7 @@ static EMU_ERROR: Mutex<Option<String>> = Mutex::new(None); // why the emulator 
 mod win {
     pub fn windows_of(_pid: u32) -> Vec<(isize, i64)> { vec![] }
     pub fn fit(_child: isize, _parent: isize) {}
+    pub fn client_size(_w: isize) -> (i32, i32) { (0, 0) }
     pub fn refit(_child: isize, _parent: isize) {}
     pub fn title(_w: isize) -> String { String::new() }
     pub fn is_front(_w: isize) -> bool { false }
@@ -724,6 +725,92 @@ fn launch_external(emu: &Path, rom: &Path) -> Res<()> {
     EMU_HWND.store(0, Ordering::SeqCst);
     std::thread::spawn(move || watch_emulator(pid));
     Ok(())
+}
+
+/// 3DS games use the same screen layout as DS games (the "DS screens" option in the game menu,
+/// saved in data/player/settings.json): it's written into Azahar's settings just before it starts.
+fn azahar_layout(emu: &Path, data: &Path) {
+    let opts = read_json(&data.join("player").join("settings.json")).map(|v| v["options"].clone()).unwrap_or(Value::Null);
+    let layout = opts["dsLayout"].as_str().unwrap_or("stacked").to_string();
+    let swap = opts["dsSwap"].as_bool().unwrap_or(false);
+    // the portable copy keeps its settings in user\, an installed one in %APPDATA%\Azahar
+    let dir = emu.parent().map(|d| d.join("user")).filter(|d| d.is_dir()).or_else(|| {
+        std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("Azahar"))
+    });
+    let Some(file) = dir.map(|d| d.join("config").join("qt-config.ini")) else { return };
+    let mut keys: Vec<(&str, String)> = vec![("swap_screen", swap.to_string())];
+    match layout.as_str() {
+        "side" => keys.push(("layout_option", "3".into())),
+        "single" => keys.push(("layout_option", "1".into())),
+        "big-side" => {
+            // Azahar's own "large screen": the big one, the small one beside it at the top
+            keys.extend([("layout_option", "2".into()), ("large_screen_proportion", "2".into()), ("small_screen_position", "0".into())]);
+        }
+        "big" => {
+            // big screen in the middle of the window at twice the size of the small one, which
+            // sits on its right: a custom layout in pixels, sized to the shelf's window
+            let (w, hgt) = win::client_size(OUR_HWND.load(Ordering::SeqCst));
+            let (w, hgt) = if w > 0 && hgt > 0 { (w as f64, hgt as f64) } else { (1920.0, 1080.0) };
+            // top screen 400 x 240, bottom 320 x 240
+            let (big, small) = if swap { ((320.0, 240.0), (400.0, 240.0)) } else { ((400.0, 240.0), (320.0, 240.0)) };
+            let u = (w / (2.0 * big.0 + 2.0 * small.0)).min(hgt / (2.0 * big.1));
+            let (bw, bh) = (2.0 * big.0 * u, 2.0 * big.1 * u);
+            let (bx, by) = ((w - bw) / 2.0, (hgt - bh) / 2.0);
+            let (sx, sw, sh) = (bx + bw, small.0 * u, small.1 * u);
+            let rect = |x: f64, y: f64, rw: f64, rh: f64| [x.round() as i64, y.round() as i64, rw.round() as i64, rh.round() as i64];
+            let (top, bottom) = if swap { (rect(sx, by, sw, sh), rect(bx, by, bw, bh)) } else { (rect(bx, by, bw, bh), rect(sx, by, sw, sh)) };
+            keys = vec![("swap_screen", "false".into()), ("layout_option", "6".into())];
+            const NAMES: [&str; 8] = ["custom_top_x", "custom_top_y", "custom_top_width", "custom_top_height",
+                "custom_bottom_x", "custom_bottom_y", "custom_bottom_width", "custom_bottom_height"];
+            for (k, v) in NAMES.iter().zip(top.iter().chain(bottom.iter())) {
+                keys.push((k, v.to_string()));
+            }
+        }
+        _ => keys.push(("layout_option", "0".into())),
+    }
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let out = ini_set(&text, "Layout", &keys);
+    if let Some(p) = file.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let _ = std::fs::write(&file, out);
+}
+
+/// Sets keys in one [section] of a Qt .ini file (and their "\default" twins to false, the way
+/// Qt-based emulators mark a changed value), keeping every other line as it was.
+fn ini_set(text: &str, section: &str, keys: &[(&str, String)]) -> String {
+    let head = format!("[{}]", section);
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    let start = match lines.iter().position(|l| l.trim() == head) {
+        Some(i) => i,
+        None => {
+            if lines.last().map(|l| !l.trim().is_empty()).unwrap_or(false) {
+                lines.push(String::new());
+            }
+            lines.push(head.clone());
+            lines.len() - 1
+        }
+    };
+    let end = lines[start + 1..].iter().position(|l| l.trim_start().starts_with('[')).map(|i| start + 1 + i).unwrap_or(lines.len());
+    let mut section_lines: Vec<String> = lines[start + 1..end]
+        .iter()
+        .filter(|l| !keys.iter().any(|(k, _)| l.starts_with(&format!("{}=", k)) || l.starts_with(&format!("{}\\default=", k))))
+        .cloned()
+        .collect();
+    while section_lines.last().map(|l| l.trim().is_empty()).unwrap_or(false) {
+        section_lines.pop();
+    }
+    for (k, v) in keys {
+        section_lines.push(format!("{}\\default=false", k));
+        section_lines.push(format!("{}={}", k, v));
+    }
+    if end < lines.len() {
+        section_lines.push(String::new());
+    }
+    lines.splice(start + 1..end, section_lines);
+    let mut out = lines.join("\r\n");
+    out.push_str("\r\n");
+    out
 }
 
 // keeps the emulator inside the launcher, and stops it on F10 or SELECT+START (held 1 s)
@@ -1434,6 +1521,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                         if emu.is_empty() || !Path::new(&emu).exists() {
                             return Err(format!("NO_EMULATOR:{}", sys));
                         }
+                        if sys == "3ds" {
+                            azahar_layout(Path::new(&emu), &st.paths.data);
+                        }
                         launch_external(Path::new(&emu), Path::new(&s(g, "path")))?;
                     }
                     // other ROMs run in the built-in emulator
@@ -1874,4 +1964,37 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn azahar_big_layout() {
+        let base = std::env::temp_dir().join(format!("shelf-azahar-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let emu = base.join("Azahar");
+        std::fs::create_dir_all(emu.join("user").join("config")).unwrap();
+        std::fs::create_dir_all(base.join("data").join("player")).unwrap();
+        let ini = emu.join("user").join("config").join("qt-config.ini");
+        let orig = "[Layout]\r\nlayout_option\\default=true\r\nlayout_option=0\r\nscreen_gap=0\r\n\r\n[Miscellaneous]\r\ncheck_for_update_on_start=false\r\n";
+        std::fs::write(&ini, orig).unwrap();
+        let set = |layout: &str, swap: bool| {
+            std::fs::write(base.join("data/player/settings.json"), format!(r#"{{"options":{{"dsLayout":"{}","dsSwap":{}}}}}"#, layout, swap)).unwrap();
+            azahar_layout(&emu.join("azahar.exe"), &base.join("data"));
+            std::fs::read_to_string(&ini).unwrap()
+        };
+        let t = set("big", false);
+        println!("{}", t);
+        assert!(t.contains("layout_option=6") && t.contains("screen_gap=0") && t.contains("check_for_update_on_start=false"));
+        // 1920 x 1080: unit 1920/1440 = 1.333 -> big 1067 x 640 centred, small 427 x 320 on its right
+        assert!(t.contains("custom_top_width=1067") && t.contains("custom_top_x=427") && t.contains("custom_bottom_x=1493"));
+        assert_eq!(t.matches("layout_option=").count(), 1);
+        let t = set("big-side", true);
+        assert!(t.contains("layout_option=2") && t.contains("swap_screen=true") && t.contains("small_screen_position=0"));
+        let t = set("stacked", false);
+        assert!(t.contains("layout_option=0") && t.contains("[Miscellaneous]"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
