@@ -26,3 +26,7 @@ mac-build/
 
 # built installers
 dist/
+
+# emulators downloaded by the installer build
+/emulators/
+/dl/

@@ -498,6 +498,19 @@ const EMU_NAMES: &[(&str, &[&str])] = &[
     ("3ds", &["azahar", "citra", "lime3ds", "mandarine"]),
 ];
 
+/// Emulators shipped with Cartridge Shelf (the installer puts them in "emulators" next to the
+/// program) are used for any console whose configured emulator is missing.
+fn bundled_emulators(root: &Path, cfg: &mut Value) {
+    let exe = if cfg!(windows) { ".exe" } else { "" };
+    for (sys, dir, name) in [("3ds", "Azahar", "azahar"), ("gc", "Dolphin", "Dolphin"), ("wii", "Dolphin", "Dolphin"), ("wiiu", "Cemu", "Cemu")] {
+        let have = cfg["emulators"][sys].as_str().map(|p| Path::new(p).exists()).unwrap_or(false);
+        let p = root.join("emulators").join(dir).join(format!("{name}{exe}"));
+        if !have && p.exists() {
+            cfg["emulators"][sys] = json!(p.to_string_lossy());
+        }
+    }
+}
+
 #[cfg(not(windows))]
 fn detect_emulators(_cfg: &mut Value) -> bool {
     false
@@ -1774,6 +1787,7 @@ fn main() {
     let _ = fs::create_dir_all(&paths.covers);
     let _ = fs::create_dir_all(&paths.models);
     let mut cfg = config(&paths);
+    bundled_emulators(&root, &mut cfg);
     detect_emulators(&mut cfg);
     write_json(&paths.cfg, &cfg);
     let fullscreen = cfg["fullscreen"].as_bool().unwrap_or(true);

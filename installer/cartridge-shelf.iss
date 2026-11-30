@@ -38,7 +38,7 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 
 [Files]
 Source: "..\native\target\release\cartridge-shelf.exe"; DestDir: "{app}"; DestName: "Cartridge Shelf.exe"; Flags: ignoreversion
-; only Cartridge Shelf's own emulators (GB, GBC, GBA, NES, DS): the public EmulatorJS is left out
+; the shelf (own emulators for GB, GBC, GBA, NES, DS); the public EmulatorJS is left out
 Source: "..\app\*"; DestDir: "{app}\app"; Excludes: "nettest.html,emu.html,\vendor\emulatorjs"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "edition.json"; DestDir: "{app}"; Flags: ignoreversion
 ; your own 3D console models (the workflow downloads them from the "installer-models" release)
@@ -47,6 +47,12 @@ Source: "..\models\gbc.glb"; DestDir: "{app}\models"; Flags: ignoreversion
 Source: "..\models\gba.glb"; DestDir: "{app}\models"; Flags: ignoreversion
 Source: "..\models\nes.glb"; DestDir: "{app}\models"; Flags: ignoreversion
 Source: "..\models\README.txt"; DestDir: "{app}\models"; Flags: ignoreversion
+; Azahar (3DS), Dolphin (GameCube / Wii) and Cemu (Wii U): official builds, portable and set up
+; (the workflow fills ..\emulators). Settings the player changes later are kept on reinstall.
+Source: "..\emulators\*"; DestDir: "{app}\emulators"; Excludes: "\Dolphin\User\*,\Azahar\user\*,\Cemu\portable\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\emulators\Dolphin\User\*"; DestDir: "{app}\emulators\Dolphin\User"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+Source: "..\emulators\Azahar\user\*"; DestDir: "{app}\emulators\Azahar\user"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+Source: "..\emulators\Cemu\portable\*"; DestDir: "{app}\emulators\Cemu\portable"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\Cartridge Shelf"; Filename: "{app}\Cartridge Shelf.exe"

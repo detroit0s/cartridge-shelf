@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<content>
+    <check_update>false</check_update>
+    <receive_untested_updates>false</receive_untested_updates>
+    <use_discord_presence>false</use_discord_presence>
+    <fullscreen>true</fullscreen>
+    <fullscreen_menubar>false</fullscreen_menubar>
+</content>

@@ -39,6 +39,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release download installer-models --pattern "*.glb" --dir models --clobber
 
+      # Official builds of the emulators for 3DS, GameCube / Wii and Wii U, made portable and
+      # set up with installer/emulators (settings, no update prompts, Dolphin controller).
+      - name: Get the emulators
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AZAHAR: "2127.1"
+          CEMU: "2.6"
+          DOLPHIN: "2609"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dl, emulators | Out-Null
+          function Install-Emu($archive, $exe, $name) {
+            $x = "dl\$name"
+            if ($archive -like '*.7z') { 7z x $archive "-o$x" -y | Out-Null } else { Expand-Archive $archive $x -Force }
+            $found = Get-ChildItem $x -Recurse -Filter $exe | Select-Object -First 1
+            if (-not $found) { throw "$exe not found in $archive" }
+            New-Item -ItemType Directory -Force "emulators\$name" | Out-Null
+            Copy-Item "$($found.DirectoryName)\*" "emulators\$name" -Recurse -Force
+          }
+          gh release download $env:AZAHAR --repo azahar-emu/azahar --pattern "azahar-windows-mxe-$($env:AZAHAR).zip" --dir dl
+          Install-Emu "dl\azahar-windows-mxe-$($env:AZAHAR).zip" azahar.exe Azahar
+          gh release download "v$($env:CEMU)" --repo cemu-project/Cemu --pattern "cemu-$($env:CEMU)-windows-x64.zip" --dir dl
+          Install-Emu "dl\cemu-$($env:CEMU)-windows-x64.zip" Cemu.exe Cemu
+          Invoke-WebRequest "https://dl.dolphin-emu.org/releases/$($env:DOLPHIN)/dolphin-$($env:DOLPHIN)-x64.7z" -OutFile dl\dolphin.7z -UserAgent 'Mozilla/5.0'
+          Install-Emu dl\dolphin.7z Dolphin.exe Dolphin
+          # our settings on top (portable markers, configs, README)
+          Copy-Item installer\emulators\* emulators -Recurse -Force
+          Get-ChildItem emulators | ForEach-Object { "{0}: {1:N0} MB" -f $_.Name, ((Get-ChildItem $_.FullName -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+
       - name: Make the installer
         shell: pwsh
         run: |
