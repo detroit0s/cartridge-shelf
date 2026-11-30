@@ -12,14 +12,30 @@ pub struct Card {
     pub cmd: [u8; 8],
     pub save: Save,
     pub spi_log: Vec<String>,
+    /// Pokémon carts with an infrared port (HeartGold / SoulSilver, Black / White and 2): every
+    /// save chip command is prefixed with 0x00, and 0x08 asks the IR chip for its ID (0xAA).
+    ir: bool,
+    ir_cmd: Option<u8>,
 }
+
+/// Game codes (first 3 letters) of the carts with the infrared port.
+const IR_GAMES: [&str; 6] = ["IPK", "IPG", "IRB", "IRA", "IRE", "IRD"];
+/// Other games known to need a 512 KB flash chip (Pokémon Diamond / Pearl / Platinum, Ranger 2-3, ...).
+const FLASH_512K: [&str; 6] = ["ADA", "APA", "CPU", "YP2", "B3R", "UZP"];
 
 impl Card {
     pub fn new(rom: Vec<u8>) -> Card {
         let mb = (rom.len().max(1) as u32 + 0xFFFFF) >> 20;
         let mb = mb.next_power_of_two().max(1);
         let chip_id = 0xC2 | ((mb - 1) & 0xFF) << 8;
-        Card { rom, chip_id, romctrl: 0, auxspicnt: 0, spi_out: 0, buf: Vec::new(), pos: 0, cmd: [0; 8], save: Save::new(), spi_log: Vec::new() }
+        let mut c = Card { rom, chip_id, romctrl: 0, auxspicnt: 0, spi_out: 0, buf: Vec::new(), pos: 0, cmd: [0; 8], save: Save::new(), spi_log: Vec::new(), ir: false, ir_cmd: None };
+        let code = c.rom.get(0x0C..0x0F).map(|s| String::from_utf8_lossy(s).into_owned()).unwrap_or_default();
+        c.ir = IR_GAMES.contains(&code.as_str());
+        if c.ir || FLASH_512K.contains(&code.as_str()) {
+            c.save.fixed = Some(0x80000);
+            c.save.become_flash();
+        }
+        c
     }
 
     fn rom_word(&self, a: u32) -> u32 {
@@ -71,9 +87,21 @@ impl Card {
     /// AUXSPIDATA write: one byte to the save chip.
     pub fn spi_write(&mut self, b: u8) {
         let hold = self.auxspicnt & 0x40 != 0;
-        self.spi_out = self.save.transfer(b);
+        self.spi_out = if !self.ir {
+            self.save.transfer(b)
+        } else {
+            match self.ir_cmd {
+                None => { self.ir_cmd = Some(b); 0xFF }
+                Some(0x00) => self.save.transfer(b), // passthrough to the flash chip
+                Some(0x08) => 0xAA,                   // IR chip ID
+                Some(_) => 0x00,                      // IR send / receive: nothing out there
+            }
+        };
         if self.spi_log.len() < 400 { self.spi_log.push(format!("{:02X}>{:02X}{}", b, self.spi_out, if hold { "" } else { " |" })); }
-        if !hold { self.save.release(); }
+        if !hold {
+            self.save.release();
+            self.ir_cmd = None;
+        }
     }
 }
 
@@ -87,13 +115,22 @@ pub struct Save {
     cmd: u8,
     addr: u32,
     wel: bool,
+    /// chip size known from the game code (always flash)
+    pub fixed: Option<usize>,
 }
 
 impl Save {
     fn new() -> Save {
-        Save { kind: Kind::Unknown, data: vec![0xFF; 0x10000], tx: Vec::new(), cmd: 0, addr: 0, wel: false }
+        Save { kind: Kind::Unknown, data: vec![0xFF; 0x10000], tx: Vec::new(), cmd: 0, addr: 0, wel: false, fixed: None }
     }
     pub fn load(&mut self, d: &[u8]) {
+        if let Some(size) = self.fixed {
+            // known flash chip: a short or never-written file is padded to the real size
+            self.kind = Kind::Flash;
+            self.data = d.to_vec();
+            self.data.resize(size.max(d.len()), 0xFF);
+            return;
+        }
         // a never-written save (all 0xFF) says nothing about the chip: keep detecting it from the game
         if d.iter().all(|&b| b == 0xFF) {
             self.kind = Kind::Unknown;
@@ -136,7 +173,7 @@ impl Save {
         let ab = self.addr_bytes();
         match self.cmd {
             0x05 => (self.wel as u8) << 1,
-            0x9F => [0x20, 0x40, 0x12][(n - 2).min(2)],
+            0x9F => [0x20, 0x40, (self.data.len().max(0x40000).trailing_zeros()) as u8][(n - 2).min(2)],
             0x03 | 0x0B if !(self.kind == Kind::Eeprom512 && self.cmd == 0x0B && false) => {
                 let fast = self.cmd == 0x0B && self.kind == Kind::Flash;
                 let hi = if self.kind == Kind::Eeprom512 && self.cmd == 0x0B { 0x100 } else { 0 };
@@ -156,9 +193,11 @@ impl Save {
         }
     }
 
-    fn become_flash(&mut self) {
+    pub fn become_flash(&mut self) {
         self.kind = Kind::Flash;
-        if self.data.len() < 0x40000 { self.data.resize(0x40000, 0xFF); }
+        // 512 KB unless the game is known: bigger is harmless, too small corrupts saves
+        let size = self.fixed.unwrap_or(0x80000);
+        if self.data.len() < size { self.data.resize(size, 0xFF); }
     }
 
     fn release(&mut self) {
