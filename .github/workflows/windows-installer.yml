@@ -21,6 +21,20 @@ jobs:
             native/target
           key: win-${{ hashFiles('native/Cargo.lock') }}
 
+      # The friend's copy carries the shelf inside the program: its own scripts and styles are
+      # minified (unreadable one-liners), then packed into the .exe, scrambled (native/build.rs).
+      - name: Prepare the packed shelf
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          robocopy app pack /E /XD emulatorjs /XF nettest.html emu.html /NFL /NDL /NJH /NJS | Out-Null
+          if ($LASTEXITCODE -ge 8) { throw "copy failed" }
+          $own = Get-ChildItem pack -File | Where-Object { $_.Extension -in '.js', '.css' } | ForEach-Object { $_.FullName }
+          npx --yes esbuild@0.24.2 @own --minify --outdir=pack --allow-overwrite --log-level=warning
+          if ($LASTEXITCODE) { throw "minify failed" }
+          Get-ChildItem pack -File | ForEach-Object { "{0}: {1:N0} bytes" -f $_.Name, $_.Length }
+          "SHELF_PACK=$((Resolve-Path pack).Path)" >> $env:GITHUB_ENV
+
       - name: Build the program
         working-directory: native
         run: cargo build --release --locked

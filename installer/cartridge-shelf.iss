@@ -38,8 +38,8 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 
 [Files]
 Source: "..\native\target\release\cartridge-shelf.exe"; DestDir: "{app}"; DestName: "Cartridge Shelf.exe"; Flags: ignoreversion
-; the shelf (own emulators for GB, GBC, GBA, NES, DS); the public EmulatorJS is left out
-Source: "..\app\*"; DestDir: "{app}\app"; Excludes: "nettest.html,emu.html,\vendor\emulatorjs"; Flags: ignoreversion recursesubdirs createallsubdirs
+; the shelf itself (own emulators for GB, GBC, GBA, NES, DS) is packed inside the program
+; (the workflow builds it with SHELF_PACK), so there is no readable app folder
 Source: "edition.json"; DestDir: "{app}"; Flags: ignoreversion
 ; your own 3D console models (the workflow downloads them from the "installer-models" release)
 Source: "..\models\gb.glb"; DestDir: "{app}\models"; Flags: ignoreversion
@@ -53,6 +53,10 @@ Source: "..\emulators\*"; DestDir: "{app}\emulators"; Excludes: "\Dolphin\User\*
 Source: "..\emulators\Dolphin\User\*"; DestDir: "{app}\emulators\Dolphin\User"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 Source: "..\emulators\Azahar\user\*"; DestDir: "{app}\emulators\Azahar\user"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
 Source: "..\emulators\Cemu\portable\*"; DestDir: "{app}\emulators\Cemu\portable"; Flags: onlyifdoesntexist uninsneveruninstall recursesubdirs createallsubdirs
+
+[InstallDelete]
+; earlier versions installed the shelf as readable files: remove them on update
+Type: filesandordirs; Name: "{app}\app"
 
 [Icons]
 Name: "{autoprograms}\Cartridge Shelf"; Filename: "{app}\Cartridge Shelf.exe"

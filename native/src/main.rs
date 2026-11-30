@@ -4,6 +4,7 @@
 // cover art and ROMs, and answers the /api/* calls from the UI.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod pack;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{
@@ -1765,7 +1766,11 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
     let (app_dir, covers_dir, models_dir) = dirs;
 
     if path == "/" || path == "/index.html" {
-        let html = fs::read_to_string(app_dir.join("index.html")).unwrap_or_default().replace("__TOKEN__", token);
+        let html = match pack::get("index.html") {
+            Some(b) => String::from_utf8_lossy(b).into_owned(),
+            None => fs::read_to_string(app_dir.join("index.html")).unwrap_or_default(),
+        }
+        .replace("__TOKEN__", token);
         respond(req, 200, "text/html; charset=utf-8", html.into_bytes(), "no-cache");
     } else if let Some(rest) = path.strip_prefix("/rom/") {
         // /rom/<token>/<gameId>/<file name> - only ROMs on the shelf can be read
@@ -1791,6 +1796,11 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=31536000, immutable"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
+    } else if pack::packed() {
+        match pack::get(&path) {
+            Some(b) => respond(req, 200, mime(Path::new(&path)), b.to_vec(), "no-cache"),
+            None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
     } else {
         match safe_join(&app_dir, &path) .and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
@@ -1802,6 +1812,10 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
 // ====================================================================== main
 fn find_root() -> PathBuf {
     let exe = std::env::current_exe().unwrap_or_default();
+    if pack::packed() {
+        // carries its own shelf: everything else (data, models, emulators) is next to it
+        return exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    }
     let mut d = exe.parent().map(Path::to_path_buf);
     while let Some(p) = d {
         if p.join("app").join("index.html").exists() {
