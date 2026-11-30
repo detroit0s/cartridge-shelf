@@ -1479,6 +1479,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
         // sized and placed from the console's real size, so even a big model never hides it
         c.g.updateMatrixWorld(true);
         const bb = new THREE.Box3().setFromObject(c.g, true);
+        bb.union(new THREE.Box3().setFromObject(cart, true));   // a top-loader's cartridge sticks up
         const k = Math.max(1, ((bb.max.x - bb.min.x) * 1.05) / TV_W);
         const stand = Math.max(2.6, (bb.max.y - FLOOR_Y + 0.35) / k);
         const tv = buildTV(stand);
@@ -1495,7 +1496,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
         const tvTop = FLOOR_Y + (stand + TV_H + 0.22) * k;
         const look = new THREE.Vector3(0, (tvTop + bb.min.y) / 2 + 0.3 * k, (z + bb.max.z) / 2);
         const span = Math.max(tvTop - FLOOR_Y, (bb.max.x - bb.min.x) * 0.75);
-        const camPos = look.clone().add(new THREE.Vector3(0, span * 0.3, span * 2.2));
+        const camPos = look.clone().add(new THREE.Vector3(0, span * 0.75, span * 2.0));
         await Promise.all([tweenPose(tv.g, a, b, 0.7, ease.out), moveCamera(camPos, look, 0.8)]);
       } else {
         c.screen.draw(true, '', 0);
