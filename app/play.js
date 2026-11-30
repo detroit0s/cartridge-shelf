@@ -120,7 +120,16 @@ const padName = (i) => PAD_NAMES[i] || `Button ${i}`;
 // ======================================================================= emulator core
 const canvas = $('#screen');
 // what the launcher mirrors onto the 3D console while it zooms in: boot animation, then the game
-window.__preview = () => window.__bootCanvas || (running ? canvas : null);
+// (a DS always hands over both screens stacked, whatever layout the player picked, so the
+// 3D console can put each one on its own screen)
+window.__preview = () => window.__bootCanvas || (running ? (DS ? dsStacked() : canvas) : null);
+let stackCv = null;
+function dsStacked() {
+  if (!stackCv) { stackCv = document.createElement('canvas'); stackCv.width = 256; stackCv.height = 384; }
+  const src = new Uint8ClampedArray(ex.memory.buffer, ex.framebuffer(), 256 * 384 * 4);
+  stackCv.getContext('2d').putImageData(new ImageData(src.slice(), 256, 384), 0, 0);
+  return stackCv;
+}
 const ctx2d = canvas.getContext('2d');
 let ex, romBytes, W, H, FPS, image, coreSig;
 

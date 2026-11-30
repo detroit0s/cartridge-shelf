@@ -1117,8 +1117,14 @@ export function createGfx({ canvas, carts, systems, shells }) {
     // bottom half
     g.add(mesh(profile(W, Hb, D, allRound(0.35), 0.08), body));
     g.add(mesh(profile(W - 0.25, Hb - 0.25, 0.04, allRound(0.28), 0.01), plastic(c.inner, { rough: 0.35 }), 0, 0.12, D / 2));
-    const touch = front(2.25, 1.7, new THREE.MeshStandardMaterial({ color: '#2a2f38', roughness: 0.15 }), 0, Hb / 2 + 0.05, D / 2 + 0.03);
-    g.add(touch);
+    // the touch screen: lights up with the game's bottom screen
+    const touch = screenFor(2.25, 1.69, '#2a2f38', '#eef4ff', '#2a5ad8');
+    touch.mesh.position.set(0, Hb / 2 + 0.05, D / 2 + 0.03);
+    g.add(touch.mesh);
+    // game card slot: on the back of the lower half, behind the hinge (like the real thing)
+    const slotZ = -D / 2 - 0.15;
+    g.add(mesh(rb(2.3, Hb * 0.4, 0.36, 0.1, 3), body, 0, Hb * 0.6, slotZ + 0.02));
+    g.add(flat(1.7, 0.2, hole(), 0, Hb + 0.004, slotZ));
     g.add(dpad(-1.65, Hb / 2 + 0.2, D / 2, 0.75));
     for (const [x, y] of [[1.65, 1.72], [1.65, 1.08], [1.33, 1.4], [1.97, 1.4]]) g.add(button(x, y, D / 2, c.btn, 0.13));
     if (c.three) {   // circle pad above the d-pad
@@ -1139,7 +1145,9 @@ export function createGfx({ canvas, carts, systems, shells }) {
     for (const s of [-1, 1]) top.add(speaker(s * (c.three ? 1.95 : 1.75) - 0.15, Ht / 2 - 0.2, 0.19, 3, 2));
     g.add(top);
     const led = frontLed(W / 2 - 0.35, 0.3, D / 2 + 0.01, 0.04); g.add(led);
-    return { g, led, screen: scr, loader: 'handheld', slot: new THREE.Vector3(0, Hb + Ht + 0.15, -0.15), stickOut: 0.32,
+    return { g, led, screen: scr, screen2: touch, loader: 'handheld', slot: new THREE.Vector3(0, Hb, slotZ), stickOut: 0.3,
+      // the card goes in at the back, so watch it from behind, then come round to the front
+      insertView: { pos: [7.4, 7.6, -1.6], look: [0, Hb + 0.4, slotZ] },
       view: { pos: [0, 4.6, 12.5], look: [0, 3.0, 0] }, dive: [0, Hb + 0.15 + Ht / 2, 0.25] };
   }
 
@@ -1434,6 +1442,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     const p = insertPoses(c, cart);
     playing.c = c; playing.p = p;
     const view = { pos: V(c.view.pos), look: V(c.view.look) };
+    const watch = c.insertView ? { pos: V(c.insertView.pos), look: V(c.insertView.look) } : view;
     // the empty case closes and goes back to its spot on the shelf, the cart waits above
     const ku = kase.userData;
     const lidFrom = ku.pivot.rotation.y;
@@ -1445,7 +1454,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     ]);
     await Promise.all([
       flyConsole(c.g, fromShelf, onFloor, 1.2, !!mini),
-      moveCamera(view.pos, view.look, 1.3),
+      moveCamera(watch.pos, watch.look, 1.3),
       tweenPose(cart, poseOf(cart), p.hover, 1.3),
     ]);
     sfx.eject();
@@ -1460,26 +1469,41 @@ export function createGfx({ canvas, carts, systems, shells }) {
       tweenPose(cart, p.inside, p.down, 0.18);
     }
     await shake(c.g);
+    if (watch !== view) await moveCamera(view.pos, view.look, 0.9);   // round to the front
     await sleep(350);
     setLed(c, true);
     sfx.power();
     if (opts.preview) {
       // the live game picture comes next; home consoles get a TV behind them
       if (!c.screen) {
-        const tv = buildTV();
+        // sized and placed from the console's real size, so even a big model never hides it
+        c.g.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(c.g, true);
+        const k = Math.max(1, ((bb.max.x - bb.min.x) * 1.05) / TV_W);
+        const stand = Math.max(2.6, (bb.max.y - FLOOR_Y + 0.35) / k);
+        const tv = buildTV(stand);
         playing.tv = tv;
-        const a = { pos: new THREE.Vector3(0, FLOOR_Y - 5.5, CONSOLE_Z - 4.2), quat: new THREE.Quaternion(), scale: 1 };
-        const b = { pos: new THREE.Vector3(0, FLOOR_Y, CONSOLE_Z - 4.2), quat: new THREE.Quaternion(), scale: 1 };
+        const z = bb.min.z - (TV_D / 2 + 0.5) * k;
+        const drop = (stand + TV_H + 1) * k;
+        const a = { pos: new THREE.Vector3(0, FLOOR_Y - drop, z), quat: new THREE.Quaternion(), scale: k };
+        const b = { pos: new THREE.Vector3(0, FLOOR_Y, z), quat: new THREE.Quaternion(), scale: k };
+        tv.drop = drop;
         applyPose(tv.g, a, a, 1);
         scene.add(tv.g);
-        const v = V(c.view.pos);
-        await Promise.all([tweenPose(tv.g, a, b, 0.7, ease.out), moveCamera(v.clone().add(new THREE.Vector3(0, 2.6, 4)), V([0, 4.0, -2.8]), 0.8)]);
+        // step back so the console and the whole TV are in view, looking over the console
+        const screenY = FLOOR_Y + (stand + TV_H / 2 + 0.3) * k;
+        const tvTop = FLOOR_Y + (stand + TV_H + 0.22) * k;
+        const look = new THREE.Vector3(0, (tvTop + bb.min.y) / 2 + 0.3 * k, (z + bb.max.z) / 2);
+        const span = Math.max(tvTop - FLOOR_Y, (bb.max.x - bb.min.x) * 0.75);
+        const camPos = look.clone().add(new THREE.Vector3(0, span * 0.3, span * 2.2));
+        await Promise.all([tweenPose(tv.g, a, b, 0.7, ease.out), moveCamera(camPos, look, 0.8)]);
       } else {
         c.screen.draw(true, '', 0);
+        c.screen2?.draw(true, '', 0);
       }
       return;
     }
-    if (c.screen) await tween(1.1, (k) => c.screen.draw(true, name, k), ease.out);
+    if (c.screen) await tween(1.1, (k) => { c.screen.draw(true, name, k); c.screen2?.draw(true, '', k); }, ease.out);
     else await sleep(600);
     if (opts.dive === false) return;
     const dive = V(c.dive);
@@ -1489,18 +1513,20 @@ export function createGfx({ canvas, carts, systems, shells }) {
 
   // ------------------------------------------------------------------ TV + live preview
   // A retro CRT TV (original design) for home consoles, which have no screen of their own.
-  function buildTV() {
+  const TV_W = 5.6, TV_H = 4.3, TV_D = 3.0;
+  function buildTV(S = 2.6) {
     const g = new THREE.Group();
-    const W = 5.6, H = 4.3, D = 3.0;
-    // a low wooden stand lifts the screen above the console, so the camera can fly straight in
-    const S = 2.6;
-    g.add(mesh(rb(W + 0.8, S, D + 0.6, 0.12, 3), plastic('#5a3a22', { rough: 0.7 }), 0, S / 2, 0));
+    const W = TV_W, H = TV_H, D = TV_D;
+    // a wooden stand lifts the screen above the console (S: its height, made taller for big
+    // consoles), so the camera can fly straight in
+    g.add(mesh(rb(W + 0.8, S, D + 0.6, 0.12, 3), plastic('#5a3a22', { rough: 0.7 }), 0, 0, 0));   // rb() already sits on y = 0
     g.add(mesh(rb(W + 0.3, 0.06, 0.06, 0.02, 2), plastic('#2a1a10'), 0, S * 0.5, D / 2 + 0.31));
     const tv = new THREE.Group();
     tv.position.y = S;
     g.add(tv);
-    tv.add(mesh(rb(W, H, D, 0.4, 4), plastic('#3a3633', { rough: 0.55 }), 0, H / 2 + 0.22, 0));
-    tv.add(mesh(rb(W - 0.45, H - 0.55, 0.22, 0.3, 3), plastic('#161618', { rough: 0.4 }), 0, H / 2 + 0.24, D / 2 + 0.02));
+    // (rb() boxes sit on their base; the screen, knobs and vents are centred)
+    tv.add(mesh(rb(W, H, D, 0.4, 4), plastic('#3a3633', { rough: 0.55 }), 0, 0.22, 0));
+    tv.add(mesh(rb(W - 0.45, H - 0.55, 0.22, 0.3, 3), plastic('#161618', { rough: 0.4 }), 0, 0.24 + 0.275, D / 2 + 0.02));
     const scr = screenFor(4.0, 3.0, '#0a0c0b', '#cfd8d0', '#222');
     scr.mesh.position.set(-0.35, H / 2 + 0.3, D / 2 + 0.14);
     tv.add(scr.mesh);
@@ -1517,9 +1543,8 @@ export function createGfx({ canvas, carts, systems, shells }) {
   // The running game is copied onto the console's screen (or the TV) every frame.
   let preview = null;
   function previewScreen() { return playing?.c?.screen || playing?.tv?.screen || null; }
-  function setPreview(getSource) {
-    const scr = previewScreen();
-    if (!scr) return false;
+  // one live texture per screen: DS / 3DS have two (top + touch screen)
+  function previewTarget(scr) {
     const cv = document.createElement('canvas');
     cv.width = 256; cv.height = 192;
     const tex = new THREE.CanvasTexture(cv);
@@ -1527,9 +1552,14 @@ export function createGfx({ canvas, carts, systems, shells }) {
     tex.magFilter = THREE.NearestFilter;
     tex.generateMipmaps = false;
     tex.minFilter = THREE.LinearFilter;
-    const mat = scr.mat;
-    preview = { scr, cv, ctx: cv.getContext('2d'), tex, getSource, old: { map: mat.map, emap: mat.emissiveMap }, live: false };
     scr.mesh.visible = true;
+    return { scr, cv, ctx: cv.getContext('2d'), tex, old: { map: scr.mat.map, emap: scr.mat.emissiveMap }, live: false };
+  }
+  function setPreview(getSource) {
+    const scr = previewScreen();
+    if (!scr) return false;
+    const targets = [scr, playing?.c?.screen2].filter(Boolean).map(previewTarget);
+    preview = { targets, getSource };
     return true;
   }
   function updatePreview() {
@@ -1537,27 +1567,32 @@ export function createGfx({ canvas, carts, systems, shells }) {
     let src = null;
     try { src = preview.getSource(); } catch { /* frame not ready */ }
     if (!src || !src.width || !src.height) return;
-    const { cv, ctx, tex, scr } = preview;
-    // a DS shows both screens stacked; single-screen consoles show the top one
+    // a DS picture is both screens stacked: the top half goes on the top screen, the bottom
+    // half on the touch screen; single-screen consoles show the whole picture
     const tall = src.height > src.width * 1.2;
     const sh = tall ? src.height / 2 : src.height;
-    if (cv.width !== src.width || cv.height !== sh) { cv.width = src.width; cv.height = sh; }
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(src, 0, 0, src.width, sh, 0, 0, cv.width, cv.height);
-    tex.needsUpdate = true;
-    if (!preview.live) {
-      preview.live = true;
-      scr.mat.map = tex; scr.mat.emissiveMap = tex;
-      scr.mat.emissiveIntensity = 1;
-      scr.mat.needsUpdate = true;
-    }
+    preview.targets.forEach((t, i) => {
+      if (i > 0 && !tall) return;
+      const { cv, ctx, tex, scr } = t;
+      if (cv.width !== src.width || cv.height !== sh) { cv.width = src.width; cv.height = sh; }
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(src, 0, i * sh, src.width, sh, 0, 0, cv.width, cv.height);
+      tex.needsUpdate = true;
+      if (!t.live) {
+        t.live = true;
+        scr.mat.map = tex; scr.mat.emissiveMap = tex;
+        scr.mat.emissiveIntensity = 1;
+        scr.mat.needsUpdate = true;
+      }
+    });
   }
   function clearPreview() {
     if (!preview) return;
-    const { scr, old, tex } = preview;
-    scr.mat.map = old.map; scr.mat.emissiveMap = old.emap; scr.mat.emissiveIntensity = 0;
-    scr.mat.needsUpdate = true;
-    tex.dispose();
+    for (const { scr, old, tex } of preview.targets) {
+      scr.mat.map = old.map; scr.mat.emissiveMap = old.emap; scr.mat.emissiveIntensity = 0;
+      scr.mat.needsUpdate = true;
+      tex.dispose();
+    }
     preview = null;
   }
   /** Move the camera straight in front of the preview screen so it fills the view like the player will. */
@@ -1566,11 +1601,22 @@ export function createGfx({ canvas, carts, systems, shells }) {
     if (!scr) return;
     const m = scr.mesh;
     m.updateMatrixWorld(true);
-    const center = m.getWorldPosition(new THREE.Vector3());
+    let center = m.getWorldPosition(new THREE.Vector3());
     const normal = new THREE.Vector3(0, 0, 1).applyQuaternion(m.getWorldQuaternion(new THREE.Quaternion()));
     const s = m.getWorldScale(new THREE.Vector3());
+    let h = scr.h * s.y, w = scr.w * s.x;
+    const two = playing?.c?.screen2;
+    if (two) {
+      // DS / 3DS: frame both screens, like the game shows them
+      two.mesh.updateMatrixWorld(true);
+      const c2 = two.mesh.getWorldPosition(new THREE.Vector3());
+      const s2 = two.mesh.getWorldScale(new THREE.Vector3());
+      h = (Math.abs(center.y - c2.y) + (scr.h * s.y + two.h * s2.y) / 2) * 1.06;
+      w = Math.max(w, two.w * s2.x);
+      center = center.clone().add(c2).multiplyScalar(0.5);
+    }
     const t = Math.tan((camera.fov * Math.PI) / 360);
-    const d = Math.max((scr.h * s.y) / 2 / t, (scr.w * s.x) / 2 / (t * camera.aspect));
+    const d = Math.max(h / 2 / t, w / 2 / (t * camera.aspect));
     await moveCamera(center.clone().add(normal.multiplyScalar(d)), center, dur, ease.inOut);
   }
 
@@ -1587,13 +1633,15 @@ export function createGfx({ canvas, carts, systems, shells }) {
         const tv = playing.tv;
         playing.tv = null;
         const a = poseOf(tv.g);
-        tweenPose(tv.g, a, { pos: a.pos.clone().add(new THREE.Vector3(0, -5.5, 0)), quat: a.quat, scale: 1 }, 0.6, ease.in).then(() => scene.remove(tv.g));
+        tweenPose(tv.g, a, { pos: a.pos.clone().add(new THREE.Vector3(0, -(tv.drop || 5.5), 0)), quat: a.quat, scale: a.scale }, 0.6, ease.in).then(() => scene.remove(tv.g));
       }
       await sleep(200);
       setLed(c, false);
       if (c.screen) c.screen.draw(false);
+      c.screen2?.draw(false);
       sfx.off();
       await sleep(450);
+      if (c.insertView) await moveCamera(V(c.insertView.pos), V(c.insertView.look), 0.8);   // the slot is at the back
       if (c.flap) {
         await tween(0.3, (k) => { c.flap.rotation.x = -1.35 * k; }, ease.out);
         applyPose(cart, p.down || p.inside, p.inside, 1);
