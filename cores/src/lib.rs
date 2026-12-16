@@ -10,6 +10,7 @@ pub mod nes;
 pub mod nes_apu;
 pub mod nds;
 pub mod snes;
+pub mod vb;
 
 /// Buttons, as a bit mask shared by every core.
 pub mod btn {
@@ -25,6 +26,11 @@ pub mod btn {
     pub const L: u32 = 1 << 9;
     pub const X: u32 = 1 << 10;
     pub const Y: u32 = 1 << 11;
+    // Virtual Boy: the right-hand D-pad
+    pub const RUP: u32 = 1 << 12;
+    pub const RDOWN: u32 = 1 << 13;
+    pub const RLEFT: u32 = 1 << 14;
+    pub const RRIGHT: u32 = 1 << 15;
 }
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -68,6 +74,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         "nds" => nds::Nds::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
         "snes" => snes::Snes::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
+        "vb" => vb::Vb::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         _ => None,
     }
 }
@@ -103,7 +110,7 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
         let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
-        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "snes", _ => "" };
+        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "snes", 6 => "vb", _ => "" };
         let core = create(name, rom);
         let ok = core.is_some();
         CORE.with(|c| *c.borrow_mut() = core);

@@ -31,6 +31,9 @@
   CARTS.gc = { disc: true, w: 210, h: 210, d: 4, label: [0, 0, 210, 210], grip: [0, 0, 0, 0], clip: 'none' };
   CARTS.wii = { disc: true, w: 300, h: 300, d: 4, label: [0, 0, 300, 300], grip: [0, 0, 0, 0], clip: 'none' };
   CARTS.wiiu = { ...CARTS.wii };
+  // Virtual Boy cartridge: a little wider and taller than a Game Boy's, rounded top corners
+  CARTS.vb = { w: 230, h: 270, d: 20, label: [26, 44, 178, 180], grip: [30, 12, 170, 22], view: 1.15,
+    clip: 'inset(0 round 18px 18px 4px 4px)' };
 
   // ---------------------------------------------------------------- console scenes
   // Scene space is 1200 x 750. "back" is drawn behind the cartridge, "front" in front of it.
@@ -194,7 +197,7 @@
     };
   }
 
-  for (const k of ['nds', '3ds', 'gc', 'wii', 'wiiu']) CONSOLES[k] = CONSOLES[k] || { loader: '3d' };
+  for (const k of ['nds', '3ds', 'gc', 'wii', 'wiiu', 'vb']) CONSOLES[k] = CONSOLES[k] || { loader: '3d' };
 
   // ---------------------------------------------------------------- systems
   const SYSTEMS = {
@@ -207,6 +210,7 @@
     gbc:  { name: 'Game Boy Color',   tag: 'COLOR',   shell: 'charcoal', core: 'gb' },
     gba:  { name: 'Game Boy Advance', tag: 'ADVANCE', shell: 'charcoal', core: 'gba' },
     n64:  { name: 'N64',              tag: '64-BIT',  shell: 'charcoal', core: 'n64' },
+    vb:   { name: 'Virtual Boy',      tag: '3-D',     shell: 'charcoal', core: 'vb' },
     nds:  { name: 'Nintendo DS',      tag: 'DS',      shell: 'grey',     core: 'nds' },
     '3ds':{ name: 'Nintendo 3DS',     tag: '3DS',     shell: 'grey',     external: true, emu: 'Azahar (3DS emulator)' },
     gc:   { name: 'GameCube',         tag: 'DISC',    shell: 'grey',     external: true, emu: 'Dolphin' },

@@ -31,7 +31,7 @@ CORNERS.steam = CORNERS.pc;
 const BANNER = {
   pc: ['#2b2b33', '#ffcc33'], steam: ['#1b2838', '#66c0f4'], nes: ['#1a1a1a', '#e8e8e8'], snes: ['#5b4fa8', '#ffffff'],
   md: ['#111111', '#e23b3b'], gb: ['#8b8b96', '#2a2a6e'], gbc: ['#5b3fa8', '#ffe14d'], gba: ['#3a2f9e', '#ffffff'], n64: ['#1d1d1f', '#3cba54'],
-  nds: ['#e8e8ec', '#2b2b33'], '3ds': ['#d12229', '#ffffff'], gc: ['#4d3f8c', '#ffffff'], wii: ['#f4f4f6', '#33a6e6'], wiiu: ['#1e8fd6', '#ffffff'],
+  nds: ['#e8e8ec', '#2b2b33'], '3ds': ['#d12229', '#ffffff'], gc: ['#4d3f8c', '#ffffff'], wii: ['#f4f4f6', '#33a6e6'], wiiu: ['#1e8fd6', '#ffffff'], vb: ['#151517', '#e0161b'],
 };
 
 const ease = {
@@ -1050,6 +1050,35 @@ export function createGfx({ canvas, carts, systems, shells }) {
         view: { pos: [4.5, 4.6, 13.5], look: [0, 0.9, 1.5] }, dive: [-0.35, 0.95, 3.9] };
     },
 
+    // Virtual Boy: black visor with a red front band on a two-legged stand; the game shows
+    // inside the eyepiece, the cartridge goes into a slot on top
+    vb() {
+      const g = new THREE.Group();
+      const black = plastic('#17171a', { rough: 0.35, coat: 0.6 }), red = plastic('#c8141a', { rough: 0.35, coat: 0.6 });
+      const W = 5.0, H = 2.0, D = 2.4, Y = 2.7;
+      // stand: two legs and a foot each
+      for (const s of [-1, 1]) {
+        const leg = mesh(rb(0.32, Y + 0.2, 0.32, 0.1, 2), black, s * 1.25, 0, -0.1);
+        leg.rotation.z = s * 0.08;
+        g.add(leg);
+        g.add(mesh(rb(1.1, 0.14, 1.8, 0.07, 2), black, s * 1.38, 0, -0.1));
+      }
+      g.add(mesh(rb(3.0, 0.25, 0.5, 0.1, 2), black, 0, Y - 0.25, -0.1));
+      // visor body
+      g.add(mesh(rb(W, H, D, 0.5), black, 0, Y, 0));
+      g.add(mesh(rb(W + 0.04, 0.5, D * 0.6, 0.2, 2), red, 0, Y + H * 0.62, D * 0.18));
+      // eyepiece hood facing the player, the screen inside it
+      g.add(mesh(rb(3.8, 1.3, 0.55, 0.3, 3), plastic('#0d0d10', { rough: 0.8 }), 0, Y + 0.32, D / 2 + 0.05));
+      const scr = screenFor(3.1, 0.95, '#050505', '#1a0000', '#ff2020');
+      scr.mesh.position.set(0, Y + 0.97, D / 2 + 0.62);
+      g.add(scr.mesh);
+      // cartridge slot on top, towards the back
+      g.add(slotOpening(2.0, 0.3, 0, Y + H, -0.55, black));
+      const led = makeLed(1.9, Y + H + 0.02, 0.6, 0.05); g.add(led);
+      return { g, led, loader: 'top', slot: new THREE.Vector3(0, Y + H, -0.55), screen: scr, stickOut: 1.2,
+        view: { pos: [0, Y + 2.6, 10.5], look: [0, Y + 1.0, 0] }, dive: [0, Y + 0.97, D / 2 + 0.7] };
+    },
+
     gb() { return dmg(); },
     gbc() { return gbcBuild(); },
 
@@ -1241,7 +1270,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   // ------------------------------------------------------------------ your own console models (models/<system>.glb)
   const custom = {};      // system -> loaded glTF scene
   let overrides = {};     // models/models.json
-  const WIDTH = { nes: 7.2, snes: 7.2, md: 7.4, n64: 7.6, gb: 3.2, gbc: 3.2, gba: 5.9, nds: 4.8, '3ds': 4.6, gc: 4.6, wii: 1.4, wiiu: 5.0 };
+  const WIDTH = { nes: 7.2, snes: 7.2, md: 7.4, n64: 7.6, gb: 3.2, gbc: 3.2, gba: 5.9, nds: 4.8, '3ds': 4.6, gc: 4.6, wii: 1.4, wiiu: 5.0, vb: 5.0 };
 
   async function loadCustomModels(files = []) {
     const names = new Set(files.map((f) => f.toLowerCase()));
@@ -1746,7 +1775,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   let shelfItems = [];
   let shelfKeys = '';
   let csActive = 'all', csHover = null, csFocus = null;
-  const LABELS = { all: 'ALL GAMES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U' };
+  const LABELS = { all: 'ALL GAMES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U', vb: 'VIRTUAL BOY' };
 
   function miniAll() {
     const g = new THREE.Group();

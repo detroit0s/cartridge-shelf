@@ -9,12 +9,14 @@ const ROM_URL = q.get('rom');
 const GAME_ID = q.get('id');
 const TOKEN = q.get('token');
 const NAME = q.get('name') || 'game';
-const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, snes: 5 }[SYSTEM];
+const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, snes: 5, vb: 6 }[SYSTEM];
 const DS = SYSTEM === 'nds';
 const SNES = SYSTEM === 'snes';
+const VB = SYSTEM === 'vb';
 const FOUR = DS || SNES; // A, B, X, Y and L / R, Nintendo layout
 if (DS) document.body.classList.add('ds'); // the mouse is the stylus: keep it visible
-const BTN = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048 };
+const BTN = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048,
+  RUP: 4096, RDOWN: 8192, RLEFT: 16384, RRIGHT: 32768 };
 const $ = (s) => document.querySelector(s);
 
 // ======================================================================= settings
@@ -22,26 +24,30 @@ const ACTIONS = [
   ['UP', 'Up'], ['DOWN', 'Down'], ['LEFT', 'Left'], ['RIGHT', 'Right'],
   ['A', 'A button'], ['B', 'B button'], ['X', 'X button'], ['Y', 'Y button'], ['START', 'Start'], ['SELECT', 'Select'],
   ['L', 'L shoulder'], ['R', 'R shoulder'],
+  ['RUP', 'Right D-pad up'], ['RDOWN', 'Right D-pad down'], ['RLEFT', 'Right D-pad left'], ['RRIGHT', 'Right D-pad right'],
   ['MIC', 'Blow into the microphone (hold)'], ['LID', 'Close / open the lid'], ['SWAPSCR', 'Swap screens'],
   ['FF', 'Fast-forward'], ['MENU', 'Open menu'], ['QSAVE', 'Quick save state'], ['QLOAD', 'Quick load state'], ['SHOT', 'Screenshot'],
 ].filter(([a]) => {
   if (['MIC', 'LID', 'SWAPSCR'].includes(a)) return DS;
   if (a === 'X' || a === 'Y') return FOUR;
-  if (a === 'L' || a === 'R') return FOUR || SYSTEM === 'gba';
+  if (a.startsWith('R') && a.length > 1 && a !== 'RIGHT') return VB;
+  if (a === 'L' || a === 'R') return FOUR || SYSTEM === 'gba' || VB;
   return true;
 });
-const GAME_BTNS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT', 'L', 'R', 'X', 'Y'];
+const GAME_BTNS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT', 'L', 'R', 'X', 'Y', 'RUP', 'RDOWN', 'RLEFT', 'RRIGHT'];
 const DEFAULT_KEYS = {
   UP: ['ArrowUp'], DOWN: ['ArrowDown'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
   A: ['KeyX'], B: ['KeyZ'], START: ['Enter'], SELECT: ['Backspace', 'ShiftRight'],
   L: FOUR ? ['KeyQ'] : ['KeyA'], R: FOUR ? ['KeyW'] : ['KeyS'], X: ['KeyS'], Y: ['KeyA'],
+  RUP: ['KeyI'], RDOWN: ['KeyK'], RLEFT: ['KeyJ'], RRIGHT: ['KeyL'],
   MIC: ['KeyM'], LID: ['KeyC'], SWAPSCR: ['F2'],
   FF: ['Tab'], MENU: ['Escape'], QSAVE: ['F5'], QLOAD: ['F8'], SHOT: ['F12'],
 };
 // standard gamepad layout; face buttons by position, so Nintendo-style A is the right button
 const DEFAULT_PAD = {
   UP: [12], DOWN: [13], LEFT: [14], RIGHT: [15],
-  A: FOUR ? [1] : [1, 3], B: FOUR ? [0] : [0, 2], X: [3], Y: [2], START: [9], SELECT: [8], L: [4], R: [5],
+  A: FOUR || VB ? [1] : [1, 3], B: FOUR || VB ? [0] : [0, 2], X: [3], Y: [2], START: [9], SELECT: [8], L: [4], R: [5],
+  RUP: [3], RDOWN: [], RLEFT: [2], RRIGHT: [],
   MIC: [6], LID: [], SWAPSCR: [11],
   FF: [7], MENU: [16], QSAVE: [], QLOAD: [], SHOT: [],
 };
@@ -449,7 +455,7 @@ const actionsForKey = (code) => ACTIONS.map(([a]) => a).filter((a) => boundTo(KE
 
 function readPads() {
   const pressed = new Set();
-  let ax = 0, ay = 0;
+  let ax = 0, ay = 0, rx = 0, ry = 0;
   const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected);
   // NES with two controllers: the second one is player 2; otherwise every controller is player 1
   const two = SYSTEM === 'nes' && pads.length >= 2;
@@ -457,6 +463,8 @@ function readPads() {
     p.buttons.forEach((b, i) => { if (b && b.pressed) pressed.add(i); });
     if (Math.abs(p.axes[0] || 0) > Math.abs(ax)) ax = p.axes[0];
     if (Math.abs(p.axes[1] || 0) > Math.abs(ay)) ay = p.axes[1];
+    if (Math.abs(p.axes[2] || 0) > Math.abs(rx)) rx = p.axes[2];
+    if (Math.abs(p.axes[3] || 0) > Math.abs(ry)) ry = p.axes[3];
   }
   let p2 = 0;
   if (two) {
@@ -469,7 +477,7 @@ function readPads() {
     if ((p.axes[1] || 0) < -0.5) p2 |= BTN.UP;
     if ((p.axes[1] || 0) > 0.5) p2 |= BTN.DOWN;
   }
-  return { pressed, ax, ay, p2, two };
+  return { pressed, ax, ay, rx, ry, p2, two };
 }
 
 let prevPad = new Set();
@@ -486,6 +494,12 @@ function gameInput(pad) {
   if (pad.ax > 0.5) active.add('RIGHT');
   if (pad.ay < -0.5) active.add('UP');
   if (pad.ay > 0.5) active.add('DOWN');
+  if (VB) {   // the right stick is the Virtual Boy's second D-pad
+    if (pad.rx < -0.5) active.add('RLEFT');
+    if (pad.rx > 0.5) active.add('RRIGHT');
+    if (pad.ry < -0.5) active.add('RUP');
+    if (pad.ry > 0.5) active.add('RDOWN');
+  }
   for (const a of GAME_BTNS) if (active.has(a)) b |= BTN[a];
   if (pad.two !== twoPlayers) { twoPlayers = pad.two; toast(twoPlayers ? 'Controller 2 is player 2' : 'One controller: player 1 only'); }
   b |= (pad.p2 || 0) << 16;
@@ -1376,7 +1390,7 @@ async function main() {
 function showKeys() {
   const k = $('#keys');
   const n = (a) => (KEYS[a] || []).map(keyName)[0] || '–';
-  const lr = SYSTEM === 'gba' || FOUR ? `   ${n('L')} / ${n('R')} = L / R` : '';
+  const lr = SYSTEM === 'gba' || FOUR || VB ? `   ${n('L')} / ${n('R')} = L / R` : '';
   if (DS) {
     k.textContent = `A `+n('A')+`  B `+n('B')+`  X `+n('X')+`  Y `+n('Y')+`  L/R `+n('L')+`/`+n('R')+`  Start `+n('START')+`  Select `+n('SELECT')+`\n` +
       `Mouse = stylus   hold `+n('MIC')+` = blow into mic   `+n('LID')+` = close lid   `+n('SWAPSCR')+` = swap screens   `+n('MENU')+` = menu`;
@@ -1384,7 +1398,7 @@ function showKeys() {
     setTimeout(() => k.classList.remove('show'), 7000);
     return;
   }
-  const xy = SNES ? `   ${n('X')} = X   ${n('Y')} = Y` : '';
+  const xy = SNES ? `   ${n('X')} = X   ${n('Y')} = Y` : VB ? `   ${n('RUP')}${n('RLEFT')}${n('RDOWN')}${n('RRIGHT')} / right stick = right D-pad` : '';
   k.textContent = `${n('A')} = A   ${n('B')} = B${xy}   ${n('START')} = Start   ${n('SELECT')} = Select   arrows = D-pad${lr}\n` +
     `${n('MENU')} = menu & settings   ${n('QSAVE')} / ${n('QLOAD')} = quick save / load   hold ${n('FF')} = fast-forward`;
   k.classList.add('show');

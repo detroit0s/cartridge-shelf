@@ -480,6 +480,7 @@ const ROM_SYSTEMS: &[RomSys] = &[
     RomSys { key: "gba", ext: &["gba"], folders: &["gba", "game boy advance", "gameboy advance"], thumbs: "Nintendo - Game Boy Advance" },
     RomSys { key: "md", ext: &["md", "gen", "smd", "68k"], folders: &["md", "genesis", "megadrive", "mega drive", "sega genesis", "sega mega drive"], thumbs: "Sega - Mega Drive - Genesis" },
     RomSys { key: "n64", ext: &["n64", "z64", "v64"], folders: &["n64", "nintendo 64"], thumbs: "Nintendo - Nintendo 64" },
+    RomSys { key: "vb", ext: &["vb", "vboy"], folders: &["vb", "virtual boy", "virtualboy", "nintendo virtual boy"], thumbs: "Nintendo - Virtual Boy" },
     RomSys { key: "nds", ext: &["nds"], folders: &["nds", "ds", "nintendo ds"], thumbs: "Nintendo - Nintendo DS" },
     RomSys { key: "3ds", ext: &["3ds", "cia", "cci", "cxi"], folders: &["3ds", "nintendo 3ds"], thumbs: "Nintendo - Nintendo 3DS" },
     RomSys { key: "gc", ext: &["gcm", "gcz"], folders: &["gc", "gcn", "gamecube", "nintendo gamecube"], thumbs: "Nintendo - GameCube" },
