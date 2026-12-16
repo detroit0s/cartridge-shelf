@@ -1,4 +1,4 @@
 {
   "note": "Consoles this copy plays: Cartridge Shelf's own emulators, plus the bundled Azahar, Dolphin and Cemu. Delete this file to allow every console.",
-  "systems": ["gb", "gbc", "gba", "nes", "snes", "vb", "nds", "3ds", "gc", "wii", "wiiu"]
+  "systems": ["gb", "gbc", "gba", "nes", "snes", "vb", "n64", "nds", "3ds", "gc", "wii", "wiiu"]
 }

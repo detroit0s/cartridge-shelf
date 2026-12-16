@@ -9,45 +9,56 @@ const ROM_URL = q.get('rom');
 const GAME_ID = q.get('id');
 const TOKEN = q.get('token');
 const NAME = q.get('name') || 'game';
-const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, snes: 5, vb: 6 }[SYSTEM];
+const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, snes: 5, vb: 6, n64: 7 }[SYSTEM];
 const DS = SYSTEM === 'nds';
 const SNES = SYSTEM === 'snes';
 const VB = SYSTEM === 'vb';
+const N64 = SYSTEM === 'n64';
 const FOUR = DS || SNES; // A, B, X, Y and L / R, Nintendo layout
+const RPAD = VB || N64;  // a second set of four directions: VB right D-pad, N64 C buttons
 if (DS) document.body.classList.add('ds'); // the mouse is the stylus: keep it visible
 const BTN = { A: 1, B: 2, SELECT: 4, START: 8, RIGHT: 16, LEFT: 32, UP: 64, DOWN: 128, R: 256, L: 512, X: 1024, Y: 2048,
-  RUP: 4096, RDOWN: 8192, RLEFT: 16384, RRIGHT: 32768 };
+  RUP: 4096, RDOWN: 8192, RLEFT: 16384, RRIGHT: 32768, DUP: 1 << 16, DDOWN: 1 << 17, DLEFT: 1 << 18, DRIGHT: 1 << 19, Z: 1 << 20 };
 const $ = (s) => document.querySelector(s);
 
 // ======================================================================= settings
+const R_NAMES = N64 ? ['C-up', 'C-down', 'C-left', 'C-right'] : ['Right D-pad up', 'Right D-pad down', 'Right D-pad left', 'Right D-pad right'];
 const ACTIONS = [
-  ['UP', 'Up'], ['DOWN', 'Down'], ['LEFT', 'Left'], ['RIGHT', 'Right'],
-  ['A', 'A button'], ['B', 'B button'], ['X', 'X button'], ['Y', 'Y button'], ['START', 'Start'], ['SELECT', 'Select'],
+  ['UP', N64 ? 'Stick up' : 'Up'], ['DOWN', N64 ? 'Stick down' : 'Down'], ['LEFT', N64 ? 'Stick left' : 'Left'], ['RIGHT', N64 ? 'Stick right' : 'Right'],
+  ['A', 'A button'], ['B', 'B button'], ['X', 'X button'], ['Y', 'Y button'], ['Z', 'Z trigger'], ['START', 'Start'], ['SELECT', 'Select'],
   ['L', 'L shoulder'], ['R', 'R shoulder'],
-  ['RUP', 'Right D-pad up'], ['RDOWN', 'Right D-pad down'], ['RLEFT', 'Right D-pad left'], ['RRIGHT', 'Right D-pad right'],
+  ['RUP', R_NAMES[0]], ['RDOWN', R_NAMES[1]], ['RLEFT', R_NAMES[2]], ['RRIGHT', R_NAMES[3]],
+  ['DUP', 'D-pad up'], ['DDOWN', 'D-pad down'], ['DLEFT', 'D-pad left'], ['DRIGHT', 'D-pad right'],
   ['MIC', 'Blow into the microphone (hold)'], ['LID', 'Close / open the lid'], ['SWAPSCR', 'Swap screens'],
   ['FF', 'Fast-forward'], ['MENU', 'Open menu'], ['QSAVE', 'Quick save state'], ['QLOAD', 'Quick load state'], ['SHOT', 'Screenshot'],
 ].filter(([a]) => {
   if (['MIC', 'LID', 'SWAPSCR'].includes(a)) return DS;
   if (a === 'X' || a === 'Y') return FOUR;
-  if (a.startsWith('R') && a.length > 1 && a !== 'RIGHT') return VB;
-  if (a === 'L' || a === 'R') return FOUR || SYSTEM === 'gba' || VB;
+  if (['Z', 'DUP', 'DDOWN', 'DLEFT', 'DRIGHT'].includes(a)) return N64;
+  if (a === 'SELECT') return !N64;
+  if (a.startsWith('R') && a.length > 1 && a !== 'RIGHT') return RPAD;
+  if (a === 'L' || a === 'R') return FOUR || SYSTEM === 'gba' || RPAD;
   return true;
 });
-const GAME_BTNS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT', 'L', 'R', 'X', 'Y', 'RUP', 'RDOWN', 'RLEFT', 'RRIGHT'];
+const GAME_BTNS = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'B', 'START', 'SELECT', 'L', 'R', 'X', 'Y', 'RUP', 'RDOWN', 'RLEFT', 'RRIGHT',
+  'DUP', 'DDOWN', 'DLEFT', 'DRIGHT', 'Z'];
 const DEFAULT_KEYS = {
   UP: ['ArrowUp'], DOWN: ['ArrowDown'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
   A: ['KeyX'], B: ['KeyZ'], START: ['Enter'], SELECT: ['Backspace', 'ShiftRight'],
-  L: FOUR ? ['KeyQ'] : ['KeyA'], R: FOUR ? ['KeyW'] : ['KeyS'], X: ['KeyS'], Y: ['KeyA'],
+  L: FOUR || N64 ? ['KeyQ'] : ['KeyA'], R: FOUR || N64 ? ['KeyW'] : ['KeyS'], X: ['KeyS'], Y: ['KeyA'], Z: ['KeyA'],
   RUP: ['KeyI'], RDOWN: ['KeyK'], RLEFT: ['KeyJ'], RRIGHT: ['KeyL'],
+  DUP: ['KeyT'], DDOWN: ['KeyG'], DLEFT: ['KeyF'], DRIGHT: ['KeyH'],
   MIC: ['KeyM'], LID: ['KeyC'], SWAPSCR: ['F2'],
   FF: ['Tab'], MENU: ['Escape'], QSAVE: ['F5'], QLOAD: ['F8'], SHOT: ['F12'],
 };
 // standard gamepad layout; face buttons by position, so Nintendo-style A is the right button
+// (on the N64 pad the big A is the bottom button, B the left one, Z the left trigger)
 const DEFAULT_PAD = {
-  UP: [12], DOWN: [13], LEFT: [14], RIGHT: [15],
-  A: FOUR || VB ? [1] : [1, 3], B: FOUR || VB ? [0] : [0, 2], X: [3], Y: [2], START: [9], SELECT: [8], L: [4], R: [5],
-  RUP: [3], RDOWN: [], RLEFT: [2], RRIGHT: [],
+  UP: N64 ? [] : [12], DOWN: N64 ? [] : [13], LEFT: N64 ? [] : [14], RIGHT: N64 ? [] : [15],
+  A: N64 ? [0] : FOUR || VB ? [1] : [1, 3], B: N64 ? [2] : FOUR || VB ? [0] : [0, 2], X: [3], Y: [2], Z: [6],
+  START: [9], SELECT: [8], L: [4], R: [5],
+  RUP: N64 ? [] : [3], RDOWN: [], RLEFT: N64 ? [] : [2], RRIGHT: [],
+  DUP: N64 ? [12] : [], DDOWN: N64 ? [13] : [], DLEFT: N64 ? [14] : [], DRIGHT: N64 ? [15] : [],
   MIC: [6], LID: [], SWAPSCR: [11],
   FF: [7], MENU: [16], QSAVE: [], QLOAD: [], SHOT: [],
 };
@@ -494,7 +505,7 @@ function gameInput(pad) {
   if (pad.ax > 0.5) active.add('RIGHT');
   if (pad.ay < -0.5) active.add('UP');
   if (pad.ay > 0.5) active.add('DOWN');
-  if (VB) {   // the right stick is the Virtual Boy's second D-pad
+  if (RPAD) {   // the right stick: the Virtual Boy's second D-pad, the N64's C buttons
     if (pad.rx < -0.5) active.add('RLEFT');
     if (pad.rx > 0.5) active.add('RRIGHT');
     if (pad.ry < -0.5) active.add('RUP');
@@ -1357,6 +1368,11 @@ async function main() {
       if (n) draw();
     } else {
       const { b, fast } = gameInput(pad);
+      if (N64 && ex.set_stick) {
+        // the analog stick (the arrow keys still push it fully when it is at rest)
+        const dz = (v) => (Math.abs(v) < 0.15 ? 0 : v);
+        ex.set_stick(menuOpen() ? 0 : Math.round(dz(pad.ax) * 85), menuOpen() ? 0 : Math.round(-dz(pad.ay) * 85));
+      }
       ex.set_buttons(menuOpen() ? 0 : b);
       $('#ff').style.display = fast ? 'block' : 'none';
       $('#ff').textContent = `▶▶ ${S.ffSpeed}×`;
@@ -1394,6 +1410,13 @@ function showKeys() {
   if (DS) {
     k.textContent = `A `+n('A')+`  B `+n('B')+`  X `+n('X')+`  Y `+n('Y')+`  L/R `+n('L')+`/`+n('R')+`  Start `+n('START')+`  Select `+n('SELECT')+`\n` +
       `Mouse = stylus   hold `+n('MIC')+` = blow into mic   `+n('LID')+` = close lid   `+n('SWAPSCR')+` = swap screens   `+n('MENU')+` = menu`;
+    k.classList.add('show');
+    setTimeout(() => k.classList.remove('show'), 7000);
+    return;
+  }
+  if (N64) {
+    k.textContent = `arrows / left stick = stick   A `+n('A')+`  B `+n('B')+`  Z `+n('Z')+`  L/R `+n('L')+`/`+n('R')+`  Start `+n('START')+`\n` +
+      `C buttons `+n('RUP')+n('RLEFT')+n('RDOWN')+n('RRIGHT')+` / right stick   D-pad `+n('DUP')+n('DLEFT')+n('DDOWN')+n('DRIGHT')+`   `+n('MENU')+` = menu`;
     k.classList.add('show');
     setTimeout(() => k.classList.remove('show'), 7000);
     return;

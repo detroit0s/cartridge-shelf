@@ -6,6 +6,7 @@ pub mod arm;
 pub mod gb;
 pub mod gb_apu;
 pub mod gba;
+pub mod n64;
 pub mod nes;
 pub mod nes_apu;
 pub mod nds;
@@ -31,6 +32,12 @@ pub mod btn {
     pub const RDOWN: u32 = 1 << 13;
     pub const RLEFT: u32 = 1 << 14;
     pub const RRIGHT: u32 = 1 << 15;
+    // N64: the four C buttons use the right D-pad bits above; its D-pad has its own
+    pub const DUP: u32 = 1 << 16;
+    pub const DDOWN: u32 = 1 << 17;
+    pub const DLEFT: u32 = 1 << 18;
+    pub const DRIGHT: u32 = 1 << 19;
+    pub const Z: u32 = 1 << 20;
 }
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -64,6 +71,8 @@ pub trait Core {
     fn rom_region(&self) -> (usize, usize) { (0, 0) }
     /// Skip drawing (test harness fast-forward). Emulation itself is unaffected.
     fn set_render(&mut self, _on: bool) {}
+    /// Analog stick, -128..127 on each axis (N64).
+    fn set_stick(&mut self, _x: i32, _y: i32) {}
 }
 
 /// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.
@@ -75,6 +84,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
         "snes" => snes::Snes::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         "vb" => vb::Vb::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
+        "n64" => n64::N64::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         _ => None,
     }
 }
@@ -110,7 +120,7 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
         let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
-        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "snes", 6 => "vb", _ => "" };
+        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "snes", 6 => "vb", 7 => "n64", _ => "" };
         let core = create(name, rom);
         let ok = core.is_some();
         CORE.with(|c| *c.borrow_mut() = core);
@@ -131,6 +141,7 @@ mod wasm {
     #[no_mangle] pub extern "C" fn set_lid(closed: u32) { with(|c| c.set_lid(closed != 0), ()) }
     #[no_mangle] pub extern "C" fn set_mic(on: u32) { with(|c| c.set_mic(on != 0), ()) }
     #[no_mangle] pub extern "C" fn set_time(secs: f64) { with(|c| c.set_time(secs), ()) }
+    #[no_mangle] pub extern "C" fn set_stick(x: i32, y: i32) { with(|c| c.set_stick(x, y), ()) }
     #[no_mangle] pub extern "C" fn rom_ptr() -> u32 { with(|c| c.rom_region().0 as u32, 0) }
     #[no_mangle] pub extern "C" fn rom_len() -> u32 { with(|c| c.rom_region().1 as u32, 0) }
 
