@@ -1167,6 +1167,8 @@ fn with_state(st: &State, extra: Value) -> Value {
 }
 
 const STORE_AREAS: [&str; 3] = ["states", "screenshots", "player"];
+/// The local web server's port (see main): fixed so the browser storage stays with it.
+const FIXED_PORT: u16 = 47810;
 
 fn save_path(paths: &Paths, id: &str) -> Res<PathBuf> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -1915,7 +1917,11 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
-    let server = tiny_http::Server::http("127.0.0.1:0").expect("could not open a local port");
+    // Always the same port when it's free: the browser keeps its storage (emulator saves and
+    // settings) per address, so a new port each start would make all of it seem to vanish.
+    let server = (FIXED_PORT..FIXED_PORT + 10)
+        .find_map(|p| tiny_http::Server::http(format!("127.0.0.1:{p}")).ok())
+        .unwrap_or_else(|| tiny_http::Server::http("127.0.0.1:0").expect("could not open a local port"));
     let port = server.server_addr().to_ip().map(|a| a.port()).unwrap_or(0);
     let token = uuid::Uuid::new_v4().simple().to_string();
     let state = Arc::new(Mutex::new(State { paths, lib, first_run, sgdb_cache: HashMap::new() }));

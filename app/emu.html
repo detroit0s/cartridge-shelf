@@ -34,18 +34,59 @@
 
     const tell = (type, extra) => parent.postMessage(Object.assign({ type }, extra || {}), location.origin);
 
+    // battery saves live on disk (data/saves/<game id>.sav), like the built-in emulators', not
+    // only in the browser's storage: the ROM address carries the token: /rom/<token>/<id>/<file>
+    const TOKEN = (q.get('rom') || '').split('/')[2] || '';
+    const GAME_ID = q.get('id');
+    const api = (name, body) => fetch('/api/' + name, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Launcher-Token': TOKEN }, body: JSON.stringify(body),
+    }).then((r) => r.json());
+    const toHex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+    const fromHex = (h) => Uint8Array.from(h.match(/../g) || [], (x) => parseInt(x, 16));
+    let lastSave = null, saveReady = false;
+    const gm = () => window.EJS_emulator && window.EJS_emulator.gameManager;
+
+    async function loadDiskSave() {
+      try {
+        const r = await api('save-read', { id: GAME_ID });
+        const g = gm();
+        if (r && r.data && g) {
+          const bytes = fromHex(r.data);
+          const path = g.getSaveFilePath();
+          let dir = '';
+          for (const part of path.split('/').slice(0, -1)) {
+            if (!part) continue;
+            dir += '/' + part;
+            if (!g.FS.analyzePath(dir).exists) g.FS.mkdir(dir);
+          }
+          if (g.FS.analyzePath(path).exists) g.FS.unlink(path);
+          g.FS.writeFile(path, bytes);
+          g.loadSaveFiles();
+          lastSave = r.data;
+        }
+      } catch (e) { console.warn('could not load the save', e); }
+      saveReady = true;
+    }
+    async function flushSave() {
+      const g = gm();
+      if (!saveReady || !g || !GAME_ID) return;
+      try {
+        const bytes = g.getSaveFile();   // asks the core to write its save first
+        if (!bytes || !bytes.length) return;
+        const hex = toHex(bytes);
+        if (hex === lastSave) return;
+        const r = await api('save-write', { id: GAME_ID, data: hex });
+        if (r && r.error) throw new Error(r.error);
+        lastSave = hex;
+      } catch (e) { console.warn('save failed', e); }
+    }
+    window.EJS_onGameStart = () => { loadDiskSave(); setInterval(flushSave, 10000); };
+
     let leaving = false;
     async function eject() {
       if (leaving) return;
       leaving = true;
-      // flush battery saves before leaving
-      try {
-        const emu = window.EJS_emulator;
-        const gm = emu && emu.gameManager;
-        if (gm && gm.saveSaveFiles) gm.saveSaveFiles();
-        if (emu && emu.saveSaveFiles) emu.saveSaveFiles();
-      } catch (e) { /* nothing to save */ }
-      await new Promise((r) => setTimeout(r, 400));
+      await flushSave();
       tell('emu-exit');
     }
 
