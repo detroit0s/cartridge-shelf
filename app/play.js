@@ -216,9 +216,18 @@ async function flushSave() {
   if (!b) return;
   const hex = toHex(b);
   if (hex === lastSave) return;
-  lastSave = hex;
-  try { await api('save-write', { id: GAME_ID, data: hex }); } catch (e) { console.warn('save failed', e); }
+  try {
+    const r = await api('save-write', { id: GAME_ID, data: hex });
+    if (r && r.error) throw new Error(r.error);
+    lastSave = hex;   // only once it is on disk, so a failed write is tried again
+    saveWarned = false;
+  } catch (e) {
+    console.warn('save failed', e);
+    if (!saveWarned) toast('The game could not be saved: ' + (e.message || e), 5000);
+    saveWarned = true;
+  }
 }
+let saveWarned = false;
 
 // ---------------------------------------------------------------- save states (data/states)
 // A state is the whole WebAssembly memory of the core: every register, RAM and chip state.
@@ -325,7 +334,8 @@ async function startAudio() {
     gain = audio.createGain();
     node.connect(gain).connect(audio.destination);
     applyAudio();
-    const resume = () => audio.state !== 'running' && audio.resume();
+    const ctx = audio;
+    const resume = () => { if (ctx.state === 'suspended') ctx.resume().catch(() => {}); };   // not once closed
     addEventListener('keydown', resume);
     addEventListener('pointerdown', resume);
     resume();

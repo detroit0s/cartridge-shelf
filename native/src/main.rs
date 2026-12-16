@@ -1298,7 +1298,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         "save-write" => {
             find_game(&mut st.lib, &id)?;
             let hex = s(body, "data");
-            if hex.len() % 2 != 0 || hex.len() > 0x80000 {
+            // up to 8 MB, the biggest DS saves (two hex digits per byte)
+            if hex.len() % 2 != 0 || hex.len() > 2 * 0x80_0000 {
                 return Err("bad save data".into());
             }
             let bytes = (0..hex.len())
