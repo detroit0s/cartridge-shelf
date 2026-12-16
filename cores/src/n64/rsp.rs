@@ -179,7 +179,11 @@ impl Rsp {
                 0x04 => { bus.cop0_write(rd & 15, t); if rd & 15 == 4 || rd & 15 == 2 { return true; } }
                 _ => {}
             },
-            0x12 => { super::prof::set(3); self.cop2(i, rs, rt, rd); super::prof::set(2) }
+            0x12 => {
+                super::prof::set(3);
+                if i & (1 << 25) != 0 && FAST_V[(i & 0x3F) as usize] { self.vfast(i); } else { self.cop2(i, rs, rt, rd); }
+                super::prof::set(2)
+            }
             0x20 | 0x24 => { let a = s.wrapping_add(simm); let v = Self::dm8(bus.spmem(), a); set!(rt, if op == 0x20 { v as i8 as i32 as u32 } else { v as u32 }) }
             0x21 | 0x25 => {
                 let a = s.wrapping_add(simm);
@@ -215,6 +219,18 @@ impl Rsp {
         let off = ((i & 0x7F) as i32) << 25 >> 25;
         let scale = match kind { 0 => 1, 1 => 2, 2 => 4, 3 | 6 | 7 => 8, _ => 16 };
         let addr = base.wrapping_add((off * scale) as u32);
+        // fast paths: aligned whole-register (LQV) and half-register (LDV) loads
+        let a = (addr & 0xFFF) as usize;
+        if kind == 4 && e == 0 && a & 15 == 0 {
+            let r = &mut self.vr[vt].0;
+            for n in 0..8 { r[n] = u16::from_be_bytes([m[a + n * 2], m[a + n * 2 + 1]]); }
+            return;
+        }
+        if kind == 3 && (e == 0 || e == 8) && a & 7 == 0 {
+            let r = &mut self.vr[vt].0;
+            for n in 0..4 { r[e / 2 + n] = u16::from_be_bytes([m[a + n * 2], m[a + n * 2 + 1]]); }
+            return;
+        }
         let v = &mut self.vr[vt];
         match kind {
             0..=3 => {
@@ -285,6 +301,17 @@ impl Rsp {
         let off = ((i & 0x7F) as i32) << 25 >> 25;
         let scale = match kind { 0 => 1, 1 => 2, 2 => 4, 3 | 6 | 7 => 8, _ => 16 };
         let addr = base.wrapping_add((off * scale) as u32);
+        let a = (addr & 0xFFF) as usize;
+        if kind == 4 && e == 0 && a & 15 == 0 {
+            let r = self.vr[vt].0;
+            for n in 0..8 { m[a + n * 2..a + n * 2 + 2].copy_from_slice(&r[n].to_be_bytes()); }
+            return;
+        }
+        if kind == 3 && (e == 0 || e == 8) && a & 7 == 0 {
+            let r = self.vr[vt].0;
+            for n in 0..4 { m[a + n * 2..a + n * 2 + 2].copy_from_slice(&r[e / 2 + n].to_be_bytes()); }
+            return;
+        }
         let v = self.vr[vt];
         match kind {
             0..=3 => {
@@ -350,6 +377,124 @@ impl Rsp {
     }
 
     // ------------------------------------------------------------------ vector unit
+    /// The most frequent vector instructions, each in a small function of its own (the general
+    /// `cop2` is big; entering it costs more than these instructions' maths).
+    #[inline]
+    fn vfast(&mut self, i: u32) {
+        let e = (i >> 21) & 15;
+        let vt = ((i >> 16) & 31) as usize;
+        let vs = ((i >> 11) & 31) as usize;
+        let vd = ((i >> 6) & 31) as usize;
+        let s = self.vr[vs].0;
+        let tr = self.vr[vt].0;
+        let t = if e < 2 { tr } else { let mut t = tr; for n in 0..8 { t[n] = tr[Self::el(e, n)]; } t };
+        #[cfg(feature = "prof")]
+        VOPS.with(|c| { let mut v = c.get(); v[(i & 0x3F) as usize] += 1; c.set(v); });
+        let f = i & 0x3F;
+        let d = match f {
+            0x00 | 0x01 | 0x08 | 0x09 => self.v_mulf(f, &s, &t),
+            0x04 | 0x0C => self.v_mudl(f, &s, &t),
+            0x05 | 0x0D | 0x06 | 0x0E => self.v_mudmn(f, &s, &t),
+            0x07 | 0x0F => self.v_mudh(f, &s, &t),
+            0x10 | 0x11 => self.v_addsub(f, &s, &t),
+            0x27 => {
+                let mut d = [0u16; 8];
+                for n in 0..8 { d[n] = if (self.vcc >> n) & 1 != 0 { s[n] } else { t[n] }; self.acc_lo[n] = d[n] as i32; }
+                d
+            }
+            _ => {
+                let mut d = [0u16; 8];
+                for n in 0..8 {
+                    d[n] = match f { 0x28 => s[n] & t[n], 0x29 => !(s[n] & t[n]), 0x2A => s[n] | t[n], 0x2B => !(s[n] | t[n]), 0x2C => s[n] ^ t[n], _ => !(s[n] ^ t[n]) };
+                    self.acc_lo[n] = d[n] as i32;
+                }
+                d
+            }
+        };
+        self.vr[vd].0 = d;
+    }
+
+    #[inline(never)]
+    fn v_mulf(&mut self, f: u32, s: &[u16; 8], t: &[u16; 8]) -> [u16; 8] {
+        let mut d = [0u16; 8];
+        let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
+        for n in 0..8 {
+            let p = (s[n] as i16 as i32) * (t[n] as i16 as i32);
+            let (l2, h2) = ((p << 1) & 0xFFFF, p >> 15);
+            let l = if f & 8 == 0 { l2 + 0x8000 } else { lo[n] + l2 };
+            hm[n] = if f & 8 == 0 { h2 + (l >> 16) } else { hm[n].wrapping_add(h2 + (l >> 16)) };
+            lo[n] = l & 0xFFFF;
+            d[n] = if f & 1 == 0 { sc(hm[n]) } else { uc(hm[n]) };
+        }
+        self.acc_hm = hm;
+        self.acc_lo = lo;
+        d
+    }
+
+    #[inline(never)]
+    fn v_mudl(&mut self, f: u32, s: &[u16; 8], t: &[u16; 8]) -> [u16; 8] {
+        let mut d = [0u16; 8];
+        let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
+        for n in 0..8 {
+            let p = ((s[n] as u32 * t[n] as u32) >> 16) as i32;
+            if f & 8 == 0 { hm[n] = 0; lo[n] = p; } else {
+                let l = lo[n] + p;
+                hm[n] = hm[n].wrapping_add(l >> 16);
+                lo[n] = l & 0xFFFF;
+            }
+            d[n] = lc(hm[n], lo[n]);
+        }
+        self.acc_hm = hm;
+        self.acc_lo = lo;
+        d
+    }
+
+    #[inline(never)]
+    fn v_mudmn(&mut self, f: u32, s: &[u16; 8], t: &[u16; 8]) -> [u16; 8] {
+        let mut d = [0u16; 8];
+        let mid = f & 3 == 1;
+        let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
+        for n in 0..8 {
+            let p = if mid { (s[n] as i16 as i32) * (t[n] as i32) } else { (s[n] as i32) * (t[n] as i16 as i32) };
+            if f & 8 == 0 { hm[n] = p >> 16; lo[n] = p & 0xFFFF; } else {
+                let l = lo[n] + (p & 0xFFFF);
+                hm[n] = hm[n].wrapping_add((p >> 16) + (l >> 16));
+                lo[n] = l & 0xFFFF;
+            }
+            d[n] = if mid { sc(hm[n]) } else { lc(hm[n], lo[n]) };
+        }
+        self.acc_hm = hm;
+        self.acc_lo = lo;
+        d
+    }
+
+    #[inline(never)]
+    fn v_mudh(&mut self, f: u32, s: &[u16; 8], t: &[u16; 8]) -> [u16; 8] {
+        let mut d = [0u16; 8];
+        let mut hm = self.acc_hm;
+        if f & 8 == 0 {
+            for n in 0..8 { let p = (s[n] as i16 as i32) * (t[n] as i16 as i32); hm[n] = p; d[n] = sc(p); }
+            self.acc_lo = [0; 8];
+        } else {
+            for n in 0..8 { let p = (s[n] as i16 as i32) * (t[n] as i16 as i32); hm[n] = hm[n].wrapping_add(p); d[n] = sc(hm[n]); }
+        }
+        self.acc_hm = hm;
+        d
+    }
+
+    #[inline(never)]
+    fn v_addsub(&mut self, f: u32, s: &[u16; 8], t: &[u16; 8]) -> [u16; 8] {
+        let mut d = [0u16; 8];
+        for n in 0..8 {
+            let c = ((self.vco >> n) & 1) as i32;
+            let r = if f == 0x10 { s[n] as i16 as i32 + t[n] as i16 as i32 + c } else { s[n] as i16 as i32 - t[n] as i16 as i32 - c };
+            self.acc_lo[n] = r & 0xFFFF;
+            d[n] = r.clamp(-32768, 32767) as u16;
+        }
+        self.vco = 0;
+        d
+    }
+
     #[inline(never)]
     fn cop2(&mut self, i: u32, rs: usize, rt: usize, rd: usize) {
         if i & (1 << 25) == 0 {
@@ -793,3 +938,12 @@ mod bench {
         run_loop(0xE9C1_2000, "sqv");
     }
 }
+
+/// Vector instructions handled by `vfast`.
+const FAST_V: [bool; 64] = {
+    let mut t = [false; 64];
+    let ops = [0x00, 0x01, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x27, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D];
+    let mut k = 0;
+    while k < ops.len() { t[ops[k]] = true; k += 1; }
+    t
+};

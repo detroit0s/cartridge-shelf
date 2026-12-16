@@ -206,8 +206,6 @@ impl Sys {
 
     // ------------------------------------------------------------------ SP DMA
     fn sp_dma(&mut self, len_reg: u32, to_rdram: bool) {
-        let before = u32::from_be_bytes([self.spmem[0x2E4], self.spmem[0x2E5], self.spmem[0x2E6], self.spmem[0x2E7]]);
-        let _ = before;
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var_os("N64_SPDMA").is_some() { eprintln!("SP DMA to_rdram={} mem={:04X} dram={:06X} len_reg={:08X}", to_rdram, self.sp_mem_addr, self.sp_dram_addr, len_reg); }
         #[cfg(not(target_arch = "wasm32"))]
@@ -217,12 +215,19 @@ impl Sys {
         let skip = len_reg >> 20;
         let mut mem = self.sp_mem_addr & 0x1FF8;
         let mut dram = self.sp_dram_addr & 0x7F_FFF8;
+        if !to_rdram && mem & 0x1000 != 0 { self.imem_dirty = true; }
         for _ in 0..count {
-            for k in 0..len {
-                let m = ((mem & 0x1000) | ((mem + k) & 0xFFF)) as usize;
-                let d = ((dram + k) as usize) & (RDRAM - 1);
-                if to_rdram { self.rdram[d] = self.spmem[m]; } else { self.spmem[m] = self.rdram[d]; }
-                if !to_rdram && m >= 0x1000 { self.imem_dirty = true; }
+            let (m0, d0, n) = (mem as usize, dram as usize, len as usize);
+            if (m0 & 0xFFF) + n <= 0x1000 && d0 + n <= RDRAM {
+                // no wrap-around: one block copy
+                if to_rdram { self.rdram[d0..d0 + n].copy_from_slice(&self.spmem[m0..m0 + n]); }
+                else { self.spmem[m0..m0 + n].copy_from_slice(&self.rdram[d0..d0 + n]); }
+            } else {
+                for k in 0..len {
+                    let m = ((mem & 0x1000) | ((mem + k) & 0xFFF)) as usize;
+                    let d = ((dram + k) as usize) & (RDRAM - 1);
+                    if to_rdram { self.rdram[d] = self.spmem[m]; } else { self.spmem[m] = self.rdram[d]; }
+                }
             }
             mem = (mem & 0x1000) | ((mem + len) & 0xFFF);
             dram = dram + len + skip;
@@ -290,6 +295,14 @@ impl Sys {
             for k in 0..len as usize {
                 self.rdram[(dram as usize + k) & (RDRAM - 1)] = self.flash[(base + k) % self.flash.len()];
             }
+        } else if (0x1000_0000..0x1FC0_0000).contains(&cart)
+            && (cart - 0x1000_0000) as usize + len as usize <= self.rom.len()
+            && dram as usize + len as usize <= RDRAM
+        {
+            // the usual case: a block of the game ROM into RAM
+            let src = (cart - 0x1000_0000) as usize;
+            let d = dram as usize;
+            self.rdram[d..d + len as usize].copy_from_slice(&self.rom[src..src + len as usize]);
         } else {
             for k in 0..len {
                 let v = self.cart_read(cart);

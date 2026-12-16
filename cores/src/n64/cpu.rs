@@ -82,6 +82,7 @@ pub struct Cpu {
     pub idle_hint: bool,
     pub idle_hits: u64,
     pending: u32, // cycles not yet added to COUNT
+    check_irq: bool,
     exc_taken: bool,
     trace: (u64, u64),
     pub executed: u64,
@@ -96,7 +97,7 @@ impl Cpu {
         let mut c = Cpu {
             r: [0; 32], hi: 0, lo: 0, pc: 0xA400_0040, next_pc: 0xA400_0044, in_delay: false, branched: false, target: None, skip: false,
             cp0: [0; 32], tlb: [TlbEntry::default(); 32], ll_bit: false, f: [0; 32], fcr31: 0,
-            count_half: false, cycles: 0, idle_hint: false, idle_hits: 0, pending: 0, exc_taken: false,
+            count_half: false, cycles: 0, idle_hint: false, idle_hits: 0, pending: 0, check_irq: true, exc_taken: false,
             trace: Self::trace_env(), executed: 0, cur_instr: 0,
         };
         c.cp0[RANDOM] = 31;
@@ -164,6 +165,7 @@ impl Cpu {
 
     #[inline(never)]
     fn exception(&mut self, code: u32, tlb_refill: bool) {
+        self.check_irq = true;
         let status = self.cp0[STATUS];
         let exl = status & 2 != 0;
         let mut cause = self.cp0[CAUSE] & !0x8000_007C;
@@ -195,7 +197,7 @@ impl Cpu {
     #[inline]
     fn st_addr(&mut self, va: u32, align: u32) -> Option<u32> {
         if va & (align - 1) != 0 { self.fault(Fault::Addr(va, true)); return None; }
-        if va >> 30 == 2 { return Some(va & 0x1FFF_FFFF); }
+        if va >> 30 == 2 { let p = va & 0x1FFF_FFFF; if p >= 0x0400_0000 { self.check_irq = true; } return Some(p); }
         match self.translate(va, true) { Ok(p) => Some(p), Err(e) => { self.fault(e); None } }
     }
 
@@ -245,11 +247,20 @@ impl Cpu {
     /// Run instructions for about `budget` cycles. Stops early on an idle loop.
     pub fn run(&mut self, bus: &mut impl Bus, budget: u32) -> u32 {
         let mut done = 0;
+        self.check_irq = true;
+        let mut done = 0;
         while done < budget {
-            // the RCP interrupt line shows up as IP2 in Cause
-            if bus.rcp_irq() { self.cp0[CAUSE] |= 0x400; } else { self.cp0[CAUSE] &= !0x400; }
-            if !self.in_delay && self.irq_pending(bus) {
-                self.exception(EXC_INT, false);
+            // interrupts can only become due at the start of a slice, after an I/O store, a
+            // system-coprocessor instruction or an exception, so only look then
+            if self.check_irq {
+                // the RCP interrupt line shows up as IP2 in Cause
+                if bus.rcp_irq() { self.cp0[CAUSE] |= 0x400; } else { self.cp0[CAUSE] &= !0x400; }
+                if self.irq_pending(bus) {
+                    if self.in_delay { /* look again after the delay slot */ } else {
+                        self.check_irq = false;
+                        self.exception(EXC_INT, false);
+                    }
+                } else { self.check_irq = false; }
             }
             let pc = self.pc;
             self.exc_taken = false;
@@ -607,6 +618,7 @@ impl Cpu {
 
     #[inline(never)]
     fn cop0(&mut self, bus: &mut impl Bus, i: u32, pc: u32, rt: usize, rd: usize) -> u32 {
+        self.check_irq = true;
         let _ = bus;
         let kernel = self.cp0[STATUS] & 0x1E == 0 || self.cp0[STATUS] & 6 != 0;
         if !kernel && self.cp0[STATUS] & (1 << 28) == 0 { self.cop_unusable(0); return 1; }
@@ -837,4 +849,43 @@ impl<B: Bus> BusDyn for BusWrap<'_, B> {
     fn w16(&mut self, p: u32, v: u16) { self.0.write16(p, v) }
     fn w32(&mut self, p: u32, v: u32) { self.0.write32(p, v) }
     fn w64(&mut self, p: u32, v: u64) { self.0.write64(p, v) }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    struct B { ram: Vec<u8> }
+    impl Bus for B {
+        fn read8(&mut self, p: u32) -> u8 { self.ram[p as usize & 0xFFFFF] }
+        fn read16(&mut self, p: u32) -> u16 { let a = p as usize & 0xFFFFE; u16::from_be_bytes([self.ram[a], self.ram[a + 1]]) }
+        fn read32(&mut self, p: u32) -> u32 { let a = p as usize & 0xFFFFC; u32::from_be_bytes(self.ram[a..a + 4].try_into().unwrap()) }
+        fn write8(&mut self, p: u32, v: u8) { self.ram[p as usize & 0xFFFFF] = v; }
+        fn write16(&mut self, p: u32, v: u16) { let a = p as usize & 0xFFFFE; self.ram[a..a + 2].copy_from_slice(&v.to_be_bytes()); }
+        fn write32(&mut self, p: u32, v: u32) { let a = p as usize & 0xFFFFC; self.ram[a..a + 4].copy_from_slice(&v.to_be_bytes()); }
+        fn rcp_irq(&self) -> bool { false }
+    }
+    fn run_loop(body: &[u32], name: &str) {
+        let mut b = B { ram: vec![0; 0x100000] };
+        // body repeated, then "j start" + nop
+        let mut a = 0x1000usize;
+        for _ in 0..200 { for &w in body { b.ram[a..a + 4].copy_from_slice(&w.to_be_bytes()); a += 4; } }
+        let j = 0x0800_0000 | (0x8000_1000u32 >> 2 & 0x03FF_FFFF);
+        b.ram[a..a + 4].copy_from_slice(&j.to_be_bytes());
+        let mut c = Cpu::new();
+        c.cp0[STATUS] = 0x3400_0000;
+        c.jump(0x8000_1000);
+        c.r[4] = 0xFFFF_FFFF_8008_0000;
+        let t = std::time::Instant::now();
+        let mut done = 0u64;
+        while done < 30_000_000 { done += c.run(&mut b, 100_000) as u64; }
+        println!("{name:10} {:.2} ns/instr", t.elapsed().as_nanos() as f64 / done as f64);
+    }
+    #[test]
+    #[ignore]
+    fn cpu_speed() {
+        run_loop(&[0x2508_0001], "addiu");          // addiu t0, t0, 1
+        run_loop(&[0x8C85_0010], "lw");             // lw a1, 16(a0)
+        run_loop(&[0xAC85_0010], "sw");             // sw a1, 16(a0)
+        run_loop(&[0x1000_0001, 0x0000_0000], "b+nop"); // b +1; nop
+    }
 }
