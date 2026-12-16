@@ -3,6 +3,7 @@
 //! EEPROM through the PIF (SI), interrupts (MI). 8 MB of RDRAM (Expansion Pak fitted).
 
 mod cpu;
+pub mod prof;
 mod rdp;
 mod rsp;
 
@@ -44,6 +45,7 @@ pub struct Sys {
     sp_sema: u32,
     sp_pc: u32,
     sp_pc_dirty: bool,
+    imem_dirty: bool,
     // DP
     dpc_start: u32,
     dpc_end: u32,
@@ -98,7 +100,8 @@ pub struct N64 {
     fb: Vec<u8>,
 }
 
-fn be32(m: &[u8], a: usize) -> u32 { u32::from_be_bytes([m[a], m[a + 1], m[a + 2], m[a + 3]]) }
+#[inline]
+fn be32(m: &[u8], a: usize) -> u32 { u32::from_be_bytes(m[a..a + 4].try_into().unwrap()) }
 fn put32(m: &mut [u8], a: usize, v: u32) { m[a..a + 4].copy_from_slice(&v.to_be_bytes()); }
 
 impl N64 {
@@ -121,7 +124,7 @@ impl N64 {
             else { SaveKind::Eeprom4k };
         let mut sys = Sys {
             rdram: vec![0; RDRAM], spmem: vec![0; 0x2000], rom, pif: [0; 64], rdp: rdp::Rdp::new(),
-            sp_mem_addr: 0, sp_dram_addr: 0, sp_status: 1, sp_sema: 0, sp_pc: 0, sp_pc_dirty: false,
+            sp_mem_addr: 0, sp_dram_addr: 0, sp_status: 1, sp_sema: 0, sp_pc: 0, sp_pc_dirty: false, imem_dirty: true,
             dpc_start: 0, dpc_end: 0, dpc_current: 0, dpc_status: 0,
             mi_mode: 0, mi_intr: 0, mi_mask: 0, vi: [0; 14], vi_line: 0,
             ai_dram: 0, ai_fifo: Vec::new(), ai_pos: 0.0, ai_dacrate: 0, ai_control: 0, audio: Vec::new(), rs_acc: 0.0,
@@ -133,6 +136,7 @@ impl N64 {
         };
         let mut cpu = Cpu::new();
         sys.boot(&mut cpu);
+        prof::start();
         let mut rsp = Rsp::new();
         rsp.after_boot();
         Some(N64 { cpu, rsp, sys, fb: vec![0; OUT_W * OUT_H * 4] })
@@ -173,6 +177,8 @@ impl Sys {
 
     // ------------------------------------------------------------------ RDP
     fn dp_run(&mut self) {
+        let prev = prof::get();
+        prof::set(14);
         let xbus = self.dpc_status & 1 != 0;
         let mut words = Vec::new();
         let mut a = self.dpc_current;
@@ -192,6 +198,7 @@ impl Sys {
             eprintln!("DP run xbus={} {:06X}..{:06X} n={} w={:016X?}", xbus, self.dpc_current, self.dpc_end, words.len(), &words[..words.len().min(40)]);
         }
         self.dpc_current = self.dpc_end;
+        let _guard = ProfRestore(prev);
         #[cfg(not(target_arch = "wasm32"))]
         if std::env::var_os("N64_NORDP").is_some() { if words.iter().any(|w| (w >> 56) as u8 & 0x3F == 0x29) { self.raise(MI_DP); } return; }
         if self.rdp.run(&words, &mut self.rdram) { self.raise(MI_DP); }
@@ -215,6 +222,7 @@ impl Sys {
                 let m = ((mem & 0x1000) | ((mem + k) & 0xFFF)) as usize;
                 let d = ((dram + k) as usize) & (RDRAM - 1);
                 if to_rdram { self.rdram[d] = self.spmem[m]; } else { self.spmem[m] = self.rdram[d]; }
+                if !to_rdram && m >= 0x1000 { self.imem_dirty = true; }
             }
             mem = (mem & 0x1000) | ((mem + len) & 0xFFF);
             dram = dram + len + skip;
@@ -607,14 +615,14 @@ impl cpu::Bus for Sys {
     #[inline]
     fn write8(&mut self, p: u32, v: u8) {
         if (p as usize) < RDRAM { self.rdram[p as usize] = v; return; }
-        if (0x0400_0000..0x0404_0000).contains(&p) { self.spmem[(p & 0x1FFF) as usize] = v; return; }
+        if (0x0400_0000..0x0404_0000).contains(&p) { self.spmem[(p & 0x1FFF) as usize] = v; if p & 0x1000 != 0 { self.imem_dirty = true; } return; }
         let sh = 24 - (p & 3) * 8;
         self.write32(p & !3, (v as u32) << sh);
     }
     #[inline]
     fn write16(&mut self, p: u32, v: u16) {
         if (p as usize) < RDRAM { self.rdram[p as usize..p as usize + 2].copy_from_slice(&v.to_be_bytes()); return; }
-        if (0x0400_0000..0x0404_0000).contains(&p) { let o = (p & 0x1FFE) as usize; self.spmem[o..o + 2].copy_from_slice(&v.to_be_bytes()); return; }
+        if (0x0400_0000..0x0404_0000).contains(&p) { let o = (p & 0x1FFE) as usize; self.spmem[o..o + 2].copy_from_slice(&v.to_be_bytes()); if p & 0x1000 != 0 { self.imem_dirty = true; } return; }
         let sh = 16 - (p & 2) * 8;
         self.write32(p & !3, (v as u32) << sh);
     }
@@ -623,7 +631,7 @@ impl cpu::Bus for Sys {
         let a = p as usize;
         if a < RDRAM { put32(&mut self.rdram, a, v); return; }
         match p >> 20 {
-            0x040 if p < 0x0404_0000 => put32(&mut self.spmem, (p & 0x1FFC) as usize, v),
+            0x040 if p < 0x0404_0000 => { put32(&mut self.spmem, (p & 0x1FFC) as usize, v); if p & 0x1000 != 0 { self.imem_dirty = true; } }
             0x040..=0x048 => self.reg_write(p, v),
             0x080..=0x0FF => {
                 if self.save_kind == SaveKind::Flash { if p & 0x1_0000 != 0 { self.flash_command(v); } }
@@ -660,8 +668,7 @@ impl rsp::RspBus for Sys {
         match r {
             0 => self.sp_mem_addr = v & 0x1FF8,
             1 => self.sp_dram_addr = v & 0xFF_FFF8,
-            2 => self.sp_dma(v, false),
-            3 => self.sp_dma(v, true),
+            2 | 3 => { let p = prof::get(); prof::set(15); self.sp_dma(v, r == 3); prof::set(p); }
             4 => {
                 #[cfg(not(target_arch = "wasm32"))]
                 if std::env::var_os("N64_SPDMA").is_some() { eprintln!("RSP SP_STATUS write {:08X} (was {:04X})", v, self.sp_status); }
@@ -675,6 +682,7 @@ impl rsp::RspBus for Sys {
         }
     }
     fn halted(&self) -> bool { self.sp_status & 1 != 0 }
+    fn take_imem_dirty(&mut self) -> bool { std::mem::replace(&mut self.imem_dirty, false) }
     fn do_break(&mut self) {
         self.sp_status |= 3;
         if self.sp_status & 0x40 != 0 { self.raise(MI_SP); }
@@ -734,6 +742,7 @@ impl Core for N64 {
                 let slice = left.min(1500) as u32;
                 #[cfg(not(target_arch = "wasm32"))]
                 let watch_before = self.sys.rdram[0x180..0x190].to_vec();
+                prof::set(1);
                 let ran = self.cpu.run(&mut self.sys, slice);
                 let idle = ran < slice;
                 let spent = if idle { slice } else { ran };
@@ -743,6 +752,7 @@ impl Core for N64 {
                 if self.sys.sp_status & 1 == 0 {
                     #[cfg(not(target_arch = "wasm32"))]
                     let t0 = std::time::Instant::now();
+                    prof::set(2);
                     let ran_rsp = self.rsp.run(&mut self.sys, spent * 2 / 3);
                     #[cfg(not(target_arch = "wasm32"))]
                     rdp::TIMES.with(|t| { let mut v = t.get(); v[4] += t0.elapsed().as_nanos() as u64; t.set(v); });
@@ -751,6 +761,7 @@ impl Core for N64 {
                     RSP_INSTR.with(|c| c.set(c.get() + ran_rsp as u64));
                     self.sys.sp_pc = self.rsp.pc;
                 }
+                prof::set(13);
                 self.sys.tick(spent);
                 left -= spent as i64;
                 #[cfg(not(target_arch = "wasm32"))]
@@ -759,7 +770,9 @@ impl Core for N64 {
                 }
             }
         }
+        prof::set(12);
         self.output();
+        prof::set(0);
     }
     fn framebuffer(&self) -> &[u8] { &self.fb }
     fn width(&self) -> usize { OUT_W }
@@ -808,12 +821,16 @@ impl Core for N64 {
     fn fps(&self) -> f64 { 60.0 }
     fn rom_region(&self) -> (usize, usize) { (self.sys.rom.as_ptr() as usize, self.sys.rom.len()) }
     fn debug(&self) -> String {
-        format!("rdp stats {:?} px={} instr={} idle_hits={} rsp_instr={} times_ms(tri,rect,load,fill,other)={:?} ", self.sys.rdp.stats, rdp::STATS_PX.with(|c| c.get()), self.cpu.executed, self.cpu.idle_hits, RSP_INSTR.with(|c| c.get()), rdp::TIMES.with(|t| t.get().map(|n| n / 1_000_000))) + &format!(
-            "pc={:08X} badv={:08X} epc={:08X} status={:08X} cause={:08X} mi_intr={:02X} mask={:02X} sp_status={:04X} rsp_pc={:03X} vi_origin={:06X} vi_ctrl={:X} vi_width={} dp_status={:X} rdp_frames={} ra={:08X} sp={:08X}",
-            self.cpu.pc, self.cpu.cp0[8] as u32, self.cpu.cp0[14] as u32, self.cpu.cp0[12], self.cpu.cp0[13], self.sys.mi_intr, self.sys.mi_mask, self.sys.sp_status, self.rsp.pc,
+        prof::report() + " | " + &{ #[cfg(feature = "prof")] { rsp::vop_report() + " pcs " + &rsp::pc_report() } #[cfg(not(feature = "prof"))] { String::new() } } + " | " + &format!("rdp stats {:?} px={} instr={} idle_hits={} rsp_instr={} times_ms(tri,rect,load,fill,other)={:?} ", self.sys.rdp.stats, rdp::STATS_PX.with(|c| c.get()), self.cpu.executed, self.cpu.idle_hits, RSP_INSTR.with(|c| c.get()), rdp::TIMES.with(|t| t.get().map(|n| n / 1_000_000))) + &format!(
+            "vi={:08X?} pc={:08X} badv={:08X} epc={:08X} status={:08X} cause={:08X} mi_intr={:02X} mask={:02X} sp_status={:04X} rsp_pc={:03X} vi_origin={:06X} vi_ctrl={:X} vi_width={} dp_status={:X} rdp_frames={} ra={:08X} sp={:08X}",
+            self.sys.vi,             self.cpu.pc, self.cpu.cp0[8] as u32, self.cpu.cp0[14] as u32, self.cpu.cp0[12], self.cpu.cp0[13], self.sys.mi_intr, self.sys.mi_mask, self.sys.sp_status, self.rsp.pc,
             self.sys.vi[1], self.sys.vi[0], self.sys.vi[2], self.sys.dpc_status, self.sys.rdp.frames_drawn, self.cpu.r[31] as u32, self.cpu.r[29] as u32
         )
     }
 }
 
 thread_local! { pub static RSP_INSTR: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
+
+/// Puts the profiler's stage back when dropped.
+struct ProfRestore(u8);
+impl Drop for ProfRestore { fn drop(&mut self) { prof::set(self.0); } }

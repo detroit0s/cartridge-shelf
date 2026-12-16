@@ -81,6 +81,7 @@ pub struct Cpu {
     pub cycles: u64,
     pub idle_hint: bool,
     pub idle_hits: u64,
+    pending: u32, // cycles not yet added to COUNT
     exc_taken: bool,
     trace: (u64, u64),
     pub executed: u64,
@@ -95,7 +96,7 @@ impl Cpu {
         let mut c = Cpu {
             r: [0; 32], hi: 0, lo: 0, pc: 0xA400_0040, next_pc: 0xA400_0044, in_delay: false, branched: false, target: None, skip: false,
             cp0: [0; 32], tlb: [TlbEntry::default(); 32], ll_bit: false, f: [0; 32], fcr31: 0,
-            count_half: false, cycles: 0, idle_hint: false, idle_hits: 0, exc_taken: false,
+            count_half: false, cycles: 0, idle_hint: false, idle_hits: 0, pending: 0, exc_taken: false,
             trace: Self::trace_env(), executed: 0, cur_instr: 0,
         };
         c.cp0[RANDOM] = 31;
@@ -140,6 +141,7 @@ impl Cpu {
         }
     }
 
+    #[inline(never)]
     fn fault(&mut self, f: Fault) {
         match f {
             Fault::Tlb(va, w, refill) => {
@@ -160,6 +162,7 @@ impl Cpu {
         self.cp0[ENTRYHI] = (self.cp0[ENTRYHI] & 0xFF) | (va & !0x1FFF) as u64 | (se32(va) & 0xFFFF_FFFF_0000_0000) ;
     }
 
+    #[inline(never)]
     fn exception(&mut self, code: u32, tlb_refill: bool) {
         let status = self.cp0[STATUS];
         let exl = status & 2 != 0;
@@ -209,7 +212,11 @@ impl Cpu {
     }
 
     /// Let time pass without running (the CPU sat in an idle loop).
-    pub fn add_cycles(&mut self, n: u32) { self.timer_tick(n); self.cycles += n as u64; }
+    pub fn add_cycles(&mut self, n: u32) { self.flush_timer(); self.timer_tick(n); self.cycles += n as u64; }
+
+    /// Bring COUNT up to date (it is advanced in batches).
+    #[inline]
+    fn flush_timer(&mut self) { if self.pending > 0 { let n = self.pending; self.pending = 0; self.timer_tick(n); } }
 
     /// Cycles until COUNT reaches COMPARE (lets idle loops skip ahead).
     pub fn cycles_to_timer(&self) -> u32 {
@@ -247,12 +254,12 @@ impl Cpu {
             let pc = self.pc;
             self.exc_taken = false;
             let instr = if pc >> 30 == 2 {
-                if pc & 3 != 0 { self.fault(Fault::Addr(pc, false)); done += 1; self.timer_tick(1); continue; }
+                if pc & 3 != 0 { self.fault(Fault::Addr(pc, false)); done += 1; self.pending += 1; continue; }
                 bus.read32(pc & 0x1FFF_FFFF)
             } else {
                 match self.translate(pc, false) {
                     Ok(p) => bus.read32(p),
-                    Err(e) => { self.fault(e); done += 1; self.timer_tick(1); continue; }
+                    Err(e) => { self.fault(e); done += 1; self.pending += 1; continue; }
                 }
             };
             self.branched = false;
@@ -277,10 +284,11 @@ impl Cpu {
                 }
             }
             done += c;
-            self.timer_tick(c);
+            self.pending += c;
             self.cycles += c as u64;
             if self.idle_hint { self.idle_hint = false; self.idle_hits += 1; break; }
         }
+        self.flush_timer();
         done
     }
 
@@ -597,6 +605,7 @@ impl Cpu {
         1
     }
 
+    #[inline(never)]
     fn cop0(&mut self, bus: &mut impl Bus, i: u32, pc: u32, rt: usize, rd: usize) -> u32 {
         let _ = bus;
         let kernel = self.cp0[STATUS] & 0x1E == 0 || self.cp0[STATUS] & 6 != 0;
@@ -645,6 +654,7 @@ impl Cpu {
         1
     }
 
+    #[inline(never)]
     fn write_tlb(&mut self, n: usize) {
         let mask = (self.cp0[PAGEMASK] as u32) & 0x01FF_E000;
         let hi = self.cp0[ENTRYHI] as u32;
@@ -660,6 +670,7 @@ impl Cpu {
     }
 
     fn read_cp0(&mut self, n: usize) -> u64 {
+        if n == COUNT || n == CAUSE { self.flush_timer(); }
         match n {
             RANDOM => {
                 // decremented on each read between WIRED and 31 (good enough for games)
@@ -673,6 +684,7 @@ impl Cpu {
     }
 
     fn write_cp0(&mut self, n: usize, v: u64) {
+        if n == COUNT || n == COMPARE { self.flush_timer(); }
         match n {
             INDEX => self.cp0[n] = (self.cp0[n] & 0x8000_0000) | (v & 0x3F),
             RANDOM | BADVADDR | PRID => {}
@@ -709,6 +721,7 @@ impl Cpu {
         match self.fcr31 & 3 { 0 => v.round_ties_even(), 1 => v.trunc(), 2 => v.ceil(), _ => v.floor() }
     }
 
+    #[inline(never)]
     fn cop1(&mut self, i: u32, pc: u32) -> u32 {
         let fmt = (i >> 21) & 31;
         let ft = ((i >> 16) & 31) as usize;

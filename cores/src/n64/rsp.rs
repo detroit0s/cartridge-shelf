@@ -10,6 +10,8 @@ pub trait RspBus {
     fn halted(&self) -> bool;
     /// BREAK: stop, set the "broke" flag, raise the interrupt if asked to.
     fn do_break(&mut self);
+    /// IMEM was written since the last call (the RSP keeps a decoded copy).
+    fn take_imem_dirty(&mut self) -> bool { true }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -25,7 +27,8 @@ impl V {
 pub struct Rsp {
     r: [u32; 32],
     vr: [V; 32],
-    acc: [i64; 8],
+    acc_hm: [i32; 8], // accumulator bits 47..16 (signed)
+    acc_lo: [i32; 8], // accumulator bits 15..0
     vco: u16,
     vcc: u16,
     vce: u8,
@@ -38,6 +41,7 @@ pub struct Rsp {
     rcp_rom: [u16; 512],
     rsq_rom: [u16; 512],
     trace: bool,
+    icache: Vec<u32>,
 }
 
 #[inline] fn sext48(v: i64) -> i64 { (v << 16) >> 16 }
@@ -59,8 +63,8 @@ impl Rsp {
             while a * (b + 1) * (b + 1) < (1u64 << 44) { b += 1; }
             rsq_rom[i as usize] = (b >> 1) as u16;
         }
-        Rsp { r: [0; 32], vr: [V::default(); 32], acc: [0; 8], vco: 0, vcc: 0, vce: 0, div_in: 0, div_out: 0, div_dp: false,
-            pc: 0, next_pc: 4, target: None, rcp_rom, rsq_rom, trace: Self::trace_on() }
+        Rsp { r: [0; 32], vr: [V::default(); 32], acc_hm: [0; 8], acc_lo: [0; 8], vco: 0, vcc: 0, vce: 0, div_in: 0, div_out: 0, div_dp: false,
+            pc: 0, next_pc: 4, target: None, rcp_rom, rsq_rom, trace: Self::trace_on(), icache: vec![0; 1024] }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -70,6 +74,11 @@ impl Rsp {
 
     /// What the boot code leaves in the RSP: games on CIC-6105 cartridges check for it.
     pub fn after_boot(&mut self) { self.r[4] = 0x03A0_4820; self.r[5] = 0x4_E000; self.r[6] = 0x2529_0004; self.r[11] = 0x3D8; }
+
+    fn reload_icache(&mut self, bus: &mut impl RspBus) {
+        let m = bus.spmem();
+        for (k, w) in self.icache.iter_mut().enumerate() { let a = 0x1000 + k * 4; *w = u32::from_be_bytes([m[a], m[a + 1], m[a + 2], m[a + 3]]); }
+    }
 
     pub fn set_pc(&mut self, pc: u32) { self.pc = pc & 0xFFC; self.next_pc = (self.pc + 4) & 0xFFC; self.target = None; }
 
@@ -82,24 +91,29 @@ impl Rsp {
     /// Run until halted or `cycles` instructions have executed.
     pub fn run(&mut self, bus: &mut impl RspBus, cycles: u32) -> u32 {
         let mut n = 0;
+        if bus.halted() { return 0; }
+        if bus.take_imem_dirty() { self.reload_icache(bus); }
         while n < cycles {
-            if bus.halted() { break; }
             let pc = self.pc;
-            let m = bus.spmem();
-            let a = 0x1000 + pc as usize;
-            let i = u32::from_be_bytes([m[a], m[a + 1], m[a + 2], m[a + 3]]);
+            let i = self.icache[(pc as usize >> 2) & 1023];
             #[cfg(not(target_arch = "wasm32"))]
             if self.trace { eprintln!("RSP {:03X} {:08X} r11={:08X} r12={:08X} r19={:08X} r20={:08X} r22={:08X} r23={:08X} r24={:08X}", pc, i, self.r[11], self.r[12], self.r[19], self.r[20], self.r[22], self.r[23], self.r[24]); }
             #[cfg(not(target_arch = "wasm32"))]
             let watch0 = if self.trace { let m = bus.spmem(); u32::from_be_bytes([m[0x2E4], m[0x2E5], m[0x2E6], m[0x2E7]]) } else { 0 };
             self.target = None;
-            let branched = self.exec(bus, i, pc);
+            #[cfg(feature = "prof")]
+            RSP_PCS.with(|c| c.borrow_mut()[(pc as usize >> 2) & 1023] += 1);
+            let may_halt = self.exec(bus, i, pc);
             #[cfg(not(target_arch = "wasm32"))]
             if self.trace { let m = bus.spmem(); let w1 = u32::from_be_bytes([m[0x2E4], m[0x2E5], m[0x2E6], m[0x2E7]]); if w1 != watch0 { eprintln!("DMEM2E4 changed by {:03X} {:08X}: {:08X} -> {:08X} r={:08X?}", pc, i, watch0, w1, &self.r[..]); } }
             n += 1;
             self.pc = self.next_pc;
             self.next_pc = match self.target { Some(t) => t & 0xFFC, None => (self.pc + 4) & 0xFFC };
-            let _ = branched;
+            if may_halt {
+                // BREAK, a status write or a DMA into IMEM may have happened
+                if bus.halted() { break; }
+                if bus.take_imem_dirty() { self.reload_icache(bus); }
+            }
         }
         n
     }
@@ -126,7 +140,7 @@ impl Rsp {
                 0x07 => set!(rd, ((t as i32) >> (s & 31)) as u32),
                 0x08 => self.target = Some(s),
                 0x09 => { self.target = Some(s); set!(rd, (pc + 8) & 0xFFC) }
-                0x0D => { bus.do_break(); }
+                0x0D => { bus.do_break(); return true; }
                 0x20 | 0x21 => set!(rd, s.wrapping_add(t)),
                 0x22 | 0x23 => set!(rd, s.wrapping_sub(t)),
                 0x24 => set!(rd, s & t),
@@ -162,10 +176,10 @@ impl Rsp {
             0x0F => set!(rt, imm << 16),
             0x10 => match rs {
                 0x00 => { let v = bus.cop0_read(rd & 15); set!(rt, v) }
-                0x04 => bus.cop0_write(rd & 15, t),
+                0x04 => { bus.cop0_write(rd & 15, t); if rd & 15 == 4 || rd & 15 == 2 { return true; } }
                 _ => {}
             },
-            0x12 => self.cop2(i, rs, rt, rd),
+            0x12 => { super::prof::set(3); self.cop2(i, rs, rt, rd); super::prof::set(2) }
             0x20 | 0x24 => { let a = s.wrapping_add(simm); let v = Self::dm8(bus.spmem(), a); set!(rt, if op == 0x20 { v as i8 as i32 as u32 } else { v as u32 }) }
             0x21 | 0x25 => {
                 let a = s.wrapping_add(simm);
@@ -186,14 +200,15 @@ impl Rsp {
                 let m = bus.spmem();
                 for (k, b) in t.to_be_bytes().iter().enumerate() { Self::dw8(m, a + k as u32, *b); }
             }
-            0x32 => self.lwc2(bus.spmem(), i, s, rt),
-            0x3A => self.swc2(bus.spmem(), i, s, rt),
+            0x32 => { super::prof::set(4); self.lwc2(bus.spmem(), i, s, rt); super::prof::set(2) }
+            0x3A => { super::prof::set(4); self.swc2(bus.spmem(), i, s, rt); super::prof::set(2) }
             _ => {}
         }
-        self.target.is_some()
+        false
     }
 
     // ------------------------------------------------------------------ vector loads / stores
+    #[inline(never)]
     fn lwc2(&mut self, m: &mut [u8], i: u32, base: u32, vt: usize) {
         let kind = (i >> 11) & 31;
         let e = ((i >> 7) & 15) as usize;
@@ -263,6 +278,7 @@ impl Rsp {
         }
     }
 
+    #[inline(never)]
     fn swc2(&mut self, m: &mut [u8], i: u32, base: u32, vt: usize) {
         let kind = (i >> 11) & 31;
         let e = ((i >> 7) & 15) as usize;
@@ -334,6 +350,7 @@ impl Rsp {
     }
 
     // ------------------------------------------------------------------ vector unit
+    #[inline(never)]
     fn cop2(&mut self, i: u32, rs: usize, rt: usize, rd: usize) {
         if i & (1 << 25) == 0 {
             let e = ((i >> 7) & 15) as usize;
@@ -364,67 +381,86 @@ impl Rsp {
         let vd = ((i >> 6) & 31) as usize;
         let s = self.vr[vs].0;
         let tr = self.vr[vt].0;
-        let mut t = [0u16; 8];
-        for n in 0..8 { t[n] = tr[Self::el(e, n)]; }
+        let mut t = tr;
+        if e >= 2 { for n in 0..8 { t[n] = tr[Self::el(e, n)]; } }
         let mut d = [0u16; 8];
+        #[cfg(feature = "prof")]
+        VOPS.with(|c| { let mut v = c.get(); v[(i & 0x3F) as usize] += 1; c.set(v); });
         let f = i & 0x3F;
         match f {
             0x00 | 0x01 | 0x08 | 0x09 => {
-                // VMULF / VMULU / VMACF / VMACU
+                // VMULF / VMULU / VMACF / VMACU: acc (+)= vs * vt * 2 (+ 0x8000 when not accumulating)
+                let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
                 for n in 0..8 {
-                    let p = (s[n] as i16 as i64) * (t[n] as i16 as i64) * 2;
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p + 0x8000 });
-                    d[n] = if f & 1 == 0 { sclamp(self.acc[n]) } else { uclamp(self.acc[n]) };
+                    let p = (s[n] as i16 as i32) * (t[n] as i16 as i32);
+                    let (l2, h2) = ((p << 1) & 0xFFFF, p >> 15);
+                    let l = if f & 8 == 0 { l2 + 0x8000 } else { lo[n] + l2 };
+                    hm[n] = if f & 8 == 0 { h2 + (l >> 16) } else { hm[n].wrapping_add(h2 + (l >> 16)) };
+                    lo[n] = l & 0xFFFF;
+                    d[n] = if f & 1 == 0 { sc(hm[n]) } else { uc(hm[n]) };
                 }
+                self.acc_hm = hm;
+                self.acc_lo = lo;
             }
             0x02 | 0x0A => {
                 // VRNDP / VRNDN (approximation of the rounding accumulate)
                 for n in 0..8 {
                     let mut v = t[n] as i16 as i64;
                     if vs & 1 != 0 { v <<= 16; }
-                    let a = self.acc[n];
-                    if (f == 0x02 && a >= 0) || (f == 0x0A && a < 0) { self.acc[n] = sext48(a + v); }
-                    d[n] = sclamp(self.acc[n]);
+                    let a = self.get48(n);
+                    if (f == 0x02 && a >= 0) || (f == 0x0A && a < 0) { self.set48(n, a + v); }
+                    d[n] = sc(self.acc_hm[n]);
                 }
             }
             0x04 | 0x0C => {
-                // VMUDL / VMADL
+                // VMUDL / VMADL: (vs * vt) >> 16, both unsigned
+                let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
                 for n in 0..8 {
-                    let p = ((s[n] as u64 * t[n] as u64) >> 16) as i64;
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p });
-                    d[n] = lclamp(self.acc[n]);
+                    let p = ((s[n] as u32 * t[n] as u32) >> 16) as i32;
+                    if f & 8 == 0 { hm[n] = 0; lo[n] = p; } else {
+                        let l = lo[n] + p;
+                        hm[n] = hm[n].wrapping_add(l >> 16);
+                        lo[n] = l & 0xFFFF;
+                    }
+                    d[n] = lc(hm[n], lo[n]);
                 }
+                self.acc_hm = hm;
+                self.acc_lo = lo;
             }
-            0x05 | 0x0D => {
-                // VMUDM / VMADM
+            0x05 | 0x0D | 0x06 | 0x0E => {
+                // VMUDM / VMADM (signed vs x unsigned vt) and VMUDN / VMADN (unsigned vs x signed vt)
+                let mid = f & 3 == 1;
+                let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
                 for n in 0..8 {
-                    let p = (s[n] as i16 as i64) * (t[n] as i64);
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p });
-                    d[n] = sclamp(self.acc[n]);
+                    let p = if mid { (s[n] as i16 as i32) * (t[n] as i32) } else { (s[n] as i32) * (t[n] as i16 as i32) };
+                    if f & 8 == 0 { hm[n] = p >> 16; lo[n] = p & 0xFFFF; } else {
+                        let l = lo[n] + (p & 0xFFFF);
+                        hm[n] = hm[n].wrapping_add((p >> 16) + (l >> 16));
+                        lo[n] = l & 0xFFFF;
+                    }
+                    d[n] = if mid { sc(hm[n]) } else { lc(hm[n], lo[n]) };
                 }
-            }
-            0x06 | 0x0E => {
-                // VMUDN / VMADN
-                for n in 0..8 {
-                    let p = (s[n] as i64) * (t[n] as i16 as i64);
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p });
-                    d[n] = lclamp(self.acc[n]);
-                }
+                self.acc_hm = hm;
+                self.acc_lo = lo;
             }
             0x07 | 0x0F => {
-                // VMUDH / VMADH
+                // VMUDH / VMADH: (vs * vt) << 16
+                let (mut hm, mut lo) = (self.acc_hm, self.acc_lo);
                 for n in 0..8 {
-                    let p = ((s[n] as i16 as i64) * (t[n] as i16 as i64)) << 16;
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p });
-                    d[n] = sclamp(self.acc[n]);
+                    let p = (s[n] as i16 as i32) * (t[n] as i16 as i32);
+                    if f & 8 == 0 { hm[n] = p; lo[n] = 0; } else { hm[n] = hm[n].wrapping_add(p); }
+                    d[n] = sc(hm[n]);
                 }
+                self.acc_hm = hm;
+                self.acc_lo = lo;
             }
             0x03 | 0x0B => {
                 // VMULQ / VMACQ (MPEG helpers): rough
                 for n in 0..8 {
                     let p = ((s[n] as i16 as i64) * (t[n] as i16 as i64)) << 16;
-                    self.acc[n] = sext48(if f & 8 != 0 { self.acc[n] + p } else { p });
-                    d[n] = (sclamp(self.acc[n]) as i16 as i32 & !15) as u16;
+                    let a = if f & 8 != 0 { self.get48(n) + p } else { p };
+                    self.set48(n, a);
+                    d[n] = (sc(self.acc_hm[n]) as i16 as i32 & !15) as u16;
                 }
             }
             0x10 | 0x11 => {
@@ -467,7 +503,7 @@ impl Rsp {
             0x1D => {
                 // VSAR
                 for n in 0..8 {
-                    d[n] = match e { 8 => (self.acc[n] >> 32) as u16, 9 => (self.acc[n] >> 16) as u16, 10 => self.acc[n] as u16, _ => 0 };
+                    d[n] = match e { 8 => (self.acc_hm[n] >> 16) as u16, 9 => self.acc_hm[n] as u16, 10 => self.acc_lo[n] as u16, _ => 0 };
                 }
             }
             0x20..=0x23 => {
@@ -635,7 +671,11 @@ impl Rsp {
     }
 
     #[inline]
-    fn set_acc_lo(&mut self, n: usize, v: u16) { self.acc[n] = sext48((self.acc[n] & !0xFFFF) | v as i64); }
+    fn set_acc_lo(&mut self, n: usize, v: u16) { self.acc_lo[n] = v as i32; }
+    #[inline]
+    fn get48(&self, n: usize) -> i64 { ((self.acc_hm[n] as i64) << 16) | self.acc_lo[n] as i64 }
+    #[inline]
+    fn set48(&mut self, n: usize, v: i64) { let v = sext48(v); self.acc_hm[n] = (v >> 16) as i32; self.acc_lo[n] = (v & 0xFFFF) as i32; }
 
     fn rcp(&self, input: i32) -> i32 {
         let mask = input >> 31;
@@ -684,3 +724,72 @@ const EL: [[u8; 8]; 16] = {
     }
     t
 };
+
+#[cfg(feature = "prof")]
+thread_local! { pub static VOPS: std::cell::Cell<[u64; 64]> = const { std::cell::Cell::new([0; 64]) }; }
+#[cfg(feature = "prof")]
+pub fn vop_report() -> String {
+    let v = VOPS.with(|c| c.get());
+    let mut l: Vec<(usize, u64)> = v.iter().copied().enumerate().filter(|x| x.1 > 0).collect();
+    l.sort_by(|a, b| b.1.cmp(&a.1));
+    l.iter().take(14).map(|(i, n)| format!("{:02X}:{}M", i, n / 1_000_000)).collect::<Vec<_>>().join(" ")
+}
+
+// clamps on the accumulator's upper 32 bits (and lower 16)
+#[inline] fn sc(hm: i32) -> u16 { hm.clamp(-32768, 32767) as u16 }
+#[inline] fn uc(hm: i32) -> u16 { if hm > 32767 { 0xFFFF } else { hm.max(0) as u16 } }
+#[inline] fn lc(hm: i32, lo: i32) -> u16 { if hm < -32768 { 0 } else if hm > 32767 { 0xFFFF } else { lo as u16 } }
+#[cfg(feature = "prof")]
+thread_local! { pub static RSP_PCS: std::cell::RefCell<Vec<u64>> = std::cell::RefCell::new(vec![0; 1024]); }
+#[cfg(feature = "prof")]
+pub fn pc_report() -> String {
+    RSP_PCS.with(|c| {
+        let v = c.borrow();
+        let total: u64 = v.iter().sum::<u64>().max(1);
+        // group into 32-instruction blocks
+        let mut blocks: Vec<(usize, u64)> = (0..32).map(|b| (b * 128, v[b * 32..b * 32 + 32].iter().sum())).collect();
+        blocks.sort_by(|a, b| b.1.cmp(&a.1));
+        blocks.iter().take(8).map(|(a, n)| format!("{:03X}:{:.0}%", a, *n as f64 * 100.0 / total as f64)).collect::<Vec<_>>().join(" ")
+    })
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    struct B { mem: Vec<u8>, halted: bool }
+    impl RspBus for B {
+        fn spmem(&mut self) -> &mut [u8] { &mut self.mem }
+        fn cop0_read(&mut self, _r: usize) -> u32 { 0 }
+        fn cop0_write(&mut self, _r: usize, _v: u32) {}
+        fn halted(&self) -> bool { self.halted }
+        fn do_break(&mut self) { self.halted = true; }
+    }
+    fn run_loop(instr: u32, name: &str) {
+        // IMEM: 1023 copies of the instruction, then "j 0" back to the start (+ nop in the slot)
+        let mut b = B { mem: vec![0; 0x2000], halted: false };
+        for k in 0..1022 { b.mem[0x1000 + k * 4..0x1000 + k * 4 + 4].copy_from_slice(&instr.to_be_bytes()); }
+        b.mem[0x1000 + 1022 * 4..0x1000 + 1023 * 4].copy_from_slice(&0x0800_0000u32.to_be_bytes());
+        let mut r = Rsp::new();
+        for v in 0..32 { for n in 0..8 { r.vr[v].0[n] = (v * 37 + n * 1001) as u16; } }
+        let t = std::time::Instant::now();
+        let n = 20_000_000;
+        r.run(&mut b, n);
+        let ns = t.elapsed().as_nanos() as f64 / n as f64;
+        println!("{name:10} {ns:.2} ns/instr");
+    }
+    #[test]
+    #[ignore]
+    fn rsp_speed() {
+        run_loop(0x0000_0000, "nop");
+        run_loop(0x2108_0001, "addi");
+        run_loop(0x4B4B_6BCF, "vmadh");   // COP2 vmadh v15, v13, v11[e]
+        run_loop(0x4B4B_6BCE, "vmadn");
+        run_loop(0x4B4B_6BC8, "vmacf");
+        run_loop(0x4B4B_6BD0, "vadd");
+        run_loop(0x4B4B_6BE8, "vand");
+        run_loop(0x4A4B_6BE8, "vand e0");
+        run_loop(0x4A4B_6BCF, "vmadh e0");
+        run_loop(0xC9C1_2000, "lqv");      // lqv v1[0], 0(t6)
+        run_loop(0xE9C1_2000, "sqv");
+    }
+}

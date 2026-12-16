@@ -34,13 +34,16 @@ impl Rgba {
 }
 
 pub struct Rdp {
-    tmem: Vec<u8>,
+    tmem: Box<[u8; 4096]>,
+    pal: Box<[[Rgba; 256]; 2]>,
+    pal_dirty: bool,
     tiles: [Tile; 8],
     other_hi: u32,
     other_lo: u32,
     combine: u64,
     cc: [[u64; 8]; 2], // combiner inputs per cycle: rgb a, b, c, d, alpha a, b, c, d
     uses_tex: [[bool; 2]; 2], // per cycle: does the combiner read texel 0 / texel 1
+    pass2: bool, // the second combiner cycle just passes the first one through
     fill: u32,
     fog: Rgba,
     blend: Rgba,
@@ -81,8 +84,8 @@ const SIZES: [usize; 64] = {
 impl Rdp {
     pub fn new() -> Self {
         Rdp {
-            tmem: vec![0; 4096], tiles: [Tile::default(); 8], other_hi: 0, other_lo: 0, combine: 0, fill: 0,
-            fog: Rgba::default(), blend: Rgba::default(), prim: Rgba::default(), env: Rgba::default(), prim_lod: 0, cc: [[0; 8]; 2], uses_tex: [[true; 2]; 2],
+            tmem: Box::new([0; 4096]), pal: Box::new([[Rgba::default(); 256]; 2]), pal_dirty: true, tiles: [Tile::default(); 8], other_hi: 0, other_lo: 0, combine: 0, fill: 0,
+            fog: Rgba::default(), blend: Rgba::default(), prim: Rgba::default(), env: Rgba::default(), prim_lod: 0, cc: [[0; 8]; 2], uses_tex: [[true; 2]; 2], pass2: false,
             prim_z: 0, prim_dz: 0, key_center: Rgba::default(), key_scale: Rgba::default(), convert: [0; 6],
             sc: (0, 0, 320 << 2, 240 << 2), tex_img: (0, 0, 0, 0), z_img: 0, col_img: (0, 0, 2, 320), leftover: Vec::new(),
             frames_drawn: 0, stats: [0; 6], dbg_flags: Self::dbg_flags(),
@@ -187,6 +190,11 @@ impl Rdp {
                     [(c >> 52) & 15, (c >> 28) & 15, (c >> 47) & 31, (c >> 15) & 7, (c >> 44) & 7, (c >> 12) & 7, (c >> 41) & 7, (c >> 9) & 7],
                     [(c >> 37) & 15, (c >> 24) & 15, (c >> 32) & 31, (c >> 6) & 7, (c >> 21) & 7, (c >> 3) & 7, (c >> 18) & 7, c & 7],
                 ];
+                {
+                    // (A - B) * C + D with A == B and D = "combined", for colour and alpha
+                    let k = self.cc[1];
+                    self.pass2 = k[0] == k[1] && k[3] == 0 && k[4] == k[5] && k[7] == 0;
+                }
                 for cyc in 0..2 {
                     let k = self.cc[cyc];
                     let rgb_c = |n: u64, t: u64| n == t || n == t + 7; // C also has texel alphas (8, 9)
@@ -212,6 +220,8 @@ impl Rdp {
     fn img_texel_bytes(&self) -> usize { match self.tex_img.2 { 0 => 0, 1 => 1, 2 => 2, _ => 4 } }
 
     fn load_block(&mut self, w0: u64, ram: &[u8]) {
+        self.pal_dirty = true;
+        super::prof::set(11);
         let tile = self.tiles[((w0 >> 24) & 7) as usize];
         let sl = ((w0 >> 44) & 0xFFF) as usize;
         let tl = ((w0 >> 32) & 0xFFF) as usize;
@@ -246,6 +256,8 @@ impl Rdp {
     }
 
     fn load_tile(&mut self, w0: u64, ram: &[u8]) {
+        self.pal_dirty = true;
+        super::prof::set(11);
         let ti = ((w0 >> 24) & 7) as usize;
         let sl = (((w0 >> 44) & 0xFFF) >> 2) as usize;
         let tl = (((w0 >> 32) & 0xFFF) >> 2) as usize;
@@ -286,6 +298,7 @@ impl Rdp {
     }
 
     fn load_tlut(&mut self, w0: u64, ram: &[u8]) {
+        self.pal_dirty = true;
         let tile = self.tiles[((w0 >> 24) & 7) as usize];
         let sl = (((w0 >> 44) & 0xFFF) >> 2) as usize;
         let tl = (((w0 >> 32) & 0xFFF) >> 2) as usize;
@@ -300,55 +313,69 @@ impl Rdp {
     }
 
     // ------------------------------------------------------------------ texture sampling
-    fn tlut(&self, idx: usize) -> Rgba {
-        let a = 0x800 + (idx & 0xFF) * 8;
-        let v = (self.tmem[a] as u16) << 8 | self.tmem[a + 1] as u16;
-        if self.other_hi & (1 << 14) != 0 {
-            // IA16 palette
-            let i = (v >> 8) as i32;
-            Rgba { r: i, g: i, b: i, a: (v & 0xFF) as i32 }
-        } else { Rgba::from16(v) }
+    #[inline]
+    fn tlut(&self, idx: usize) -> Rgba { self.pal[((self.other_hi >> 14) & 1) as usize][idx & 0xFF] }
+
+    /// Decode both palette forms (RGBA16, IA16) from the upper TMEM after a texture load.
+    fn refresh_pal(&mut self) {
+        if !self.pal_dirty { return; }
+        self.pal_dirty = false;
+        for i in 0..256 {
+            let a = 0x800 + i * 8;
+            let v = (self.tmem[a] as u16) << 8 | self.tmem[a + 1] as u16;
+            self.pal[0][i] = Rgba::from16(v);
+            let y = (v >> 8) as i32;
+            self.pal[1][i] = Rgba { r: y, g: y, b: y, a: (v & 0xFF) as i32 };
+        }
     }
 
-    fn texel(&self, t: &Tile, s: i32, tt: i32) -> Rgba {
-        let line = t.line as usize * 8;
-        let base = t.tmem as usize * 8;
-        let odd = tt & 1 != 0;
-        let row = base + tt as usize * line;
+    /// How texels of a tile are stored, decided once per sample.
+    fn tex_kind(&self, t: &Tile) -> u8 {
         let tlut_on = self.other_hi & (1 << 15) != 0;
-        let rd = |a: usize| -> u8 { self.tmem[a & 0xFFF] };
-        let sw = |a: usize| -> usize { if odd { a ^ 4 } else { a } };
         match (t.size, t.fmt) {
-            (3, _) => {
-                let a = sw(row + s as usize * 2) & 0x7FF;
+            (3, _) => K_RGBA32,
+            (2, 3) => K_IA16,
+            (2, 2) if tlut_on => K_CI16,
+            (2, _) => K_RGBA16,
+            (1, f) if tlut_on || f == 2 => K_CI8,
+            (1, 3) => K_IA8,
+            (1, _) => K_I8,
+            (0, f) if tlut_on || f == 2 => K_CI4,
+            (0, 3) => K_IA4,
+            (0, _) => K_I4,
+            _ => K_NONE,
+        }
+    }
+
+    #[inline]
+    fn texel_k(&self, kind: u8, t: &Tile, s: i32, tt: i32) -> Rgba {
+        let row = t.tmem as usize * 8 + tt as usize * t.line as usize * 8;
+        let x = if tt & 1 != 0 { 4 } else { 0 }; // odd rows: 32-bit words swapped
+        let m = &self.tmem;
+        let rd = |a: usize| m[a & 0xFFF];
+        match kind {
+            K_RGBA32 => {
+                let a = ((row + s as usize * 2) ^ x) & 0x7FF;
                 Rgba { r: rd(a) as i32, g: rd(a + 1) as i32, b: rd(a | 0x800) as i32, a: rd((a + 1) | 0x800) as i32 }
             }
-            (2, 3) => {
-                let a = sw(row + s as usize * 2);
+            K_RGBA16 | K_IA16 | K_CI16 => {
+                let a = (row + s as usize * 2) ^ x;
                 let v = (rd(a) as u16) << 8 | rd(a + 1) as u16;
-                let i = (v >> 8) as i32;
-                Rgba { r: i, g: i, b: i, a: (v & 0xFF) as i32 }
-            }
-            (2, _) => {
-                let a = sw(row + s as usize * 2);
-                let v = (rd(a) as u16) << 8 | rd(a + 1) as u16;
-                if tlut_on && t.fmt == 2 { self.tlut((v >> 8) as usize) } else { Rgba::from16(v) }
-            }
-            (1, f) => {
-                let v = rd(sw(row + s as usize));
-                if tlut_on || f == 2 { return self.tlut(v as usize); }
-                match f {
-                    3 => { let i = ((v >> 4) * 17) as i32; Rgba { r: i, g: i, b: i, a: ((v & 15) * 17) as i32 } }
-                    4 => { let i = v as i32; Rgba { r: i, g: i, b: i, a: i } }
-                    _ => { let i = v as i32; Rgba { r: i, g: i, b: i, a: i } }
+                match kind {
+                    K_RGBA16 => Rgba::from16(v),
+                    K_IA16 => { let i = (v >> 8) as i32; Rgba { r: i, g: i, b: i, a: (v & 0xFF) as i32 } }
+                    _ => self.tlut((v >> 8) as usize),
                 }
             }
-            (0, f) => {
-                let byte = rd(sw(row + (s as usize >> 1)));
+            K_CI8 => self.tlut(rd((row + s as usize) ^ x) as usize),
+            K_IA8 => { let v = rd((row + s as usize) ^ x); let i = ((v >> 4) * 17) as i32; Rgba { r: i, g: i, b: i, a: ((v & 15) * 17) as i32 } }
+            K_I8 => { let i = rd((row + s as usize) ^ x) as i32; Rgba { r: i, g: i, b: i, a: i } }
+            K_CI4 | K_IA4 | K_I4 => {
+                let byte = rd((row + (s as usize >> 1)) ^ x);
                 let n = if s & 1 == 0 { byte >> 4 } else { byte & 15 };
-                if tlut_on || f == 2 { return self.tlut(((t.pal as usize) << 4) | n as usize); }
-                match f {
-                    3 => { let i = ((n >> 1) * 36) as i32; Rgba { r: i, g: i, b: i, a: if n & 1 != 0 { 255 } else { 0 } } }
+                match kind {
+                    K_CI4 => self.tlut(((t.pal as usize) << 4) | n as usize),
+                    K_IA4 => { let i = ((n >> 1) * 36) as i32; Rgba { r: i, g: i, b: i, a: if n & 1 != 0 { 255 } else { 0 } } }
                     _ => { let i = (n * 17) as i32; Rgba { r: i, g: i, b: i, a: i } }
                 }
             }
@@ -357,11 +384,10 @@ impl Rdp {
     }
 
     /// Wrap / mirror / clamp one texture coordinate (integer texels relative to the tile).
+    #[inline]
     fn coord(v: i32, mask: u32, mirror: bool, clamp: bool, max: i32) -> i32 {
         let mut v = v;
-        if clamp || mask == 0 {
-            if v < 0 { v = 0; } else if v > max { v = max; }
-        }
+        if clamp { v = v.clamp(0, max); }
         if mask != 0 {
             let m = (1i32 << mask) - 1;
             if mirror && (v >> mask) & 1 != 0 { v = m - (v & m); } else { v &= m; }
@@ -370,35 +396,37 @@ impl Rdp {
     }
 
     /// Sample a tile at s / t in 10.5 fixed point (already divided for perspective).
-    fn sample(&self, ti: usize, s: i32, t: i32) -> Rgba {
-        let tile = &self.tiles[ti & 7];
+    fn sample(&self, ti: usize, s: i32, t: i32) -> Rgba { self.sample_s(&self.samp(ti), s, t) }
+
+    #[inline]
+    fn sample_s(&self, sp: &Samp, s: i32, t: i32) -> Rgba {
+        let tile = &self.tiles[sp.ti];
         let shift = |v: i32, sh: u32| -> i32 { if sh == 0 { v } else if sh <= 10 { v >> sh } else { v << (16 - sh) } };
-        let s = shift(s, tile.shift_s) - ((tile.sl as i32) << 3);
-        let t = shift(t, tile.shift_t) - ((tile.tl as i32) << 3);
-        let max_s = ((tile.sh as i32 - tile.sl as i32) >> 2).max(0);
-        let max_t = ((tile.th as i32 - tile.tl as i32) >> 2).max(0);
-        let clamp_s = tile.cs || tile.mask_s == 0;
-        let clamp_t = tile.ct || tile.mask_t == 0;
-        let bilinear = self.other_hi & (1 << 13) != 0 && self.cycle_type() < 2;
-        if !bilinear {
-            let si = Self::coord(s >> 5, tile.mask_s, tile.ms, clamp_s, max_s);
-            let tj = Self::coord(t >> 5, tile.mask_t, tile.mt, clamp_t, max_t);
-            return self.texel(tile, si, tj);
+        let s = shift(s, sp.shift_s) - sp.sl3;
+        let t = shift(t, sp.shift_t) - sp.tl3;
+        let kind = sp.kind;
+        if !sp.bilinear {
+            let si = Self::coord(s >> 5, sp.mask_s, sp.ms, sp.clamp_s, sp.max_s);
+            let tj = Self::coord(t >> 5, sp.mask_t, sp.mt, sp.clamp_t, sp.max_t);
+            return self.texel_k(kind, tile, si, tj);
         }
         let (s0, t0) = ((s - 16) >> 5, (t - 16) >> 5);
-        let (fs, ft) = (((s - 16) & 31) as i32, ((t - 16) & 31) as i32);
-        let c = |ds: i32, dt: i32| {
-            let si = Self::coord(s0 + ds, tile.mask_s, tile.ms, clamp_s, max_s);
-            let tj = Self::coord(t0 + dt, tile.mask_t, tile.mt, clamp_t, max_t);
-            self.texel(tile, si, tj)
+        let (fs, ft) = ((s - 16) & 31, (t - 16) & 31);
+        let sa = Self::coord(s0, sp.mask_s, sp.ms, sp.clamp_s, sp.max_s);
+        let sb = Self::coord(s0 + 1, sp.mask_s, sp.ms, sp.clamp_s, sp.max_s);
+        let ta = Self::coord(t0, sp.mask_t, sp.mt, sp.clamp_t, sp.max_t);
+        let tb = Self::coord(t0 + 1, sp.mask_t, sp.mt, sp.clamp_t, sp.max_t);
+        // the N64's 3-point filter: the texel triangle the sample point falls in
+        let b = self.texel_k(kind, tile, sb, ta);
+        let c = self.texel_k(kind, tile, sa, tb);
+        let (base, fx, fy) = if fs + ft < 32 {
+            (self.texel_k(kind, tile, sa, ta), fs, ft)
+        } else {
+            (self.texel_k(kind, tile, sb, tb), 32 - fs, 32 - ft)
         };
-        let (a, b, cc, d) = (c(0, 0), c(1, 0), c(0, 1), c(1, 1));
-        let mix = |p: i32, q: i32, r: i32, s_: i32| -> i32 {
-            let top = p * (32 - fs) + q * fs;
-            let bot = r * (32 - fs) + s_ * fs;
-            (top * (32 - ft) + bot * ft) >> 10
-        };
-        Rgba { r: mix(a.r, b.r, cc.r, d.r), g: mix(a.g, b.g, cc.g, d.g), b: mix(a.b, b.b, cc.b, d.b), a: mix(a.a, b.a, cc.a, d.a) }
+        let (hx, hy) = if fs + ft < 32 { (b, c) } else { (c, b) };
+        let mix = |o: i32, x: i32, y: i32| -> i32 { o + (((x - o) * fx + (y - o) * fy + 16) >> 5) };
+        Rgba { r: mix(base.r, hx.r, hy.r), g: mix(base.g, hx.g, hy.g), b: mix(base.b, hx.b, hy.b), a: mix(base.a, hx.a, hy.a) }
     }
 
     // ------------------------------------------------------------------ combiner / blender
@@ -453,7 +481,13 @@ impl Rdp {
         let m = col(m2a);
         let a = match m1b { 0 => pix.a, 1 => self.fog.a, 2 => shade_a, _ => 0 };
         let b = match m2b { 0 => 255 - a, 1 => mem.a, 2 => 255, _ => 0 };
-        let sum = (a + b).max(1);
+        let sum = a + b;
+        if sum == 255 {
+            // the usual case (b = 1 - a): a constant divisor the compiler turns into a multiply
+            let mixc = |x: i32, y: i32| (x * a + y * b) / 255;
+            return Rgba { r: mixc(p.r, m.r), g: mixc(p.g, m.g), b: mixc(p.b, m.b), a: pix.a };
+        }
+        let sum = sum.max(1);
         let mixc = |x: i32, y: i32| (x * a + y * b) / sum;
         Rgba { r: mixc(p.r, m.r), g: mixc(p.g, m.g), b: mixc(p.b, m.b), a: pix.a }
     }
@@ -504,67 +538,94 @@ impl Rdp {
         x * 4 >= xh && x * 4 < xl && y * 4 >= yh && y * 4 < yl && (x as u32) < self.col_img.3
     }
 
+    /// Everything about a tile the sampler needs, worked out once per primitive.
+    fn samp(&self, ti: usize) -> Samp {
+        let t = &self.tiles[ti & 7];
+        Samp {
+            ti: ti & 7,
+            shift_s: t.shift_s, shift_t: t.shift_t,
+            sl3: (t.sl as i32) << 3, tl3: (t.tl as i32) << 3,
+            max_s: ((t.sh as i32 - t.sl as i32) >> 2).max(0), max_t: ((t.th as i32 - t.tl as i32) >> 2).max(0),
+            clamp_s: t.cs || t.mask_s == 0, clamp_t: t.ct || t.mask_t == 0,
+            mask_s: t.mask_s, mask_t: t.mask_t, ms: t.ms, mt: t.mt,
+            kind: self.tex_kind(t),
+            bilinear: self.other_hi & (1 << 13) != 0 && self.cycle_type() < 2,
+        }
+    }
+
+    /// The pixel pipeline's settings for one primitive.
+    fn pipe(&self, ti: usize) -> Pipe {
+        let lo = self.other_lo;
+        let two = self.cycle_type() == 1;
+        let u = &self.uses_tex;
+        Pipe {
+            z_cmp: lo & (1 << 4) != 0 && self.z_img != 0,
+            z_upd: lo & (1 << 5) != 0 && self.z_img != 0,
+            z_prim: lo & (1 << 2) != 0,
+            decal: (lo >> 10) & 3 == 3,
+            alpha_cmp: lo & 1 != 0,
+            cvg_alpha: lo & (1 << 13) != 0,
+            blend: (lo & (1 << 14) != 0 || lo & (1 << 6) != 0) && self.dbg_flags & 2 == 0,
+            two,
+            need0: u[0][0] || (two && u[1][0]) || (!two && u[0][1]),
+            need1: two && (u[0][1] || u[1][1]),
+            samp: [self.samp(ti), self.samp(ti + 1)],
+        }
+    }
+
     /// Shade one pixel through the combiner, depth test and blender, then store it.
     #[allow(clippy::too_many_arguments)]
-    fn shade_pixel(&self, ram: &mut [u8], x: i32, y: i32, shade: Rgba, tex: Option<(usize, i32, i32)>, z: u32) {
+    fn shade_pixel(&self, p: &Pipe, ram: &mut [u8], x: i32, y: i32, shade: Rgba, tex: Option<(i32, i32)>, z: u32) {
         #[cfg(not(target_arch = "wasm32"))]
         STATS_PX.with(|c| c.set(c.get() + 1));
         if self.dbg_flags & 8 != 0 { return; }
-        let lo = self.other_lo;
-        let z_cmp = lo & (1 << 4) != 0;
-        let z_upd = lo & (1 << 5) != 0;
-        let z = if lo & (1 << 2) != 0 { self.prim_z << 1 } else { z };
-        if z_cmp && self.z_img != 0 {
+        let z = if p.z_prim { self.prim_z << 1 } else { z };
+        if p.z_cmp {
             let old = self.zbuf(ram, x, y);
-            let mode = (lo >> 10) & 3;
-            let pass = if mode == 3 { z <= old.saturating_add(0x80) } else { z <= old };
+            let pass = if p.decal { z <= old.saturating_add(0x80) } else { z <= old };
             if !pass { return; }
         }
-        let two = self.cycle_type() == 1;
-        let tex = if self.dbg_flags & 1 != 0 { None } else { tex };
+        super::prof::set(6);
         let (t0, t1) = match tex {
-            Some((ti, s, t)) => {
-                // only fetch the texels the combiner actually reads
-                let u = &self.uses_tex;
-                let need0 = u[0][0] || (two && u[1][0]) || (!two && u[0][1]);
-                let need1 = two && (u[0][1] || u[1][1]);
-                let a = if need0 { self.sample(ti, s, t) } else { Rgba::default() };
-                let b = if need1 { self.sample(ti + 1, s, t) } else { a };
+            Some((s, t)) if self.dbg_flags & 1 == 0 => {
+                let a = if p.need0 { self.sample_s(&p.samp[0], s, t) } else { Rgba::default() };
+                let b = if p.need1 { self.sample_s(&p.samp[1], s, t) } else { a };
                 (a, b)
             }
-            None => (Rgba::default(), Rgba::default()),
+            _ => (Rgba::default(), Rgba::default()),
         };
+        super::prof::set(7);
         let mut c = self.combine_cycle(0, Rgba::default(), t0, t1, shade);
-        if two { c = self.combine_cycle(1, c, t0, t1, shade); }
-        // alpha test
-        if lo & 1 != 0 && c.a < self.blend.a.max(1) { return; }
-        if lo & (1 << 13) != 0 && c.a < 8 { return; }
-        let blending = (lo & (1 << 14) != 0 || lo & (1 << 6) != 0) && self.dbg_flags & 2 == 0;
-        if self.dbg_flags & 4 != 0 { self.write_pixel(ram, x, y, shade); return; }
+        if p.two && !self.pass2 { c = self.combine_cycle(1, c, t0, t1, shade); }
+        super::prof::set(8);
+        if p.alpha_cmp && c.a < self.blend.a.max(1) { return; }
+        if p.cvg_alpha && c.a < 8 { return; }
         let mut out = c;
-        if blending {
+        if p.blend {
             let mem = self.read_pixel(ram, x, y);
-            if two {
+            if p.two {
                 let first = self.blend_cycle(0, c, mem, shade.a);
                 out = self.blend_cycle(1, first, mem, shade.a);
             } else {
                 out = self.blend_cycle(1, c, mem, shade.a);
             }
             out.a = c.a;
-        } else if two {
-            let mem = Rgba::default();
-            let first = self.blend_cycle(0, c, mem, shade.a);
+        } else if p.two {
+            let first = self.blend_cycle(0, c, Rgba::default(), shade.a);
             // first-cycle fog etc.; the second cycle normally passes the pixel through
             out = Rgba { a: c.a, ..first };
         }
         self.write_pixel(ram, x, y, out);
-        if z_upd && self.z_img != 0 { self.set_zbuf(ram, x, y, z.min(0xFFFF)); }
+        if p.z_upd { self.set_zbuf(ram, x, y, z.min(0xFFFF)); }
     }
 
     // ------------------------------------------------------------------ primitives
     fn fill_rect(&mut self, xh: i32, yh: i32, xl: i32, yl: i32, ram: &mut [u8]) {
+        self.refresh_pal();
+        super::prof::set(9);
         #[cfg(not(target_arch = "wasm32"))]
         if self.col_img.0 < 0x1000 && std::env::var_os("N64_WATCH").is_some() { eprintln!("fill at col_img {:06X} rect {},{}-{},{} fill={:08X} cycle={}", self.col_img.0, xh, yh, xl, yl, self.fill, self.cycle_type()); }
+        let pipe = self.pipe(0);
         let ct = self.cycle_type();
         let (x0, y0) = (xh >> 2, yh >> 2);
         let (mut x1, mut y1) = (xl >> 2, yl >> 2);
@@ -585,13 +646,15 @@ impl Rdp {
                         ram[a + 1] = v as u8;
                     }
                 } else {
-                    self.shade_pixel(ram, x, y, Rgba::default(), None, self.prim_z << 1);
+                    self.shade_pixel(&pipe, ram, x, y, Rgba::default(), None, self.prim_z << 1);
                 }
             }
         }
     }
 
     fn tex_rect(&mut self, w0: u64, w1: u64, flip: bool, ram: &mut [u8]) {
+        self.refresh_pal();
+        super::prof::set(10);
         let xl = ((w0 >> 44) & 0xFFF) as i32;
         let yl = ((w0 >> 32) & 0xFFF) as i32;
         let ti = ((w0 >> 24) & 7) as usize;
@@ -601,6 +664,7 @@ impl Rdp {
         let t = ((w1 >> 32) & 0xFFFF) as i16 as i32;
         let mut dsdx = ((w1 >> 16) & 0xFFFF) as i16 as i32;
         let dtdy = (w1 & 0xFFFF) as i16 as i32;
+        let pipe = self.pipe(ti);
         let ct = self.cycle_type();
         let copy = ct == 2;
         if copy { dsdx >>= 2; }
@@ -617,13 +681,15 @@ impl Rdp {
                     if self.other_lo & 1 != 0 && c.a == 0 { continue; }
                     self.write_pixel(ram, x, y, c);
                 } else {
-                    self.shade_pixel(ram, x, y, Rgba::default(), Some((ti, ss, tt)), self.prim_z << 1);
+                    self.shade_pixel(&pipe, ram, x, y, Rgba::default(), Some((ss, tt)), self.prim_z << 1);
                 }
             }
         }
     }
 
     fn triangle(&mut self, w: &[u64], cmd: u8, ram: &mut [u8]) {
+        self.refresh_pal();
+        super::prof::set(5);
         self.stats[0] += 1;
         let shade = cmd & 4 != 0;
         let tex = cmd & 2 != 0;
@@ -670,6 +736,7 @@ impl Rdp {
             zc = [f(c[0] >> 32), f(c[0]), f(c[1] >> 32)];
         }
         let persp = self.other_hi & (1 << 19) != 0;
+        let pipe = self.pipe(ti);
         let ytop = yh >> 2;
         let ybot = (yl + 3) >> 2;
         let ymid = ym as f32 / 4.0;
@@ -686,20 +753,29 @@ impl Rdp {
             if x1 <= x0 { continue; }
             // attributes start from the top of the triangle at the major edge
             let de = dy_h;
-            for x in x0.max(cx0).max(0)..x1.min(cx1) {
-                let dx = x as f32 + 0.5 - xh_y;
-                let at = |v: &[f32; 3]| v[0] + v[2] * de + v[1] * dx;
+            // the attributes at the first pixel of the span, then one step per pixel
+            let xs = x0.max(cx0).max(0);
+            let xe = x1.min(cx1);
+            if xe <= xs { continue; }
+            let dx0 = xs as f32 + 0.5 - xh_y;
+            let attrs = [&sh[0], &sh[1], &sh[2], &sh[3], &tx[0], &tx[1], &tx[2], &zc];
+            let mut v = [0f32; 8];
+            let mut step = [0f32; 8];
+            for k in 0..8 { v[k] = attrs[k][0] + attrs[k][2] * de + attrs[k][1] * dx0; step[k] = attrs[k][1]; }
+            for x in xs..xe {
+                super::prof::set(5);
                 let col = if shade {
-                    let q = |v: f32| (v as i32).clamp(0, 255);
-                    Rgba { r: q(at(&sh[0])), g: q(at(&sh[1])), b: q(at(&sh[2])), a: q(at(&sh[3])) }
+                    let q = |f: f32| (f as i32).clamp(0, 255);
+                    Rgba { r: q(v[0]), g: q(v[1]), b: q(v[2]), a: q(v[3]) }
                 } else { Rgba::default() };
                 let t = if tex {
-                    let (mut s, mut t, wv) = (at(&tx[0]), at(&tx[1]), at(&tx[2]));
+                    let (mut s, mut t, wv) = (v[4], v[5], v[6]);
                     if persp && wv > 1.0 { let inv = 32768.0 / wv; s *= inv; t *= inv; }
-                    Some((ti, s as i32, t as i32))
+                    Some((s as i32, t as i32))
                 } else { None };
-                let z = if zbuf { ((at(&zc).max(0.0) as u32) << 1).min(0xFFFF) } else { self.prim_z << 1 };
-                self.shade_pixel(ram, x, y, col, t, z);
+                let z = if zbuf { ((v[7].max(0.0) as u32) << 1).min(0xFFFF) } else { self.prim_z << 1 };
+                self.shade_pixel(&pipe, ram, x, y, col, t, z);
+                for k in 0..8 { v[k] += step[k]; }
             }
         }
     }
@@ -707,3 +783,49 @@ impl Rdp {
 
 thread_local! { pub static STATS_PX: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
 thread_local! { pub static TIMES: std::cell::Cell<[u64; 5]> = const { std::cell::Cell::new([0; 5]) }; }
+
+const K_NONE: u8 = 0;
+const K_RGBA32: u8 = 1;
+const K_RGBA16: u8 = 2;
+const K_IA16: u8 = 3;
+const K_CI16: u8 = 4;
+const K_CI8: u8 = 5;
+const K_IA8: u8 = 6;
+const K_I8: u8 = 7;
+const K_CI4: u8 = 8;
+const K_IA4: u8 = 9;
+const K_I4: u8 = 10;
+
+#[derive(Clone, Copy)]
+struct Samp {
+    ti: usize,
+    shift_s: u32,
+    shift_t: u32,
+    sl3: i32,
+    tl3: i32,
+    max_s: i32,
+    max_t: i32,
+    clamp_s: bool,
+    clamp_t: bool,
+    mask_s: u32,
+    mask_t: u32,
+    ms: bool,
+    mt: bool,
+    kind: u8,
+    bilinear: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Pipe {
+    z_cmp: bool,
+    z_upd: bool,
+    z_prim: bool,
+    decal: bool,
+    alpha_cmp: bool,
+    cvg_alpha: bool,
+    blend: bool,
+    two: bool,
+    need0: bool,
+    need1: bool,
+    samp: [Samp; 2],
+}

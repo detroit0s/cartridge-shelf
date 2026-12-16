@@ -11,3 +11,7 @@ opt-level = 3
 lto = true
 codegen-units = 1
 panic = "abort"
+
+[features]
+# a sampling profiler for the N64 core (development only)
+prof = []
