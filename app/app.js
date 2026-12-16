@@ -1470,7 +1470,7 @@ import { createGfx } from './gfx.js';
 
   // Game Boy / Color, NES and GBA run on Cartridge Shelf's own cores (cores/ -> play.html);
   // everything else, and any cartridge those cores can't handle, uses the bundled EmulatorJS.
-  const OWN_CORES = ['gb', 'gbc', 'nes', 'gba', 'nds'];
+  const OWN_CORES = ['gb', 'gbc', 'nes', 'gba', 'nds', 'snes'];
 
   function emuUrl(g, sys, own) {
     // zipped ROMs are unpacked by the server; the emulator sees the file inside

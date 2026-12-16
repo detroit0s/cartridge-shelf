@@ -9,6 +9,7 @@ pub mod gba;
 pub mod nes;
 pub mod nes_apu;
 pub mod nds;
+pub mod snes;
 
 /// Buttons, as a bit mask shared by every core.
 pub mod btn {
@@ -66,6 +67,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         "gba" => Some(Box::new(gba::Gba::new(rom))),
         "nds" => nds::Nds::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
+        "snes" => snes::Snes::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         _ => None,
     }
 }
@@ -101,7 +103,7 @@ mod wasm {
     #[no_mangle]
     pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
         let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
-        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", _ => "" };
+        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "snes", _ => "" };
         let core = create(name, rom);
         let ok = core.is_some();
         CORE.with(|c| *c.borrow_mut() = core);
