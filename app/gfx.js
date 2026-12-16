@@ -1473,8 +1473,9 @@ export function createGfx({ canvas, carts, systems, shells }) {
     await sleep(350);
     setLed(c, true);
     sfx.power();
-    if (opts.preview) {
-      // the live game picture comes next; home consoles get a TV behind them
+    // home consoles get a TV behind them: for the live picture, or (outside emulators) to show
+    // the game's title while the emulator starts
+    if (opts.preview || opts.tv) {
       if (!c.screen) {
         // sized and placed from the console's real size, so even a big model never hides it
         c.g.updateMatrixWorld(true);
@@ -1491,6 +1492,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
         tv.drop = drop;
         applyPose(tv.g, a, a, 1);
         scene.add(tv.g);
+        kase.visible = false;   // its case is back in the middle of the shelf; deep consoles push the TV behind it
         // step back so the console and the whole TV are in view, looking over the console
         const screenY = FLOOR_Y + (stand + TV_H / 2 + 0.3) * k;
         const tvTop = FLOOR_Y + (stand + TV_H + 0.22) * k;
@@ -1498,13 +1500,14 @@ export function createGfx({ canvas, carts, systems, shells }) {
         const span = Math.max(tvTop - FLOOR_Y, (bb.max.x - bb.min.x) * 0.75);
         const camPos = look.clone().add(new THREE.Vector3(0, span * 0.75, span * 2.0));
         await Promise.all([tweenPose(tv.g, a, b, 0.7, ease.out), moveCamera(camPos, look, 0.8)]);
-      } else {
+      } else if (opts.preview) {
         c.screen.draw(true, '', 0);
         c.screen2?.draw(true, '', 0);
       }
-      return;
+      if (opts.preview) return;
     }
-    if (c.screen) await tween(1.1, (k) => { c.screen.draw(true, name, k); c.screen2?.draw(true, '', k); }, ease.out);
+    const scr = c.screen || playing.tv?.screen;
+    if (scr) await tween(1.1, (k) => { scr.draw(true, name, k); c.screen2?.draw(true, '', k); }, ease.out);
     else await sleep(600);
     if (opts.dive === false) return;
     const dive = V(c.dive);
@@ -1634,7 +1637,8 @@ export function createGfx({ canvas, carts, systems, shells }) {
         const tv = playing.tv;
         playing.tv = null;
         const a = poseOf(tv.g);
-        tweenPose(tv.g, a, { pos: a.pos.clone().add(new THREE.Vector3(0, -(tv.drop || 5.5), 0)), quat: a.quat, scale: a.scale }, 0.6, ease.in).then(() => scene.remove(tv.g));
+        tweenPose(tv.g, a, { pos: a.pos.clone().add(new THREE.Vector3(0, -(tv.drop || 5.5), 0)), quat: a.quat, scale: a.scale }, 0.6, ease.in)
+          .then(() => { scene.remove(tv.g); kase.visible = true; });
       }
       await sleep(200);
       setLed(c, false);

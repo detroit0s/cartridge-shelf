@@ -1428,7 +1428,7 @@ import { createGfx } from './gfx.js';
     $('#scene-name').textContent = g.name;
     try {
       await gfx.playOpen(target, Sfx);
-      await gfx.playInsert(g.system, g.name, Sfx, { dive: false });
+      await gfx.playInsert(g.system, g.name, Sfx, { dive: false, tv: true });
       await api('launch', { id: g.id }).then((st) => { lib = st.library; });
     } catch (e) {
       await gfx.playEject(Sfx).catch(() => {});
