@@ -11,8 +11,8 @@ from RG35XX-style makers. It keeps our own shell shape, colours and Cartridge lo
 The main board sits in the lower half, under the screen. It replaces the CM5 IO board (desk only)
 and every loose module (IP5328P board, Adafruit amp, Pico).
 
-Status: **architecture and placement only.** No schematic or layout exists yet. The next step is
-schematic capture in KiCad, starting from Raspberry Pi's published CM5 IO board KiCad files.
+Status: **first schematic draft in [kicad/](kicad/README.md)** (KiCad 10, 0 ERC errors, values marked CHECK still
+to confirm). No PCB layout yet.
 
 ## Shell
 
@@ -38,7 +38,7 @@ pads printed on the board (like commercial handhelds), so bare copper would corr
 ## Block diagram
 
 ```
-USB-C (top board) ──► BQ25895 charger ──► SYS 3.5–4.4 V ──► TPS61088 boost ──► 5.1 V / 3 A ──┬─► CM5 (5V in)
+USB-C (top board) ──► BQ25895 charger ──► SYS 3.5–4.4 V ──► TPS61089 boost ──► 5.1 V / 3 A ──┬─► CM5 (5V in)
   │                      │   ▲                                ▲ EN (soft latch)           ├─► MAX98357A amp ─► speaker 4 Ω
   │                      │   └── LiPo 3500 mAh (JST-PH)       │                           └─► TLV62569 ─► 3.3 V ─► display FPC
   │                      └── I2C ── MAX17048 fuel gauge       power button + GPIO4 hold
@@ -60,7 +60,8 @@ CM5 ── I2S (GPIO18/19/21) ──┬─► MAX98357A (speaker)
 | USB-C input | USB-C receptacle (16-pin, mid-mount) on the top board, 5.1 kΩ on CC1/CC2 | Sink-only, any USB-C charger gives 5 V. VBUS and GND reach the main board through 2 wires (up to 3 A), the rest through the FPC |
 | Charger + power path | **TI BQ25895** (QFN-24, I2C) | Runs the console from USB while charging; charge current set over I2C; reports battery voltage |
 | Charge current | 1.75 A (0.5 C for 3500 mAh; the pack allows 2 A), input limit 3 A | Full charge in about 2.5 h |
-| 5 V boost | **TI TPS61088** (10 A switch) + 1 µH inductor (≥ 7 A sat.) | CM5 needs 5 V and up to ~3 A peaks; a 3.7 V cell needs a strong boost |
+| 5 V boost | **TI TPS61089** (7 A switch, VQFN-11) + 1 µH inductor (≥ 7 A sat.) | CM5 needs 5 V and up to ~3 A peaks; a 3.7 V cell needs a strong boost. (Was TPS61088; the TPS61089 is the same family, smaller, in KiCad's library, and 7 A covers the ~5 A battery-side peak) |
+| 5 V load switch | P-MOSFET (Si2333DDS, ≤ 40 mΩ) driven by PWR_EN | A boost converter passes the battery voltage through when it's off, so the CM5 would see ~3.7 V. The switch cuts the 5 V rail completely |
 | 3.3 V for display | **TI TLV62569** buck (2 A) from 5 V | The display is powered through the FPC's 3.3 V pins; CM5's own 3.3 V output is too weak for the backlight |
 | Fuel gauge | **Analog Devices MAX17048** (I2C) | Accurate battery % for the Cartridge OS status bar |
 | Battery | **LP905456, 3.7 V 3500 mAh (12.95 Wh), 9.0 × 54 × 56 mm**, with protection circuit (PCM), 3 A max continuous discharge | Behind the screen, away from the hot CM5. Ask the seller for a JST PHR-2 lead instead of the default JST SYR-02T |
@@ -69,7 +70,7 @@ CM5 ── I2S (GPIO18/19/21) ──┬─► MAX98357A (speaker)
 
 The **power button is on the right side**, momentary.
 
-1. Off: TPS61088 EN is pulled low and nothing draws power except the charger's
+1. Off: PWR_EN is pulled low, so the TPS61089 and the 5 V load switch are off and nothing draws power except the charger's
    quiescent current (µA).
 2. Press: the button pulls EN high through a diode, so the boost starts and the CM5 boots.
 3. Boot: Linux sets **GPIO4 (POWER_HOLD)** high through a second diode, so the board stays on after release
@@ -85,7 +86,7 @@ The LP905456 holds 12.95 Wh, or about 11 Wh after boost losses. That gives **abo
 (the Adafruit 2500 mAh cell gave 1.5–2.2 h).
 
 Current limit: the pack is rated for 3 A continuous. A full-load CM5 peak (~9 W) pulls about 3 A from
-the cell, so set the TPS61088 current limit (ILIM resistor) to keep battery current at or below 3 A.
+the cell, so set the TPS61089 current limit (ILIM resistor) to keep battery current at or below 3 A.
 
 Fit: the pack sits as far forward as the screen allows (front face at z +1.9 mm, 0.5 mm behind the
 screen board's chips; back face at z −7.1 mm). That leaves a 3.4 mm gap in front of the back wall for the
@@ -179,8 +180,8 @@ All buttons are active-low with internal pull-ups. No RP2040 is needed.
 
 | Part | Side | Position (mm from board centre) | Notes |
 |---|---|---|---|
-| CM5 (2 × Hirose DF40C-100DS-0.4V) | back | (0, 10), 55 × 40 | 1.5 mm stack height; official cooler faces the grip vents |
-| Power section (BQ25895, TPS61088, inductors) | back | (-22, -17), 32 × 14 | Short, wide traces; thermal vias; power wires from the top board land here |
+| CM5 (2 × Amphenol 10164227-1001A1RLF) | back | (0, 10), 55 × 40 | Same sockets as the CM5 IO board; official cooler faces the grip vents |
+| Power section (BQ25895, TPS61089, inductors) | back | (-22, -17), 32 × 14 | Short, wide traces; thermal vias; power wires from the top board land here |
 | MAX98357A | back | (-3, -13) | Speaker wires to pads next to it |
 | PCM5102A | back | (8, -13) | |
 | ADS1015 | back | (16, -13) | Short traces to the stick modules |
@@ -197,9 +198,11 @@ All buttons are active-low with internal pull-ups. No RP2040 is needed.
 
 | Part | Manufacturer number | Qty |
 |---|---|---|
-| CM5 board-to-board connector | Hirose DF40C-100DS-0.4V(51) | 2 |
+| CM5 board-to-board connector | Amphenol 10164227-1001A1RLF (as CM5 IO board) | 2 |
 | Charger | TI BQ25895RTWR | 1 |
-| Boost | TI TPS61088RHLR | 1 |
+| Boost | TI TPS61089RNRR | 1 |
+| 5 V load switch | Vishay Si2333DDS + 2N7002 driver | 1 + 1 |
+| microSD power switch | Richtek RT9742GGJ5 (as CM5 IO board) | 1 |
 | 3.3 V buck | TI TLV62569DBVR | 1 |
 | Fuel gauge | Analog Devices MAX17048G+T10 | 1 |
 | Speaker amplifier | Analog Devices MAX98357AETE+T | 1 |

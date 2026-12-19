@@ -1,0 +1,4 @@
+(sym_lib_table
+  (version 7)
+  (lib (name "Cartridge")(type "KiCad")(uri "${KIPRJMOD}/Cartridge.kicad_sym")(options "")(descr "Cartridge Pocket symbols"))
+)
