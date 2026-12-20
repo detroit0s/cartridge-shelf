@@ -20,7 +20,10 @@ the microSD socket's shell pads at the board edge, where the card slot has to op
   land-pattern drawing (88 pads, 1.0 mm). **CHECK** the pin-1 corner on the real module before soldering.
 - **Slot footprint** from [Gekkio/gb-hardware](https://github.com/Gekkio/gb-hardware) (CC BY 4.0, Joonas Javanainen).
 - **Still to check with real parts:** the screen FPC's contact side, the module's height (3 mm assumed), and the
-  slot's body against the case. The cartridge-type switch needs a hole in the back shell.
+  slot's body against the case.
+- **Cartridge-type switch (SW3):** on the prototype it is not soldered onto the board: it sits in a pocket on the back
+  shell with its lever through a slot ("GB 5V | GBA 3.3V"), wired to SW3's three holes (left, middle, right to the
+  switch's left, middle, right pins). It still drives the hardware 5 V lock.
 - Routed with Freerouting 2.6.0 (autorouter), then a few edge fixes by script.
 
 ## Files and regenerating

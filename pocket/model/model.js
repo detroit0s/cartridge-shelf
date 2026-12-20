@@ -201,6 +201,7 @@ function buildPocket(THREE, opts = {}) {
     : /^C_/.test(p.fp) ? capTan : /NR-30xx/.test(p.fp) ? S('inductor', 0x33353b, { roughness: .6 }) : /PTS810/.test(p.fp) ? metal : chipBody;
   LAY.forEach(p => {
     const name = `${p.value} (${p.ref})`;
+    if (/Slide/.test(p.fp)) { box('Cartridge-type switch holes (wired to the switch on the back shell)', p.w * .8, 2.5, .1, gold, p.x, p.y, cbk - .05, 'board'); return; }
     if (p.pads) { box(name + ' solder pads', p.w, p.h, .1, gold, p.x, p.y, cbk - .05, 'board'); box(name + ' solder pads (front)', p.w, p.h, .1, gold, p.x, p.y, cbf + .05, 'board'); return; }
     const z = p.side === 'F' ? cbf + p.t / 2 : cbk - p.t / 2;
     box(name, p.w, p.h, p.t, matFor(p), p.x, p.y, z, 'board');
@@ -225,8 +226,15 @@ function buildPocket(THREE, opts = {}) {
       strips(v.map(([x, y]) => [x - .01, y, x + .01, y, .45]), cbf + .03, 'Vias (front)'); strips(v.map(([x, y]) => [x - .01, y, x + .01, y, .45]), cbk - .03, 'Vias (back)');
     } }
   const at = v => LAY.find(p => p.value.startsWith(v)) || { x: 0, y: 0 };
-  { const sw = at('Cartridge type switch'); const g = new THREE.ExtrudeGeometry(rr(12, 7, 2), { depth: .3, bevelEnabled: false });
-    mk('Hole in the back shell: reach the cartridge-type switch (GB 5 V / GBA 3.3 V)', g, hole, sw.x, sw.y, -ZF - .05, 'back').rotation.y = Math.PI; }
+  // cartridge-type slide switch mounted on the back shell, lever through a slot, 3 wires to its holes on the board
+  { const sw = at('Cartridge type switch'), wb = -ZF + 1.6;           // inner face of the back wall
+    const g = new THREE.ExtrudeGeometry(rr(6.4, 2.6, 1.2), { depth: .3, bevelEnabled: false });
+    mk('Slot in the back shell for the cartridge-type switch', g, hole, sw.x, sw.y, -ZF - .05, 'back').rotation.y = Math.PI;
+    mk('Back print: GB 5V / GBA 3.3V', new THREE.PlaneGeometry(14, 2.4), printMat(textCanvas('GB  5V  |  GBA  3.3V', 14, 2.4, 'rgba(60,62,68,.8)')), sw.x, sw.y - 3.4, -ZF - .02, 'back').rotation.y = Math.PI;
+    box('Cartridge-type slide switch (ESP1010, 10 x 6.5 x 2.5), in a pocket on the back shell', 10, 3.4, 4.2, blue, sw.x, sw.y, wb + 2.1, 'board');
+    box('Switch lever (pokes through the slot: GB / GBA)', 2, 1.6, 2.4, black, sw.x - 1.8, sw.y, wb - .4, 'board');
+    box('Printed switch pocket (part of the back shell)', 12, 5.4, 1.2, shell, sw.x, sw.y, wb + 4.8, 'back');
+    [-2.54, 0, 2.54].forEach((dx, i) => wire([[sw.x + dx, sw.y + 1.9, wb + 3.5], [sw.x + dx * .8, sw.y + 2.6, (wb + cbk) / 2], [sw.x + dx, sw.y, cbk - .2]], [0xd63a3a, 0xe0b030, 0x222222][i], .22, 'Cartridge-type switch wire ' + (i + 1))); }
   const padUSB = at('USB-C breakout'), padAmp = at('Amp module pads'), padBtn = at('Button pads'), padPwr = at('Power slide switch'), plug = at('Battery plug');
   // cartridge slot soldered onto the core board (as on the final Pocket)
   box('Cartridge slot, original Game Boy style (Silent Modding; size from footprint)', 62, 9, cbk - (CZ - 4), black, 0, 21.5, (cbk + CZ - 4) / 2, 'board');

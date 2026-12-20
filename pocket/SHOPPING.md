@@ -28,7 +28,7 @@ For the current design (core board v0.1, 3D model page "Hand-wired prototype"). 
 | 9 | Face buttons | **Push button 6 × 6 × 4.3** (D-pad ×4, A, B, Start, Select, Menu) | 6 × 6 × 4.3 | 9 (buy 10) | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x4.3mm-svart) |
 | 10 | Shoulders | **Right-angle push button 6 × 6 × 4.3** (L, R) | 6 × 6 × 4.3 | 2 | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x1mm-vinklad-svart) |
 | 11 | Button tops | **Game Boy Pocket button set** | — | 1 | US$2.35 UNVERIFIED | [Retromodding](https://retromodding.com/products/game-boy-pocket-buttons) |
-| 12 | Switches | **Slide switch SPDT 2.54 mm**: power + cartridge type (GB / GBA) | 10 × 6.5 × 2.5 | 2 | 11 SEK each | [Electrokit](https://www.electrokit.com/en/skjutomkopplare-1-pol-on-on-pcb-2.54mm-bla) |
+| 12 | Switches | **Slide switch SPDT 2.54 mm**: power + cartridge type (GB / GBA, mounted in the back shell and wired) | 10 × 6.5 × 2.5 | 2 | 11 SEK each | [Electrokit](https://www.electrokit.com/en/skjutomkopplare-1-pol-on-on-pcb-2.54mm-bla) |
 | 13 | Perfboard | **FR2 100 × 160 mm**, cut to 74 × 34 for the buttons | 1.6 thick | 1 | 69 SEK (~€6) | [Electrokit](https://www.electrokit.com/en/experimentkort-fr2-1-hal-100x160mm) |
 | 14 | Wire | **30 AWG silicone, 15 m**: black, red + one colour | Ø0.8 | 3 | 89 SEK each | [Electrokit](https://www.electrokit.com/en/kopplingstrad-awg30-silikon-15m-svart) |
 | — | Shell | Printed on your A1 mini (prototype back 21 mm) | 127.6 × 80.5 × 21 | — | filament | — |

@@ -32,8 +32,8 @@ Files (in `fab/`):
 
 - **JLCPCB (front side):** all 106 small parts: screen connector, charger, gauge, 3.3 V and 5 V supplies, backlight,
   level translators, button expander, resistors, capacitors, boot and reset buttons.
-- **You (back side):** the Waveshare ESP32-P4-Module, the cartridge slot, the microSD socket, the cartridge-type
-  switch, the battery socket; then the wires to the button perfboard, USB-C breakout, amp module and power switch.
+- **You (back side):** the Waveshare ESP32-P4-Module, the cartridge slot, the microSD socket, the battery socket;
+  the cartridge-type switch goes in the back shell, wired to its three holes (SW3); then the wires to the button perfboard, USB-C breakout, amp module and power switch.
 
 ## Notes
 
