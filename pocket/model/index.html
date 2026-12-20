@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartridge Pocket mini</title>
+<meta name="claude:search" content="Interactive 3D model of the Cartridge Pocket mini, a 20 mm thin handheld with a Game Boy Pocket's footprint with an ESP32-P4, a 3.5 inch screen behind a full-front lens and a slot for Game Boy, Game Boy Color and GBA cartridges. Rotate it, look inside and pull it apart.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0ec,#121417);--ink:light-dark(#16181c,#eef0f3);--mute:light-dark(#4d525a,#a7adb6);--line:light-dark(#d9d5ce,#2a2e35);--card:light-dark(#ffffff,#1a1d22);--berry:#b8395f;--teal:#2f9c7c;--stage:light-dark(#e4e1db,#0b0c0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(24px,3.2vw,32px);margin-bottom:14px}
+a{color:var(--berry)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:28px 0 14px}
+header p{margin:8px 0 0;color:var(--mute);max-width:72ch}
+.stage{background:var(--stage);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#view{height:min(64vh,600px);min-height:340px;cursor:grab;touch-action:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0}
+.bar span,.bar label,.bar output{color:var(--mute);font-size:14px;margin-right:2px}
+input[type=range]{width:min(320px,60vw);height:44px;accent-color:var(--berry)}
+button{font:500 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
+.sw{width:14px;height:14px;border-radius:50%;display:inline-block;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;font-weight:500;padding:5px 10px;border-radius:6px;white-space:nowrap;opacity:0;transition:opacity .12s;z-index:2}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:26px 0}
+.figs div{background:var(--card);padding:16px}
+.figs b{display:block;font:600 24px/1.15 Outfit,sans-serif}
+.figs small{color:var(--mute);font-size:13px}
+section{padding:22px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px}
+.card{background:var(--card);border:1px solid var(--line);padding:14px 16px}
+.card b{display:block;font-weight:600;margin-bottom:4px}.card p{margin:0;color:var(--mute);font-size:15px}
+ol.flow{margin:0;padding-left:22px;max-width:75ch}ol.flow li{margin:6px 0}
+.note{color:var(--mute);font-size:14px;margin-top:8px}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.files a{display:block;background:var(--card);border:1px solid var(--line);padding:14px;text-decoration:none;color:var(--ink)}
+.files a b{display:block;font-weight:500}.files a span{color:var(--mute);font-size:14px}
+footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header class="wrap">
+<h1>Cartridge Pocket mini</h1>
+<p>Our own handheld with a Game Boy Pocket's footprint, 5 mm thinner (20 mm): an ESP32-P4 that turns on instantly, a 3.5" screen behind a full-front glass lens, our own emulators, and a slot for your Game Boy, Game Boy Color and GBA cartridges. Drag to turn it, scroll or pinch to zoom, point at or tap a part to see its name.</p>
+</header>
+<div class="stage">
+<div class="wrap" style="position:relative">
+<div id="view" aria-label="3D model of the Cartridge Pocket mini"></div>
+<div id="load">Loading the 3D model…</div>
+<div id="tip" role="status"></div>
+<div class="bar" id="colours"><span>Colour</span></div>
+<div class="bar"><span>View</span>
+<button data-v="front34">Front ¾</button><button data-v="front">Front</button><button data-v="back34">Back ¾</button><button data-v="top">Top</button><button data-v="side">Side</button>
+<button id="carts" aria-pressed="true">Cartridge</button><button id="xray" aria-pressed="false">X-ray inside</button><button id="dims" aria-pressed="false">Dimensions</button><button id="spin" aria-pressed="false">Spin</button>
+</div>
+<div class="bar"><label for="boom">Explode</label><input id="boom" type="range" min="0" max="100" step="1" value="0"><output id="boomv">assembled</output></div>
+</div>
+</div>
+<main class="wrap">
+<div class="figs" id="figs"></div>
+<section>
+<h2>What's inside</h2>
+<div class="grid" id="parts"></div>
+</section>
+<section>
+<h2>Design files</h2>
+<div class="files" id="files"></div>
+<p class="note">The GitHub repository is private, so these links open only for its owner.</p>
+</section>
+</main>
+<footer class="wrap">Concept model, version 0.1. Outer size, screen, battery, cartridge and chip sizes are real; the shell details, buttons and board are our own design and not laid out yet. The example cartridge is a neutral stand-in at real size.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="model.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const figs = [['127.6 × 77.6 × 20 mm','Game Boy Pocket footprint, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
+$('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
+const parts = [
+ ['ESP32-P4 + 32 MB PSRAM','The brain: dual-core RISC-V up to 400 MHz with 32 MB of memory inside the chip. No operating system, so it is on in under a second.'],
+ ['3.5" 640 × 480 IPS panel','74.4 × 62.4 × 2.4 mm, filling the full width between 1.6 mm shell walls. Game Boy scales exactly ×3, GBA exactly ×2.'],
+ ['Full-front lens','One glass piece over the whole top of the front with a black printed border, so the screen looks borderless.'],
+ ['Cartridge slot','Top-loading on the back like the original Pocket; reads Game Boy, Game Boy Color and GBA cartridges. A switch feels the Game Boy notch and selects 5 V.'],
+ ['Battery','LiPo 103450, 2000 mAh, 50 × 34 × 10 mm, behind the board in the lower half.'],
+ ['Controls','D-pad, A/B, Start/Select, Menu, L/R shoulders on the top corners, power on the left side; aftermarket Pocket-size silicone pads underneath.']];
+$('parts').innerHTML = parts.map(([t,p]) => `<div class="card"><b>${esc(t)}</b><p>${esc(p)}</p></div>`).join('');
+const GH = 'https://github.com/detroit0s/cartridge-shelf/';
+const files = [['Pocket mini design',GH+'blob/handheld-android/pocket/POCKET.md','Decisions, parts with prices, emulator plan'],['3D model source',GH+'tree/handheld-android/pocket/model','model.js, this page, .glb exporter'],['Our emulator cores',GH+'tree/handheld-android/cores','Game Boy, NES, GBA and DS in Rust']];
+$('files').innerHTML = files.map(([t,u,s]) => `<a href="${esc(u)}" target="_blank" rel="noopener"><b>${esc(t)}</b><span>${esc(s)}</span></a>`).join('');
+
+const el = $('view');
+const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.outputEncoding = THREE.sRGBEncoding;
+ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = .95; ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+el.appendChild(ren.domElement);
+const scene = new THREE.Scene();
+if (THREE.RoomEnvironment) { const pm = new THREE.PMREMGenerator(ren); scene.environment = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture; }
+const cam = new THREE.PerspectiveCamera(28, 1, 1, 6000);
+const ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.minDistance = 120; ctl.maxDistance = 700;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, .35));
+const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(160, 300, 260); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, far: 900 }); scene.add(key);
+const rim = new THREE.DirectionalLight(0xcfe0ff, .7); rim.position.set(-320, 200, -360); scene.add(rim);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.ShadowMaterial({ opacity: .22 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -64.5; ground.receiveShadow = true; scene.add(ground);
+const model = buildPocket(THREE); scene.add(model);
+$('load').remove();
+const mats = {}; model.traverse(o => { if (o.material && o.material.name) mats[o.material.name] = o.material; });
+const inner = model.getObjectByName('inner'), cartG = model.getObjectByName('cartridge');
+const flaps = [];
+ const schemes = {
+ 'Chalk': { shell: [0xe4e0d8, 1], accent: 0xb8395f, button: 0x2c2e34, sw: '#e4e0d8' },
+ 'Graphite': { shell: [0x3a3d44, 1], accent: 0x5DCAA5, button: 0x1c1d21, sw: '#3a3d44' },
+ 'Berry': { shell: [0x8a2c4d, 1], accent: 0xf1efe8, button: 0x2c1520, sw: '#8a2c4d' },
+ 'Teal': { shell: [0x2f9c7c, 1], accent: 0xf1efe8, button: 0x153b31, sw: '#2f9c7c' },
+ 'Smoke clear': { shell: [0x59606b, .6], accent: 0xb8395f, button: 0x23252a, sw: '#59606b' },
+ 'Ice clear': { shell: [0xe9f1f7, .3], accent: 0x534AB7, button: 0x8b97a5, sw: '#dfe8ef' } };
+let cur = 'Chalk', xr = false, boom = 0, showCarts = true;
+model.traverse(o => { if (o.isMesh) o.userData.z0 = o.position.z; });
+const offsets = { lens: 60, controls: 46, front: 34, screen: 22, board: 0, battery: -20, back: -36, cart: -50 };
+const explode = t => { boom = t; model.traverse(o => { if (o.isMesh) o.position.z = o.userData.z0 + t * (offsets[o.userData.layer] || 0); }); apply(cur); $('boomv').textContent = t === 0 ? 'assembled' : Math.round(t * 100) + '%'; };
+$('boom').addEventListener('input', e => explode(e.target.value / 100));
+const dims = new THREE.Group(); dims.visible = false; scene.add(dims);
+const dimMat = new THREE.LineBasicMaterial({ color: 0xef9f27 });
+const seg = (a, b) => dims.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), dimMat));
+const tag = (t, p) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const q = cv.getContext('2d'); q.fillStyle = 'rgba(18,20,23,.85)'; q.fillRect(0, 8, 256, 48); q.fillStyle = '#ffb347'; q.font = '600 30px Inter, sans-serif'; q.textAlign = 'center'; q.fillText(t, 128, 43); const tx = new THREE.CanvasTexture(cv); tx.encoding = THREE.sRGBEncoding; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(30, 7.5, 1); s.position.set(...p); s.renderOrder = 10; dims.add(s); };
+seg([-38.8, -72, 13], [38.8, -72, 13]); seg([-38.8, -68, 13], [-38.8, -76, 13]); seg([38.8, -68, 13], [38.8, -76, 13]); tag('77.6 mm', [0, -80, 13]);
+seg([-48, -63.8, 13], [-48, 63.8, 13]); seg([-44, -63.8, 13], [-52, -63.8, 13]); seg([-44, 63.8, 13], [-52, 63.8, 13]); tag('127.6 mm', [-68, 0, 13]);
+seg([0, 72, 10], [0, 72, -10]); tag('20 mm', [0, 80, 0]);
+const tip = $('tip'), rc = new THREE.Raycaster(), ptr = new THREE.Vector2();
+const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const nice = n => n.replace(/ (pins|marking|label|resistors|capacitors|print|top|dimple)$/, m => /resistors|capacitors/.test(m) ? ' (small parts)' : '').replace(/ slot walls$/, ' slot').replace(/ slot guide$/, ' slot guide rail');
+const pickAt = (cx, cy) => {
+  const r = ren.domElement.getBoundingClientRect();
+  ptr.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ptr, cam);
+  const hits = rc.intersectObject(model, true).filter(h => shown(h.object) && !(xr && h.object.material.name === 'shell') && !/^(glass|lens print)$/.test(h.object.material.name));
+  const h = hits[0];
+  if (!h) { tip.style.opacity = 0; return; }
+  tip.textContent = nice(h.object.name);
+  const host = el.getBoundingClientRect();
+  tip.style.left = Math.min(cx - host.left + 14, host.width - tip.offsetWidth - 8) + 'px'; tip.style.top = (cy - host.top - 30) + 'px'; tip.style.opacity = 1;
+};
+let down = null, hideT;
+ctl.addEventListener('change', () => { if (!down) tip.style.opacity = 0; });
+ren.domElement.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons) pickAt(e.clientX, e.clientY); });
+ren.domElement.addEventListener('pointerleave', () => tip.style.opacity = 0);
+ren.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+ren.domElement.addEventListener('pointerup', e => { if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && e.pointerType !== 'mouse') { pickAt(e.clientX, e.clientY); clearTimeout(hideT); hideT = setTimeout(() => tip.style.opacity = 0, 2200); } down = null; });
+$('dims').onclick = e => { dims.visible = !dims.visible; e.currentTarget.setAttribute('aria-pressed', dims.visible); };
+const cb = $('colours');
+cb.insertAdjacentHTML('beforeend', Object.entries(schemes).map(([n, s]) => `<button data-c="${n}" aria-pressed="false"><span class="sw" style="background:${s.sw}"></span>${n}</button>`).join(''));
+function apply(k) {
+  cur = k; const s = schemes[k], sh = mats.shell, op = xr ? .1 : s.shell[1];
+  const lin = (m, hex) => m.color.set(hex).convertSRGBToLinear();
+  lin(sh, s.shell[0]); sh.opacity = op; sh.transparent = op < 1; sh.depthWrite = op >= 1; sh.needsUpdate = true;
+  lin(mats.accent, s.accent); lin(mats.button, s.button);
+  mats.opening.transparent = xr; mats.opening.opacity = xr ? .15 : 1; mats.opening.needsUpdate = true;
+  inner.visible = s.shell[1] < 1 || xr || boom > 0;
+  cartG.visible = showCarts; flaps.forEach(f => f.visible = !showCarts);
+  cb.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === k));
+}
+cb.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(b.dataset.c); });
+apply(cur);
+$('xray').onclick = e => { xr = !xr; apply(cur); e.currentTarget.setAttribute('aria-pressed', xr); };
+$('carts').onclick = e => { showCarts = !showCarts; apply(cur); e.currentTarget.setAttribute('aria-pressed', showCarts); };
+const views = { front34: [190, 90, 390, 4], front: [0, 6, 470, 4], back34: [-220, 110, -360, 4], top: [0, 440, 70, 30], side: [460, 20, 0, 4] };
+const setV = v => { const [x, y, z, ty] = views[v]; cam.position.set(x, y, z); ctl.target.set(0, ty, 0); ctl.update(); };
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setV(b.dataset.v));
+setV('front34');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('spin').onclick = e => { ctl.autoRotate = !ctl.autoRotate && !reduce; ctl.autoRotateSpeed = 2; e.currentTarget.setAttribute('aria-pressed', ctl.autoRotate); };
+const fit = () => { const w = el.clientWidth, h = el.clientHeight; ren.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+new ResizeObserver(fit).observe(el); fit();
+(function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+}
+</script>
+</body>
+</html>

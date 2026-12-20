@@ -49,12 +49,21 @@ remove what you don't need.
 
 Not needed: camera/display connectors, PCIe (unless you want M.2), Ethernet (optional).
 
-### The cartridge idea
+### Real cartridges (decided 2026-12-20)
 
-Make each game (or collection) a **USB stick inside a 3D-printed cartridge shell**, with a printed label.
-The top "slot" is a recessed USB-A port: push the cartridge in and it appears on the shelf within
-seconds (this already works). A later software step: if the cartridge holds exactly one game,
-start it straight away, like a real console.
+The console gets **slots for original Nintendo cartridges: Game Boy / GBA, NES, SNES and N64**. A small
+cartridge board with an RP2350 microcontroller reads the cartridge, the game appears on the shelf, and saves
+are written back to the cartridge. Design: [CARTRIDGE_READER.md](CARTRIDGE_READER.md).
+
+The earlier idea, USB sticks inside 3D-printed cartridge shells, still works for games you have as files.
+
+### Decisions so far (2026-12-20)
+
+- **Brain:** Raspberry Pi **CM5** (the 2GB Lite with Wi-Fi, CM5102000, was the pick for the handheld; for the
+  console 4 GB with eMMC is still an option, see stage 1).
+- **Our own controller**, designed in-house (sticks, D-pad, A/B/X/Y, shoulders, Start/Select, Home), to be designed.
+- **Cartridge slots** for Game Boy / GBA, NES, SNES and N64.
+- The handheld ([handheld/](handheld/)) continues in parallel as its own project.
 
 ### Case
 

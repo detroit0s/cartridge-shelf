@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Export Cartridge Pocket mini model</title></head>
+<body style="font:16px sans-serif;padding:24px">
+<p id="s">Building the model…</p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+<script src="model.js"></script>
+<script>
+{
+  const s = document.getElementById('s');
+  const model = buildPocket(THREE);
+  const scene = new THREE.Scene(); scene.add(model);
+  // export in metres (glTF convention), Y up
+  model.scale.setScalar(0.001);
+  new THREE.GLTFExporter().parse(scene, async glb => {
+    s.textContent = 'Exported ' + glb.byteLength + ' bytes, saving…';
+    const r = await fetch('/save?name=cartridge-pocket-mini.glb', { method: 'POST', body: glb });
+    s.textContent = r.ok ? 'Saved cartridge-pocket-mini.glb (' + glb.byteLength + ' bytes)' : 'Save failed: ' + r.status;
+    document.title = r.ok ? 'DONE ' + glb.byteLength : 'FAILED';
+  }, { binary: true, embedImages: true });
+}
+</script>
+</body>
+</html>

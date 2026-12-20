@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartridge Pocket: 2.5D shelf simulation</title>
+<meta name="claude:search" content="Simulation of the Cartridge Pocket mini's 2.5D game shelf on its 640 by 480 screen: game cases pre-rendered in 3D on the PC and animated on an ESP32-P4 using only image copies, scaling and blending. Browse, pull out and open games with the D-pad or keyboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0ec,#121417);--ink:light-dark(#16181c,#eef0f3);--mute:light-dark(#4d525a,#a7adb6);--line:light-dark(#d9d5ce,#2a2e35);--card:light-dark(#ffffff,#1a1d22);--berry:#b8395f;--teal:#2f9c7c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+h1,h2{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(28px,4.5vw,42px)}h2{font-size:22px;margin-bottom:10px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+header{padding:24px 0 10px}header p{margin:8px 0 0;color:var(--mute);max-width:75ch}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:24px;align-items:start;padding:16px 0 30px}
+@media(max-width:900px){.layout{grid-template-columns:minmax(0,1fr)}}
+.device{background:#e4e0d8;border-radius:22px;padding:18px 18px 22px;box-shadow:0 10px 40px rgba(0,0,0,.35);max-width:680px;margin:0 auto}
+.lens{background:#0c0c0e;border-radius:10px;padding:12px 12px 26px;position:relative}
+.lens::after{content:'CARTRIDGE  POCKET';position:absolute;left:0;right:0;bottom:6px;text-align:center;color:#c8ccd4;font:600 11px Inter,sans-serif;letter-spacing:.18em}
+canvas#screen{display:block;width:100%;aspect-ratio:4/3;background:#000;border-radius:2px}
+.pad{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 8px 0}
+.dpad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,46px)}
+.dpad button,.ab button,.sh button,.mid button{font:600 14px Inter,sans-serif;border:0;cursor:pointer;color:#eee;touch-action:manipulation}
+.dpad button{background:#2c2e34;border-radius:6px}
+.dpad button:nth-child(1){grid-column:2;grid-row:1}.dpad button:nth-child(2){grid-column:1;grid-row:2}.dpad button:nth-child(3){grid-column:3;grid-row:2}.dpad button:nth-child(4){grid-column:2;grid-row:3}
+.ab{display:flex;gap:14px;align-items:center}.ab button{width:56px;height:56px;border-radius:50%;background:#b8395f}
+.ab button:first-child{margin-top:28px}
+.sh{display:flex;justify-content:space-between;padding:0 4px 12px}.sh button{background:#2c2e34;border-radius:8px;min-width:64px;height:34px}
+.mid{display:flex;gap:10px;justify-content:center;padding-top:12px}.mid button{background:#3a3c42;border-radius:12px;height:28px;padding:0 14px;font-size:12px}
+button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.panel{background:var(--card);border:1px solid var(--line);padding:16px}
+.panel+.panel{margin-top:14px}
+.stat{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}.stat:last-child{border:0}
+.stat b{font-variant-numeric:tabular-nums;font-weight:600}
+.panel p,.panel li{font-size:14px;color:var(--mute);margin:6px 0}
+.panel ul{margin:0;padding-left:18px}
+.keys{font-size:13px;color:var(--mute)}
+kbd{font:12px Inter,sans-serif;border:1px solid var(--line);border-radius:4px;padding:1px 5px;background:var(--card)}
+#sheet{display:flex;flex-wrap:wrap;gap:2px;margin-top:8px}#sheet canvas{width:30px;height:38px;background:#222;border-radius:2px}
+.tog{font:500 13px Inter,sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:16px;padding:6px 12px;cursor:pointer;margin-top:8px}
+.tog[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+</head>
+<body>
+<header class="wrap">
+<h1>Cartridge Pocket: the 2.5D shelf</h1>
+<p>A simulation of the Pocket mini's 640 × 480 screen. Your PC renders every game case in 3D once, when you sync; the Pocket's ESP32-P4 then only copies, scales and blends those pictures, which is exactly what its 2D engine can do. Use the buttons, or the keyboard: <kbd>←</kbd><kbd>→</kbd> browse, <kbd>Enter</kbd> A, <kbd>Backspace</kbd> B, <kbd>Q</kbd><kbd>E</kbd> shoulders.</p>
+</header>
+<div class="wrap layout">
+<div>
+<div class="device">
+<div class="sh"><button id="bL" aria-label="L shoulder">L</button><button id="bR" aria-label="R shoulder">R</button></div>
+<div class="lens"><canvas id="screen" width="640" height="480" aria-label="Pocket screen showing the game shelf" role="img"></canvas></div>
+<div class="pad">
+<div class="dpad"><button id="bU" aria-label="Up">▲</button><button id="bLeft" aria-label="Left">◀</button><button id="bRight" aria-label="Right">▶</button><button id="bD" aria-label="Down">▼</button></div>
+<div class="ab"><button id="bB" aria-label="B">B</button><button id="bA" aria-label="A">A</button></div>
+</div>
+<div class="mid"><button id="bSel">SELECT</button><button id="bIns">INSERT CARTRIDGE</button><button id="bStart">START</button></div>
+</div>
+</div>
+<div>
+<div class="panel">
+<h2>What the ESP32-P4 does</h2>
+<div class="stat"><span>Frame rate (this page)</span><b id="sFps">–</b></div>
+<div class="stat"><span>Image copies this frame</span><b id="sBlits">–</b></div>
+<div class="stat"><span>Pixels moved this frame</span><b id="sPix">–</b></div>
+<div class="stat"><span>Pictures in memory</span><b id="sMem">–</b></div>
+<div class="stat"><span>Real 3D drawn on the Pocket</span><b>none</b></div>
+<p>Every frame is built from whole pictures only: copy, scale, fade. The P4's PPA engine does those in hardware; turning and opening a case are pre-rendered steps, not 3D.</p>
+<button class="tog" id="tShow" aria-pressed="false">Show the picture boxes</button>
+</div>
+<div class="panel">
+<h2>What your PC renders when you sync</h2>
+<div class="stat"><span>Games on the shelf</span><b id="sGames">–</b></div>
+<div class="stat"><span>Pictures per game</span><b>15 (9 turning, 6 opening)</b></div>
+<div class="stat"><span>Size per picture (RGB565)</span><b id="sSize">–</b></div>
+<div class="stat"><span>Total on the microSD card</span><b id="sTotal">–</b></div>
+<div class="stat"><span>Render time on this computer</span><b id="sTime">–</b></div>
+<div id="sheet" aria-label="Pre-rendered pictures of the selected game"></div>
+<p>Only the selected game's 15 pictures and every game's spine are kept in the P4's 32 MB of memory; the rest wait on the microSD card.</p>
+</div>
+<div class="panel">
+<h2>Try</h2>
+<ul>
+<li>◀ ▶ slide along the shelf; the case in the middle pulls out and turns to show its cover.</li>
+<li>A opens the case; A again starts the game; B goes back.</li>
+<li>L / R switch between All, Game Boy, Game Boy Color, GBA and NES.</li>
+<li>Insert cartridge: a new game slides onto the shelf, as when you push a cartridge into the slot.</li>
+</ul>
+</div>
+</div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const FONT = '"Press Start 2P", Consolas, monospace';
+// same banner colours as the PC shelf (app/gfx.js)
+const BANNER = { nes: ['#1a1a1a', '#e8e8e8'], gb: ['#8b8b96', '#2a2a6e'], gbc: ['#5b3fa8', '#ffe14d'], gba: ['#3a2f9e', '#ffffff'] };
+const SYS = { gb: 'GAME BOY', gbc: 'GAME BOY COLOR', gba: 'GAME BOY ADVANCE', nes: 'NES' };
+const SHELL = { gb: '#9a9aa2', gbc: '#7d63c9', gba: '#4a4f9e', nes: '#8e9095' };
+// our own made-up titles (stand-ins for your library)
+let games = [
+ ['Pixel Quest', 'gbc', '#2e86de'], ['Moss Knight', 'gb', '#27ae60'], ['Star Courier', 'gba', '#8e44ad'], ['Turbo Tanuki', 'nes', '#e67e22'],
+ ['Lantern Bay', 'gba', '#16a085'], ['Brick Wizard', 'gb', '#c0392b'], ['Comet Cup', 'gbc', '#f1c40f'], ['Deep Owl', 'nes', '#2c3e50'],
+ ['Kite Runner 64', 'gba', '#d35400'], ['Puzzle Pond', 'gbc', '#1abc9c'], ['Iron Hedge', 'nes', '#7f8c8d'], ['Sky Ferry', 'gb', '#3498db'],
+ ['Neon Bakery', 'gba', '#e84393'], ['Rocket Mole', 'gbc', '#6c5ce7']].map(([name, sys, art]) => ({ name, sys, art }));
+const extra = { name: 'Cartridge in slot', sys: 'gbc', art: '#00b894', inserted: true };
+
+// ------------------------------------------------------------ "PC sync": render every case in 3D
+const FW = 240, FH = 300, NT = 9, NO = 6;          // frame size, turn steps, open steps
+const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+ren.setSize(FW, FH); ren.outputEncoding = THREE.sRGBEncoding; ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(ren).fromScene(new THREE.RoomEnvironment(), .04).texture;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404050, .5));
+const key = new THREE.DirectionalLight(0xffffff, 1.2); key.position.set(3, 5, 6); scene.add(key);
+const cam = new THREE.PerspectiveCamera(22, FW / FH, .1, 100); cam.position.set(0, .4, 15); cam.lookAt(0, 0, 0);
+const CW = 3.6, CH = 5.0, CD = .62;                // case size, as on the PC shelf
+const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t; };
+function coverArt(q, w, h, g) {
+  const gr = q.createLinearGradient(0, 0, w, h); gr.addColorStop(0, g.art); gr.addColorStop(1, '#111'); q.fillStyle = gr; q.fillRect(0, 0, w, h);
+  let s = 0; for (const ch of g.name) s = (s * 31 + ch.charCodeAt(0)) % 9973;
+  for (let i = 0; i < 9; i++) { s = (s * 16807) % 2147483647; q.fillStyle = `rgba(255,255,255,${.06 + (s % 7) / 70})`; q.beginPath(); q.arc((s % w), ((s >> 3) % h), 20 + (s % 60), 0, 7); q.fill(); }
+  q.fillStyle = '#fff'; q.font = `20px ${FONT}`; q.textAlign = 'center'; const words = g.name.split(' ');
+  words.forEach((wd, i) => q.fillText(wd.toUpperCase(), w / 2, h * .62 + i * 30));
+}
+function makeCase(g) {
+  const grp = new THREE.Group(), [band, ink] = BANNER[g.sys];
+  const caseMat = new THREE.MeshPhysicalMaterial({ color: 0x15151a, roughness: .35, clearcoat: .6 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(CW, CH, CD * .5), caseMat); back.position.z = -CD * .25; grp.add(back);
+  const spine = tex(800, 100, (q, w, h) => { q.fillStyle = band; q.fillRect(0, 0, w, h); q.fillStyle = ink; q.font = `26px ${FONT}`; q.textBaseline = 'middle'; q.fillText(g.name, 30, h / 2 + 2); q.textAlign = 'right'; q.font = `16px ${FONT}`; q.fillText({ gb: 'POCKET', gbc: 'COLOR', gba: 'ADVANCE', nes: '8-BIT' }[g.sys], w - 26, h / 2 + 2); });
+  const sp = new THREE.Mesh(new THREE.PlaneGeometry(CH - .1, CD - .06), new THREE.MeshStandardMaterial({ map: spine, roughness: .45 }));
+  sp.rotation.set(0, Math.PI / 2, Math.PI / 2); sp.position.x = CW / 2 + .003; grp.add(sp);
+  // inside: tray and the cartridge
+  const tray = new THREE.Mesh(new THREE.PlaneGeometry(CW - .2, CH - .2), new THREE.MeshStandardMaterial({ color: 0x22222a, roughness: .6 })); tray.position.z = .01; grp.add(tray);
+  const cart = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.3, .18), new THREE.MeshPhysicalMaterial({ color: SHELL[g.sys], roughness: .45, clearcoat: .3 })); cart.position.set(0, -.2, .1); grp.add(cart);
+  const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.4), new THREE.MeshStandardMaterial({ map: tex(256, 224, (q, w, h) => coverArt(q, w, h, g)) })); lab.position.set(0, -.05, .2); grp.add(lab);
+  // lid, hinged on the left edge
+  const pivot = new THREE.Group(); pivot.position.set(-CW / 2, 0, CD * .25); grp.add(pivot);
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(CW, CH, CD * .5), caseMat); lid.position.x = CW / 2; pivot.add(lid);
+  const cover = new THREE.Mesh(new THREE.PlaneGeometry(CW - .12, CH - .12), new THREE.MeshStandardMaterial({ map: tex(360, 500, (q, w, h) => { q.fillStyle = band; q.fillRect(0, 0, w, 60); coverArt(q.canvas.getContext('2d'), w, h, g); q.fillStyle = band; q.fillRect(0, 0, w, 60); q.fillStyle = ink; q.font = `16px ${FONT}`; q.textBaseline = 'middle'; q.textAlign = 'left'; q.fillText(SYS[g.sys], 18, 32); }), roughness: .5 }));
+  cover.position.set(CW / 2, 0, CD * .25 + .002); pivot.add(cover);
+  return { grp, pivot };
+}
+const snap = () => { const c = document.createElement('canvas'); c.width = FW; c.height = FH; c.getContext('2d').drawImage(ren.domElement, 0, 0); return c; };
+function renderGame(g) {
+  const { grp, pivot } = makeCase(g); scene.add(grp);
+  g.turn = []; g.open = [];
+  for (let k = 0; k < NT; k++) { const t = k / (NT - 1); grp.rotation.y = -Math.PI / 2 * (1 - t) + .12 * Math.sin(t * Math.PI); ren.render(scene, cam); g.turn.push(snap()); }
+  grp.rotation.y = 0;
+  for (let k = 0; k < NO; k++) { pivot.rotation.y = -1.9 * (k + 1) / NO; ren.render(scene, cam); g.open.push(snap()); }
+  scene.remove(grp);
+}
+// backdrop: wall and wooden shelf, also rendered once
+function renderBackdrop() {
+  const r2 = new THREE.WebGLRenderer({ antialias: true }); r2.setSize(640, 480); r2.outputEncoding = THREE.sRGBEncoding; r2.toneMapping = THREE.ACESFilmicToneMapping;
+  const sc = new THREE.Scene(); sc.environment = scene.environment;
+  sc.add(new THREE.HemisphereLight(0xffffff, 0x303040, .5)); const l = new THREE.PointLight(0xffe2c0, 1.4, 40); l.position.set(0, 6, 6); sc.add(l);
+  const wall = new THREE.Mesh(new THREE.PlaneGeometry(40, 30), new THREE.MeshStandardMaterial({ color: 0x1e2433, roughness: .9 })); wall.position.z = -3; sc.add(wall);
+  const wood = tex(512, 64, (q, w, h) => { q.fillStyle = '#7a5434'; q.fillRect(0, 0, w, h); for (let i = 0; i < 40; i++) { q.strokeStyle = `rgba(40,20,5,${.1 + Math.random() * .15})`; q.beginPath(); q.moveTo(0, Math.random() * h); q.bezierCurveTo(w / 3, Math.random() * h, w * 2 / 3, Math.random() * h, w, Math.random() * h); q.stroke(); } });
+  const plank = new THREE.Mesh(new THREE.BoxGeometry(30, .5, 3), new THREE.MeshStandardMaterial({ map: wood, roughness: .7 })); plank.position.set(0, -2.05, -.9); sc.add(plank);
+  const c2 = new THREE.PerspectiveCamera(40, 4 / 3, .1, 100); c2.position.set(0, .6, 9); c2.lookAt(0, -.2, 0);
+  r2.render(sc, c2); const c = document.createElement('canvas'); c.width = 640; c.height = 480; c.getContext('2d').drawImage(r2.domElement, 0, 0); r2.dispose(); return c;
+}
+const t0 = performance.now();
+const backdrop = renderBackdrop();
+games.forEach(renderGame); renderGame(extra);
+const renderMs = performance.now() - t0;
+$('sGames').textContent = games.length;
+const frameKB = FW * FH * 2 / 1024;
+$('sSize').textContent = `${FW} × ${FH} px, ${frameKB.toFixed(0)} KB`;
+$('sTotal').textContent = `${(games.length * (NT + NO) * frameKB / 1024).toFixed(1)} MB`;
+$('sTime').textContent = `${(renderMs / 1000).toFixed(2)} s`;
+// shadow under a pulled-out case
+const shadow = document.createElement('canvas'); shadow.width = 200; shadow.height = 40;
+{ const q = shadow.getContext('2d'), g = q.createRadialGradient(100, 20, 4, 100, 20, 100); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); q.fillStyle = g; q.scale(1, .2); q.fillRect(0, 0, 200, 200); }
+
+// ------------------------------------------------------------ the Pocket: 2D only
+const scr = $('screen'), q = scr.getContext('2d');
+const tabs = ['ALL', 'GB', 'GBC', 'GBA', 'NES'], tabSys = [null, 'gb', 'gbc', 'gba', 'nes'];
+let tab = 0, list = games.slice(), sel = 0, scroll = 0, pull = 0, open = 0, mode = 'shelf', fade = 0, toast = 0, showBoxes = false;
+let blits = 0, pix = 0;
+const blit = (img, x, y, w, h, a = 1) => { q.globalAlpha = a; q.drawImage(img, x, y, w, h); q.globalAlpha = 1; blits++; pix += Math.round(w * h); if (showBoxes) { q.strokeStyle = 'rgba(93,202,165,.7)'; q.lineWidth = 1; q.strokeRect(x + .5, y + .5, w - 1, h - 1); } };
+const text = (s, x, y, size, col, align = 'left') => { q.font = `${size}px ${FONT}`; q.fillStyle = col; q.textAlign = align; q.textBaseline = 'alphabetic'; q.fillText(s, x, y); };
+const refilter = keep => { const cur = list[sel]; list = games.filter(g => !tabSys[tab] || g.sys === tabSys[tab]); sel = keep && list.includes(cur) ? list.indexOf(cur) : 0; scroll = sel; };
+const SHELF_Y = 352, SCALE = .62, SPINE = 22;       // shelf top line, spine scale, spine pitch on screen
+function draw(dt) {
+  blits = 0; pix = 0;
+  // ease towards the targets
+  scroll += (sel - scroll) * Math.min(1, dt * 12);
+  const pullT = mode === 'shelf' || mode === 'open' || mode === 'start' ? 1 : 0;
+  pull += ((Math.abs(sel - scroll) < .35 ? pullT : 0) - pull) * Math.min(1, dt * 9);
+  open += ((mode === 'open' || mode === 'start' ? 1 : 0) - open) * Math.min(1, dt * 7);
+  blit(backdrop, 0, 0, 640, 480);
+  // spines on the shelf (frame 0 = spine facing us)
+  const fw = FW * SCALE, fh = FH * SCALE, cx = 320, gap = 120 * pull;
+  for (let i = 0; i < list.length; i++) {
+    if (i === sel && pull > .02) continue;
+    const off = (i - scroll) * SPINE + (i < sel ? -gap : i > sel ? gap : 0);
+    const x = cx + off - fw / 2; if (x < -fw || x > 640) continue;
+    blit(list[i].turn[0], x, SHELF_Y - fh, fw, fh);
+  }
+  // the selected case: slides up and forward, turns (pre-rendered steps), opens
+  const g = list[sel];
+  if (g && pull > .02) {
+    const s = SCALE + (.95 - SCALE) * pull, w = FW * s, h = FH * s, x = cx + (sel - scroll) * SPINE - w / 2, y = SHELF_Y - h - 4 * pull;
+    blit(shadow, cx - w * .45, SHELF_Y - 10, w * .9, 22, .8 * pull);
+    const frame = open > .05 ? g.open[Math.min(NO - 1, Math.round(open * (NO - 1)))] : g.turn[Math.min(NT - 1, Math.round(pull * (NT - 1)))];
+    blit(frame, x, y, w, h);
+  }
+  // top bar
+  q.fillStyle = 'rgba(10,12,18,.75)'; q.fillRect(0, 0, 640, 40);
+  text('CARTRIDGE', 16, 27, 12, '#eef0f3');
+  tabs.forEach((t, i) => { const x = 210 + i * 62; if (i === tab) { q.fillStyle = '#b8395f'; q.fillRect(x - 6, 10, t.length * 11 + 12, 22); } text(t, x, 27, 10, i === tab ? '#fff' : '#9aa1ad'); });
+  text('12:30', 600, 27, 10, '#9aa1ad', 'right'); q.fillStyle = '#5DCAA5'; q.fillRect(608, 16, 18, 10);
+  // bottom: title and hints
+  q.fillStyle = 'rgba(10,12,18,.8)'; q.fillRect(0, 404, 640, 76);
+  if (g) { text(g.name.toUpperCase(), 320, 432, 14, '#eef0f3', 'center'); text(SYS[g.sys] + (g.inserted ? '  ·  IN THE SLOT' : ''), 320, 454, 8, g.inserted ? '#5DCAA5' : '#9aa1ad', 'center'); }
+  text(mode === 'open' ? 'A PLAY   B CLOSE' : mode === 'start' ? '' : '◀ ▶ BROWSE   A OPEN   L R SHELF', 320, 474, 7, '#6d7482', 'center');
+  // starting a game: fade to black, then a stand-in for the emulator
+  if (mode === 'start') {
+    fade = Math.min(1, fade + dt * 1.6); q.fillStyle = `rgba(0,0,0,${fade})`; q.fillRect(0, 0, 640, 480);
+    if (fade >= 1) { text('NOW PLAYING', 320, 200, 16, '#eef0f3', 'center'); text(g.name.toUpperCase(), 320, 240, 12, g.art, 'center'); text('(the emulator runs here)   B  BACK TO THE SHELF', 320, 300, 7, '#6d7482', 'center'); }
+  } else fade = 0;
+  if (toast > 0) { toast -= dt; const a = Math.min(1, toast * 2); q.globalAlpha = a; q.fillStyle = '#0f3d31'; q.fillRect(150, 56, 340, 34); text('CARTRIDGE INSERTED', 320, 79, 10, '#5DCAA5', 'center'); q.globalAlpha = 1; }
+}
+// controls
+const act = k => {
+  if (mode === 'start') { if (k === 'B') mode = 'shelf'; return; }
+  if (mode === 'open') { if (k === 'A') mode = 'start'; else if (k === 'B') mode = 'shelf'; return; }
+  if (k === 'LEFT' && sel > 0) sel--; else if (k === 'RIGHT' && sel < list.length - 1) sel++;
+  else if (k === 'A' && list[sel]) mode = 'open';
+  else if (k === 'L') { tab = (tab + tabs.length - 1) % tabs.length; refilter(true); } else if (k === 'R') { tab = (tab + 1) % tabs.length; refilter(true); }
+  else if (k === 'INSERT') { if (!games.includes(extra)) games.unshift(extra); tab = 0; refilter(false); sel = 0; scroll = 6; toast = 2.2; }
+  else if (k === 'START') { tab = 0; refilter(false); }
+};
+const bind = (id, k) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); act(k); }); };
+bind('bLeft', 'LEFT'); bind('bRight', 'RIGHT'); bind('bU', 'UP'); bind('bD', 'DOWN'); bind('bA', 'A'); bind('bB', 'B'); bind('bL', 'L'); bind('bR', 'R'); bind('bIns', 'INSERT'); bind('bStart', 'START'); bind('bSel', 'SELECT');
+addEventListener('keydown', e => { const k = { ArrowLeft: 'LEFT', ArrowRight: 'RIGHT', ArrowUp: 'UP', ArrowDown: 'DOWN', Enter: 'A', z: 'A', Backspace: 'B', x: 'B', Escape: 'B', q: 'L', e: 'R', i: 'INSERT' }[e.key]; if (k) { e.preventDefault(); act(k); } });
+$('tShow').onclick = e => { showBoxes = !showBoxes; e.currentTarget.setAttribute('aria-pressed', showBoxes); };
+// stats + sprite sheet of the selected game
+let last = performance.now(), fpsN = 0, fpsT = 0, shownSel = null;
+function loop(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  draw(dt);
+  fpsN++; fpsT += dt; if (fpsT > .5) { $('sFps').textContent = Math.round(fpsN / fpsT) + ' fps'; fpsN = 0; fpsT = 0; }
+  $('sBlits').textContent = blits; $('sPix').textContent = (pix / 1000).toFixed(0) + 'k';
+  const inMem = list.length + (NT + NO) + 2; $('sMem').textContent = `${inMem} (${((list.length * FW * 40 + (NT + NO) * FW * FH + 640 * 480) * 2 / 1048576).toFixed(1)} MB)`;
+  if (list[sel] !== shownSel) { shownSel = list[sel]; const sh = $('sheet'); sh.innerHTML = ''; if (shownSel) [...shownSel.turn, ...shownSel.open].forEach(c => { const m = document.createElement('canvas'); m.width = 60; m.height = 75; m.getContext('2d').drawImage(c, 0, 0, 60, 75); sh.appendChild(m); }); }
+  requestAnimationFrame(loop);
+}
+document.fonts.ready.then(() => requestAnimationFrame(loop));
+}
+</script>
+</body>
+</html>
