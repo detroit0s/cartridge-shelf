@@ -27,6 +27,7 @@ button{font:500 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radi
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
 .sw{width:14px;height:14px;border-radius:50%;display:inline-block;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;font-weight:500;padding:5px 10px;border-radius:6px;white-space:nowrap;opacity:0;transition:opacity .12s;z-index:2}
 #load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:26px 0}
 .figs div{background:var(--card);padding:16px}
@@ -55,12 +56,13 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <body>
 <header class="wrap">
 <h1>Cartridge handheld, the one we're building</h1>
-<p>A Switch Lite-sized retro console in a clear shell: Raspberry Pi 5 behind a 5.5" 2K screen, two batteries in the grips, our own Cartridge OS. Drag to turn it, pinch or scroll to zoom.</p>
+<p>A Switch Lite-sized retro console in a clear shell: Raspberry Pi 5 behind a 5.5" 2K screen, two batteries in the grips, our own Cartridge OS. Drag to turn it, pinch or scroll to zoom, point at or tap a part to see its name.</p>
 </header>
 <div class="stage">
 <div class="wrap" style="position:relative">
 <div id="view" aria-label="3D model of the Cartridge handheld"></div>
 <div id="load">Loading the 3D model…</div>
+<div id="tip" role="status"></div>
 <div class="bar" id="colours"><span>Colour</span></div>
 <div class="bar"><span>View</span>
 <button data-v="front34">Front ¾</button><button data-v="front">Front</button><button data-v="back34">Back ¾</button><button data-v="top">Top</button><button data-v="side">Side</button>
@@ -183,6 +185,33 @@ seg([-103, -54, 0], [103, -54, 0]); seg([-103, -50, 0], [-103, -58, 0]); seg([10
 seg([-114, -44, 0], [-114, 44, 0]); seg([-110, -44, 0], [-118, -44, 0]); seg([-110, 44, 0], [-118, 44, 0]); tag('88 mm', [-134, 0, 0]);
 seg([0, 52, 13], [0, 52, -13]); tag('26 mm', [0, 60, 0]);
 seg([88, 52, 13], [88, 52, -21]); tag('32 mm grip', [96, 66, -4]);
+const tip = $('tip'), rc = new THREE.Raycaster(), ptr = new THREE.Vector2();
+const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+const nice = n => /^(Shell body|Left grip$|Right grip$)/.test(n) ? 'Clear resin shell' :
+  /^18650/.test(n) ? '18650 battery, 3500 mAh' :
+  n.replace(/ (well ring|grip ring|skirt|shaft|cap|dish|ring|well|light|dot|label|print|arrow|dimple)$/, '');
+const pickAt = (cx, cy) => {
+  const r = ren.domElement.getBoundingClientRect();
+  ptr.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ptr, cam);
+  const hits = rc.intersectObject(model, true).filter(h => shown(h.object) && !/glass|reflection|seam|screen/.test(h.object.material.name));
+  const h = hits.find(x => x.object.material.name !== 'shell') || hits[0];
+  if (!h) { tip.style.opacity = 0; return; }
+  tip.textContent = nice(h.object.name);
+  const host = el.getBoundingClientRect();
+  tip.style.left = Math.min(cx - host.left + 14, host.width - tip.offsetWidth - 8) + 'px';
+  tip.style.top = (cy - host.top - 30) + 'px'; tip.style.opacity = 1;
+};
+let down = null, hideT;
+ctl.addEventListener('change', () => { if (!down) tip.style.opacity = 0; });
+ren.domElement.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && !e.buttons) pickAt(e.clientX, e.clientY); });
+ren.domElement.addEventListener('pointerleave', () => tip.style.opacity = 0);
+ren.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+ren.domElement.addEventListener('pointerup', e => {
+  if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6 && e.pointerType !== 'mouse') {
+    pickAt(e.clientX, e.clientY); clearTimeout(hideT); hideT = setTimeout(() => tip.style.opacity = 0, 2200);
+  }
+  down = null;
+});
 $('dims').onclick = e => { dims.visible = !dims.visible; e.currentTarget.setAttribute('aria-pressed', dims.visible); };
 const cb = $('colours');
 cb.insertAdjacentHTML('beforeend', Object.entries(schemes).map(([n, s]) => `<button data-c="${n}" aria-pressed="false"><span class="sw" style="background:${s.sw}"></span>${n}</button>`).join(''));

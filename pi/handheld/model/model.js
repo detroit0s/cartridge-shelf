@@ -76,6 +76,14 @@ function buildHandheld(THREE) {
   const frameS = rr(LW + 3, LH + 3, 7.5); frameS.holes.push(rr(LW + .4, LH + .4, 6.2, new THREE.Path()));
   mk('Lens frame', ext(frameS, .35, .25, 3), P('lens frame', 0x0d0e10, { roughness: .25, clearcoat: 1, clearcoatRoughness: .1 }), 0, 0, Z - .1);
   mk('Glass', new THREE.PlaneGeometry(LW, LH), P('glass', 0xffffff, { transparent: true, opacity: .06, roughness: 0, clearcoat: 1, clearcoatRoughness: 0 }), 0, 0, Z + .95);
+  // soft diagonal reflection on the glass
+  const gl = document.createElement('canvas'); gl.width = 512; gl.height = 288; const gq = gl.getContext('2d');
+  const gr = gq.createLinearGradient(0, 0, 512, 288);
+  gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.18, 'rgba(255,255,255,.10)'); gr.addColorStop(.26, 'rgba(255,255,255,.02)');
+  gr.addColorStop(.32, 'rgba(255,255,255,.07)'); gr.addColorStop(.42, 'rgba(255,255,255,0)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  gq.fillStyle = gr; gq.fillRect(0, 0, 512, 288);
+  const glare = new THREE.MeshBasicMaterial({ map: canvasTex(gl), transparent: true, depthWrite: false }); glare.name = 'glass reflection';
+  mk('Glass reflection', new THREE.PlaneGeometry(LW, LH), glare, 0, 0, Z + .97);
 
   const ring = P('well ring', 0x15161a, { roughness: .5, transparent: true, opacity: .5 });
   const addWell = (n, x, y, r) => { mk(n + ' well', new THREE.CircleGeometry(r, 48), well, x, y, Z + .02); mk(n + ' well ring', new THREE.TorusGeometry(r, .45, 10, 64), ring, x, y, Z + .05); };
@@ -115,6 +123,15 @@ function buildHandheld(THREE) {
     mk(t + ' print', new THREE.PlaneGeometry(w, w / 4), m, x, y, Z + .03);
   };
   printed('SELECT', -76, 31.6, 11); printed('START', 76, 31.6, 11); printed('MENU', -80, -32.2, 9); printed('HOME', 80, -32.2, 9);
+  // shoulder prints: L1/R1 on the front corners, L2/R2 on the back next to the triggers
+  printed('L1', -88, 38, 6); printed('R1', 88, 38, 6);
+  const backPrint = (t, x, y) => {
+    const cv = document.createElement('canvas'); cv.width = 160; cv.height = 40; const q = cv.getContext('2d');
+    q.fillStyle = 'rgba(205,210,218,.75)'; q.font = '600 26px sans-serif'; q.textAlign = 'center'; q.fillText(t, 80, 30);
+    const m = new THREE.MeshBasicMaterial({ map: canvasTex(cv), transparent: true }); m.name = 'print ' + t;
+    mk(t + ' print', new THREE.PlaneGeometry(8, 2), m, x, y, Math.min(-13.08, gz(x, y) - .12)).rotation.y = Math.PI;
+  };
+  backPrint('L2', -64, 40); backPrint('R2', 64, 40);
   const hg = new THREE.CylinderGeometry(2.8, 2.8, 1.2, 40); hg.rotateX(Math.PI / 2); mk('Home', hg, rubber, 80, -37, Z + .6);
   mk('Home light', new THREE.TorusGeometry(3.4, .3, 10, 48), glow, 80, -37, Z + .1);
   mk('Menu', ext(rr(5, 5, 1.4), .8, .5, 4), rubber, -80, -37, Z + .1);
@@ -187,7 +204,7 @@ function buildHandheld(THREE) {
   ib('Headphone jack body', 6, 12, 5, chip, -28, 38, -4.5);
   // assembly layers, for exploded views (exported to glTF as extras)
   const layerOf = n =>
-    /^(Screw|Label plate|Back logo|Rubber foot|Seam|Vent|Speaker slot)/.test(n) ? 'shell' :
+    /^(Screw|Label plate|Back logo|Rubber foot|Seam|Vent|Speaker slot|L2 print|R2 print)/.test(n) ? 'shell' :
     /^(Screen|Glass|Lens)/.test(n) ? 'lens' :
     /18650|Cell holder|Battery wire/.test(n) ? 'battery' :
     /Raspberry|RP1|RAM|header|ribbon|Cooler|HDMI cable/i.test(n) ? 'pi' :
