@@ -5,7 +5,8 @@
 // Every mesh has userData.layer (lens, front, controls, screen, board, battery, back, cart).
 // Real sizes: Newhaven NHD-3.5-640480EF-MSXP panel 76.9 x 63.9 x 3.2 (active 70.08 x 52.56), LiPo 103450
 // 50 x 34 x 10, Game Boy cartridge 57 x 65 x 8, ESP32-P4 10 x 10. No Wi-Fi module (microSD only).
-function buildPocket(THREE) {
+function buildPocket(THREE, opts = {}) {
+  const PROTO = !!opts.proto;   // hand-wired first prototype: same front, Waveshare module on a small core board
   const P = (n, c, o = {}) => Object.assign(new THREE.MeshPhysicalMaterial(Object.assign({ color: c, roughness: .45, metalness: 0, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .6 }, o)), { name: n });
   const S = (n, c, o = {}) => Object.assign(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .6, metalness: 0, envMapIntensity: .5 }, o)), { name: n });
   const canvasTex = c => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; return t; };
@@ -55,7 +56,7 @@ function buildPocket(THREE) {
   const silicone = S('silicone pad', 0x6e7178, { roughness: .85, transparent: true, opacity: .9 });
 
   // ---- body: two hollow halves, split at z = 0 ------------------------------------
-  const W = 80.5, H = 127.6, T = 20, R = 7, WALL = 1.6, ZF = T / 2;
+  const W = 80.5, H = 127.6, T = PROTO ? 21 : 20, R = 7, WALL = 1.6, ZF = T / 2;
   const outline = () => rr(W, H, R), innerO = () => rr(W - 2 * WALL, H - 2 * WALL, R - WALL, new THREE.Path());
   // front face: full-front lens recess, button holes, speaker holes
   const LW = 78.1, LH = 67.5, LY = 26.65;                 // lens (covers the whole top of the front)
@@ -124,15 +125,17 @@ function buildPocket(THREE) {
     mk(n.split(' ')[0] + ' print', new THREE.PlaneGeometry(4, 2.4), printMat(textCanvas(n[0], 4, 2.4, 'rgba(60,62,68,.8)')), s * 33, H / 2 - 9, -ZF - .02, 'back').rotation.y = Math.PI;
   });
   { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 47, 0, 'controls'); }
-  [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -17, 12, 1.6, .5]].forEach(([n, x, w, h, r]) => {
-    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, ZB + .5, 'back'); });
+  (PROTO ? [['USB-C (charging + programming)', 0, 9.4, 3.4, 1.6]] : [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -17, 12, 1.6, .5]]).forEach(([n, x, w, h, r]) => {
+    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, PROTO ? ZF - 12 : ZB + .5, 'back'); });
+  if (PROTO) { const g = new THREE.ExtrudeGeometry(rr(12, 1.6, .5), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); g.rotateZ(-Math.PI / 2); mk('microSD slot (left side)', g, hole, -W / 2 - .05, 4, ZF - 6.6, 'back'); }
   // back: logo, label, screws
   mk('Back logo print', new THREE.PlaneGeometry(40, 6), printMat(textCanvas('CARTRIDGE', 40, 6, 'rgba(70,72,78,.7)', '800')), 0, 10, -ZF - .02, 'back').rotation.y = Math.PI;
-  mk('Label print', new THREE.PlaneGeometry(46, 3), printMat(textCanvas('POCKET MINI  ·  MODEL CP-0  ·  3.7 V 2000 mAh', 46, 3, 'rgba(70,72,78,.65)', '600')), 0, -40, -ZF - .02, 'back').rotation.y = Math.PI;
+  mk('Label print', new THREE.PlaneGeometry(46, 3), printMat(textCanvas(PROTO ? 'POCKET MINI  ·  PROTOTYPE P1  ·  3.7 V 1500 mAh' : 'POCKET MINI  ·  MODEL CP-0  ·  3.7 V 2000 mAh', 46, 3, 'rgba(70,72,78,.65)', '600')), 0, -40, -ZF - .02, 'back').rotation.y = Math.PI;
   [[-31, 54], [31, 54], [-31, -56], [31, -56]].forEach(([x, y]) => {
     const g = new THREE.CircleGeometry(1.6, 20); mk('Screw', g, metal, x, y, -ZF - .03, 'back').rotation.y = Math.PI; });
 
   // ---- inside --------------------------------------------------------------------
+  if (!PROTO) {
   box('Main board (our design)', 77.1, 124.2, BT, pcb, 0, 0, ZB + BT / 2, 'board');
   // screen module behind the lens
   box('Newhaven 3.5" 640 x 480 IPS panel, MIPI-DSI (76.9 x 63.9 x 3.2 mm)', 76.9, 63.9, 3.2, S('panel', 0x1a1b1f, { metalness: .3, roughness: .5 }), 0, LY - .4, ZF - 1.0 - 1.6, 'screen');
@@ -177,6 +180,54 @@ function buildPocket(THREE) {
     for (let i = 0, t = 0; i < 120 && t < 2400; t++) { const x = -35 + 70 * rnd(), y = -60 + 118 * rnd(); if (keep.some(([kx, ky, kw, kh]) => Math.abs(x - kx) < kw / 2 + 1 && Math.abs(y - ky) < kh / 2 + 1)) continue;
       const big = rnd() < .3, rot = rnd() < .5, w = big ? 1.6 : 1, h = big ? .8 : .5, d = big ? .45 : .35; (rnd() < .55 ? c : b).push([rot ? h : w, rot ? w : h, d, x, y, ZB - d / 2]); i++; }
     merged(b, 'Board resistors', chipBody, 'board'); merged(c, 'Board capacitors', capTan, 'board'); }
+
+  } else {
+  // ---- inside the hand-wired prototype (P1) -------------------------------------------
+  // Only the core board is ordered; everything else is modules, perfboard and wires soldered by hand.
+  const perf = S('perfboard', 0xc79a55, { roughness: .7 }), gold = S('gold', 0xc9a14a, { metalness: .9, roughness: .3 });
+  const wire = (pts, col, r = .3, n = 'Wire') => mk(n, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))), 24, r, 6), S('wire ' + col, col), 0, 0, 0, 'board', inner);
+  const marked = (txt, w, h) => printMat(textCanvas(txt, w, h, 'rgba(215,218,224,.85)', '600'), 'marking');
+  const label = (txt, w, h, x, y, z) => mk(txt + ' marking', new THREE.PlaneGeometry(w, h), marked(txt, w, h), x, y, z, 'board', inner).rotation.y = Math.PI;
+  box('Newhaven 3.5" 640 x 480 IPS panel, MIPI-DSI (76.9 x 63.9 x 3.2 mm)', 76.9, 63.9, 3.2, S('panel', 0x1a1b1f, { metalness: .3, roughness: .5 }), 0, LY - .4, ZF - 1.0 - 1.6, 'screen');
+  { const fl = S('flex', 0xc9822b, { roughness: .45, side: THREE.DoubleSide }); box('Screen flex cable', 18, 4.5, .15, fl, 0, -7.6, ZF - 3.7, 'screen'); }
+  // core board (ordered, ~66 x 28 mm): module, screen connector, microSD, 2 pin expanders, boot/reset
+  const cb = ZF - 5.3;
+  box('Core board (ordered): Waveshare module + screen + cartridge expanders', 66, 28, 1, pcb, -5, 1, cb, 'board');
+  box('Screen connector, 40-pin FPC', 23, 5, 2, white, 0, -9.5, cb + 1.5, 'board');
+  box('Waveshare ESP32-P4-Module (25 x 25 mm)', 25, 25, 3, metal, -14, 1, cb - 2, 'board'); label('ESP32-P4-Module', 20, 4, -14, 1, cb - 3.53);
+  box('microSD socket (opens on the left side)', 11.5, 12, 1.4, metal, -32.75, 4, cb - 1.2, 'board');
+  [8, 19].forEach(x => { box('MCP23S17 pin expander (cartridge, 16 pins each)', 5.3, 10.2, 1.8, chipBody, x, 4, cb - 1.4, 'board'); });
+  [[12, -9], [19, -9]].forEach(([x, y]) => box('Boot / reset button', 4, 3, 1.5, metal, x, y, cb - 1.25, 'board'));
+  box('Cartridge voltage switch (5 V GB / 3.3 V GBA)', 8, 3.5, 3, black, 24, 11.5, cb - 2, 'board');
+  // cartridge slot in a printed bracket, 32 wires to the core board
+  box('Printed slot bracket', 66, 26, 1.6, white, 0, 30, ZF - 6.8, 'board');
+  box('Cartridge connector, 32-pin GB/GBC/GBA', 62, 9, ZF - 7.6 - (CZ - 4), black, 0, 21.5, (ZF - 7.6 + CZ - 4) / 2, 'board');
+  { const b = []; for (let i = 0; i < 32; i++) b.push([.6, 9.4, .3, -23.25 + i * 1.5, 21.5, CZ + 1.5]); merged(b, 'Cartridge connector pins', gold, 'board'); }
+  box('Ribbon: 32 wires slot -> core board', 40, 5, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), 6, 16.2, ZF - 6.6, 'board');
+  // button perfboard behind the real button tops
+  const pz = ZF - 9.4;
+  box('Button perfboard (hand-soldered)', 74, 38, 1.6, perf, 0, -35, pz, 'board');
+  const tact = (x, y, n) => { box(n + ' push button', 6, 6, 3.5, black, x, y, pz + .8 + 1.75, 'board'); const g = new THREE.CylinderGeometry(1.75, 1.75, .9, 16); g.rotateX(Math.PI / 2); mk(n + ' push button stem', g, metal, x, y, pz + .8 + 3.95, 'board', inner); };
+  [['Up', 0, 8], ['Down', 0, -8], ['Left', -8, 0], ['Right', 8, 0]].forEach(([n, dx, dy]) => tact(DP[0] + dx, DP[1] + dy, n));
+  AB.forEach(([x, y, n]) => tact(x, y, n)); SS.forEach(([x, y, n]) => tact(x, y, n)); tact(MENU[0], MENU[1], 'Menu');
+  box('Speaker 20 mm', 20, 20, 4, black, SPK[0], SPK[1] + 2, ZF - 6.6, 'board');
+  box('Ribbon: buttons -> core board', 16, 3.5, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), -2, -14, ZF - 8.2, 'board');
+  // behind the perfboard: battery and modules
+  box('LiPo battery 803450, 1500 mAh (50 x 34 x 8 mm)', 50, 34, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -35, pz - .8 - 4.2, 'battery');
+  mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -35, pz - .8 - 8.25, 'battery').rotation.y = Math.PI;
+  box('Charger + 5 V booster module', 22, 18, 4, pcb, 26, -26, pz - .8 - 2.2, 'board'); label('CHARGER', 16, 4, 26, -26, pz - .8 - 4.23);
+  box('Speaker amp module (MAX98357A)', 18, 16, 3, pcb, 26, -46, pz - .8 - 1.7, 'board'); label('AMP', 10, 4, 26, -46, pz - .8 - 3.23);
+  box('USB-C breakout (charging + programming)', 12, 10, 3.4, pcb, 0, -58.6, ZF - 12, 'board');
+  box('Power slider', 3, 6, 3.5, metal, -W / 2 + 4.2, 47, ZF - 9, 'board');
+  [-1, 1].forEach(s => box('Shoulder switch (wired)', 5, 3.5, 3.5, metal, s * 35, H / 2 - 6.5, -ZF + 4, 'board'));
+  wire([[13.4, -40, pz - 4], [14.1, -34, pz - 4], [14.6, -30, pz - 3.2]], 0xd63a3a, .35, 'Battery wire +'); wire([[13.4, -41.5, pz - 4.6], [14.1, -35, pz - 4.6], [14.6, -31.5, pz - 3.8]], 0x222222, .35, 'Battery wire -');
+  wire([[4, -56, ZF - 12], [20, -59, ZF - 15], [36.5, -47, ZF - 15], [34, -30, ZF - 15], [30, -27, ZF - 14.6]], 0xd63a3a, .3, 'USB power to charger');
+  wire([[-3, -56, ZF - 12], [-20, -59, ZF - 12], [-37.4, -50, ZF - 12], [-37.4, -16, ZF - 12], [-30, -11, cb - .9]], 0x3b7dd8, .25, 'USB data to core board');
+  wire([[30, -17, ZF - 12.4], [31, -15, ZF - 11], [25, -11, cb - .9]], 0xd63a3a, .3, '5 V to core board');
+  wire([[35.2, -46, ZF - 12], [37.5, -32, ZF - 12], [37.4, -15.2, ZF - 11], [26, -11, cb - .9]], 0x2fa36b, .25, 'I2S sound');
+  wire([[-W / 2 + 4.2, 44, ZF - 9], [-36, 20, ZF - 9.5], [-34, 5, ZF - 9.5], [-30, -6, cb - .9]], 0xe0b030, .25, 'Power slider wires');
+  [-1, 1].forEach(s => wire([[s * 35, H / 2 - 8.5, -ZF + 4], [s * 35.5, 40, ZF - 9], [s * 26, 14, cb - 1]], 0xe0b030, .22, 'Shoulder wires'));
+  }
 
   // ---- example cartridge: Game Boy size, our neutral design ---------------------------
   { const cw = 57, ch = 65, ct = 8, y0 = 21.5 - 3.5;      // inserted down into the connector

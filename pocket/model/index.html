@@ -55,6 +55,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <div id="view" aria-label="3D model of the Cartridge Pocket mini"></div>
 <div id="load">Loading the 3D model…</div>
 <div id="tip" role="status"></div>
+<div class="bar"><span>Version</span><button id="vfinal">Final Pocket</button><button id="vproto">Hand-wired prototype</button></div>
 <div class="bar" id="colours"><span>Colour</span></div>
 <div class="bar"><span>View</span>
 <button data-v="front34">Front ¾</button><button data-v="front">Front</button><button data-v="back34">Back ¾</button><button data-v="top">Top</button><button data-v="side">Side</button>
@@ -85,7 +86,13 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const figs = [['127.6 × 80.5 × 20 mm','Game Boy Pocket height, 2.9 mm wider, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
+const PROTO = location.hash === '#prototype';
+addEventListener('hashchange', () => location.reload());
+$('vfinal').setAttribute('aria-pressed', String(!PROTO)); $('vproto').setAttribute('aria-pressed', String(PROTO));
+$('vfinal').onclick = () => { location.hash = ''; }; $('vproto').onclick = () => { location.hash = 'prototype'; };
+if (PROTO) { document.querySelector('header p').textContent = 'The first, hand-wired prototype: the same front as the Pocket, but inside only one small board is ordered (the Waveshare ESP32-P4 module, screen connector, microSD and cartridge expanders). The buttons sit on a perforated board you solder, and the battery, charger and speaker amp are ready-made modules wired by hand. Drag to turn it, point at a part to see its name.'; }
+const figsFinal = [['127.6 × 80.5 × 20 mm','Game Boy Pocket height, 2.9 mm wider, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
+const figs = PROTO ? [['127.6 × 80.5 × 21 mm','Only 1 mm thicker than the final Pocket'],['1 ordered board','Core board: module, screen, microSD, cartridge expanders'],['Hand-wired','Buttons perfboard, slot, battery, charger, amp, USB-C'],['1500 mAh','Thinner 8 mm battery'],['Same front','Screen, lens and button tops as the final']] : figsFinal;
 $('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
 const parts = [
  ['ESP32-P4 + 32 MB PSRAM','The brain: dual-core RISC-V up to 400 MHz with 32 MB of memory inside the chip. No operating system, so it is on in under a second.'],
@@ -113,7 +120,7 @@ const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(160, 300
 Object.assign(key.shadow.camera, { left: -120, right: 120, top: 120, bottom: -120, far: 900 }); scene.add(key);
 const rim = new THREE.DirectionalLight(0xcfe0ff, .7); rim.position.set(-320, 200, -360); scene.add(rim);
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.ShadowMaterial({ opacity: .22 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -64.5; ground.receiveShadow = true; scene.add(ground);
-const model = buildPocket(THREE); scene.add(model);
+const model = buildPocket(THREE, { proto: PROTO }); scene.add(model);
 $('load').remove();
 const mats = {}; model.traverse(o => { if (o.material && o.material.name) mats[o.material.name] = o.material; });
 const inner = model.getObjectByName('inner'), cartG = model.getObjectByName('cartridge');
