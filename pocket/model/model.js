@@ -206,7 +206,27 @@ function buildPocket(THREE, opts = {}) {
     box(name, p.w, p.h, p.t, matFor(p), p.x, p.y, z, 'board');
     if (/Waveshare/.test(p.fp)) label('ESP32-P4-Module', 20, 4, p.x, p.y, cbk - p.t - .03);
   });
+  // copper tracks on the outer layers and the vias (from the routed KiCad board)
+  { const copper = S('copper', 0xb8743a, { metalness: .7, roughness: .35 });
+    const strips = (segs, z, name) => {
+      const pos = [], nor = [], nz = z > (cbf + cbk) / 2 ? 1 : -1;
+      segs.forEach(([x0, y0, x1, y1, w]) => {
+        const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, px = -dy / L * w / 2, py = dx / L * w / 2;
+        const ex = dx / L * w / 2, ey = dy / L * w / 2;                 // extend by half a width: rounded-end look
+        const a = [x0 - ex + px, y0 - ey + py], b2 = [x0 - ex - px, y0 - ey - py], c = [x1 + ex - px, y1 + ey - py], d = [x1 + ex + px, y1 + ey + py];
+        [a, b2, c, a, c, d].forEach(([x, y]) => { pos.push(x, y, z); nor.push(0, 0, nz); });
+      });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      const m = mk(name, g, copper, 0, 0, 0, 'board', inner); m.material.side = THREE.DoubleSide; return m;
+    };
+    if (typeof CORE_TRACKS !== 'undefined') { strips(CORE_TRACKS.F, cbf + .02, 'Copper tracks (front)'); strips(CORE_TRACKS.B, cbk - .02, 'Copper tracks (back)'); }
+    if (typeof CORE_VIAS !== 'undefined') {
+      const v = CORE_VIAS.map(([x, y]) => [x, y, x, y, .45]);
+      strips(v.map(([x, y]) => [x - .01, y, x + .01, y, .45]), cbf + .03, 'Vias (front)'); strips(v.map(([x, y]) => [x - .01, y, x + .01, y, .45]), cbk - .03, 'Vias (back)');
+    } }
   const at = v => LAY.find(p => p.value.startsWith(v)) || { x: 0, y: 0 };
+  { const sw = at('Cartridge type switch'); const g = new THREE.ExtrudeGeometry(rr(12, 7, 2), { depth: .3, bevelEnabled: false });
+    mk('Hole in the back shell: reach the cartridge-type switch (GB 5 V / GBA 3.3 V)', g, hole, sw.x, sw.y, -ZF - .05, 'back').rotation.y = Math.PI; }
   const padUSB = at('USB-C breakout'), padAmp = at('Amp module pads'), padBtn = at('Button pads'), padPwr = at('Power slide switch'), plug = at('Battery plug');
   // cartridge slot soldered onto the core board (as on the final Pocket)
   box('Cartridge slot, original Game Boy style (Silent Modding; size from footprint)', 62, 9, cbk - (CZ - 4), black, 0, 21.5, (cbk + CZ - 4) / 2, 'board');
