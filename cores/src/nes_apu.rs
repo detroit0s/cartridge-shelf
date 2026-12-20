@@ -3,7 +3,7 @@ use crate::prelude::*;
 
 use crate::SAMPLE_RATE;
 
-const CPU_HZ: f64 = 1_789_773.0;
+const CPU_HZ: u32 = 1_789_773;
 const LEN: [u8; 32] = [
     10, 254, 20, 2, 40, 4, 80, 6, 160, 8, 60, 10, 14, 12, 26, 14, 12, 16, 24, 18, 48, 20, 96, 22, 192, 24, 72, 26, 16,
     28, 32, 30,
@@ -75,12 +75,15 @@ impl Pulse {
             }
         }
     }
-    fn tick(&mut self) {
+    /// Returns true when the output step changed.
+    fn tick(&mut self) -> bool {
         if self.timer == 0 {
             self.timer = self.period;
             self.seq = (self.seq + 1) & 7;
+            true
         } else {
             self.timer -= 1;
+            false
         }
     }
     fn half(&mut self) {
@@ -130,9 +133,12 @@ pub struct Apu {
     odd: bool,
     pulse_table: [f32; 31],
     tnd_table: [f32; 203],
-    acc: f64,
+    acc: u32,   // integer resampling accumulator: the ESP32-P4 has no double-precision FPU
     sum: f32,
     sum_n: u32,
+    // the mixed level only changes when a channel steps or a register/frame event happens
+    mix: f32,
+    dirty: bool,
     hp: f32,
     hp_prev: f32,
     out: Vec<f32>,
@@ -162,9 +168,11 @@ impl Apu {
             odd: false,
             pulse_table,
             tnd_table,
-            acc: 0.0,
+            acc: 0,
             sum: 0.0,
             sum_n: 0,
+            mix: 0.0,
+            dirty: true,
             hp: 0.0,
             hp_prev: 0.0,
             out: Vec::with_capacity(4096),
@@ -184,6 +192,7 @@ impl Apu {
     }
 
     pub fn write(&mut self, addr: u16, v: u8) {
+        self.dirty = true;
         match addr {
             0x4000..=0x4003 => self.p1.write(addr, v),
             0x4004..=0x4007 => self.p2.write(addr, v),
@@ -251,6 +260,7 @@ impl Apu {
     }
 
     fn quarter(&mut self) {
+        self.dirty = true;
         self.p1.env.clock();
         self.p2.env.clock();
         self.noise.env.clock();
@@ -260,6 +270,7 @@ impl Apu {
     }
 
     fn half(&mut self) {
+        self.dirty = true;
         self.p1.half();
         self.p2.half();
         if !self.tri.control && self.tri.length > 0 { self.tri.length -= 1; }
@@ -286,8 +297,20 @@ impl Apu {
         }
     }
 
+    /// Run `cycles` CPU cycles. `prg` reads a byte of the cartridge for the sample channel.
+    pub fn run(&mut self, cycles: u32, mut prg: impl FnMut(u16) -> u8) {
+        for _ in 0..cycles {
+            self.tick();
+            if let Some(a) = self.dmc_request() {
+                let b = prg(a.max(0x8000));
+                self.dmc_fill(b);
+            }
+        }
+    }
+
     /// One CPU cycle.
-    pub fn tick(&mut self) {
+    #[inline(always)]
+    fn tick(&mut self) {
         // frame counter
         self.frame_cycle += 1;
         match (self.frame_cycle, self.mode5) {
@@ -307,13 +330,14 @@ impl Apu {
         // timers
         self.odd = !self.odd;
         if self.odd {
-            self.p1.tick();
-            self.p2.tick();
+            let a = self.p1.tick();
+            let b = self.p2.tick();
+            if a | b { self.dirty = true; }
         }
         let t = &mut self.tri;
         if t.timer == 0 {
             t.timer = t.period;
-            if t.length > 0 && t.linear > 0 { t.seq = (t.seq + 1) & 31; }
+            if t.length > 0 && t.linear > 0 { t.seq = (t.seq + 1) & 31; self.dirty = true; }
         } else {
             t.timer -= 1;
         }
@@ -322,12 +346,14 @@ impl Apu {
             n.timer = n.period - 1;
             let fb = (n.shift & 1) ^ ((n.shift >> if n.mode { 6 } else { 1 }) & 1);
             n.shift = (n.shift >> 1) | (fb << 14);
+            self.dirty = true;
         } else {
             n.timer -= 1;
         }
         let d = &mut self.dmc;
         if d.timer == 0 {
             d.timer = d.rate - 1;
+            self.dirty = true;
             if !d.silent {
                 if d.shift & 1 != 0 {
                     if d.output <= 125 { d.output += 2; }
@@ -349,13 +375,16 @@ impl Apu {
         }
 
         // mix + resample (box filter)
-        let tri_out = if self.tri.period < 2 { 7 } else { TRI[self.tri.seq as usize] };
-        let noise_out = if self.noise.length == 0 || self.noise.shift & 1 != 0 { 0 } else { self.noise.env.volume() };
-        let s = self.pulse_table[(self.p1.out() + self.p2.out()) as usize]
-            + self.tnd_table[(3 * tri_out as usize + 2 * noise_out as usize + self.dmc.output as usize).min(202)];
-        self.sum += s;
+        if self.dirty {
+            self.dirty = false;
+            let tri_out = if self.tri.period < 2 { 7 } else { TRI[self.tri.seq as usize] };
+            let noise_out = if self.noise.length == 0 || self.noise.shift & 1 != 0 { 0 } else { self.noise.env.volume() };
+            self.mix = self.pulse_table[(self.p1.out() + self.p2.out()) as usize]
+                + self.tnd_table[(3 * tri_out as usize + 2 * noise_out as usize + self.dmc.output as usize).min(202)];
+        }
+        self.sum += self.mix;
         self.sum_n += 1;
-        self.acc += SAMPLE_RATE as f64;
+        self.acc += SAMPLE_RATE;
         if self.acc >= CPU_HZ {
             self.acc -= CPU_HZ;
             let v = self.sum / self.sum_n as f32;
