@@ -34,6 +34,29 @@ For the current design (core board v0.1, 3D model page "Hand-wired prototype"). 
 | — | Shell | Printed on your A1 mini (prototype back 21 mm) | 127.6 × 80.5 × 21 | — | filament | — |
 | — | Tools | Your SOLDR.pro Deluxe kit | — | — | have it | — |
 
+### 3. Euro shops for the small parts (instead of Electrokit, checked 2026-12-20)
+
+Same parts in euros, from two German shops. Prices incl. 19 % VAT; shipping is the rate to Germany (check yours at checkout).
+
+| Item | Shop | Product | Qty | Price | Link |
+|---|---|---|---|---|---|
+| Face buttons | Reichelt | DIPTRONICS DTS-61K, 6 × 6 × 4.3 mm | 10 | €2.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_4_3_mm-360041) |
+| Shoulders | Reichelt | DIPTRONICS DTSA-62K, 6 × 6 (angled series; the page says "stehend", **check the datasheet tab** that it is right-angle) | 2 | €0.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_5_mm-360051) |
+| Switches | Reichelt | EXCEL CELL ESP1010 SPDT, 2.54 mm, 10 × 2.5 × 6.5 mm | 2 | €1.40 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/schiebeschalter_1x_um_stehend_print_rm_2_54-112178) |
+| Perfboard | Reichelt | H25PR050, 50 × 100 mm, single-sided (cut to 74 × 34) | 1 | €1.32 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/lochrasterplatine_hartpapier_50x100mm-8268) |
+| Battery socket | Reichelt | JST B2B-PH-K-S, 2-pin (take 2–3 spares) | 1–3 | €0.14 each | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/jst_-_stiftleiste_gerade_1x2-polig_-_ph-185049) |
+| Speaker amp | Eckstein | Adafruit MAX98357A (3006), in stock (the page said "not available in your country" to our checker abroad; check in the cart) | 1 | €7.95 | [Eckstein](https://eckstein-shop.de/AdafruitI2S3WClassDAmplifierBreakout-MAX98357AEN) |
+| Wire | BerryBase | AWG 30 stranded, 8 colours, 280 m (insulation type not stated) | 1 | €6.20 | [BerryBase](https://www.berrybase.de/kupferlitze-isoliert-awg-30-8-farbig-280m-rolle) |
+
+**Basket:** Reichelt €5.86 + €5.95 shipping, Eckstein €7.95 + €5.20 shipping, BerryBase €6.20 + €4.95 shipping (€9.90 to other EU
+countries) = **about €36** (vs about €53 + shipping at Electrokit).
+
+**Battery: no euro shop had a fitting one.** No eurozone shop checked (BerryBase, Eckstein, Tinytronics, Kiwi, Reichelt, EXP-Tech) had a
+1500 mAh JST-PH cell within 50 × 35 × 8 mm in stock. Two options:
+- **Ampul (Czech Republic)**, 803450 1500 mAh with protection, about €9.18 (charged in CZK): [Ampul](https://www.ampul.eu/en/battery/4157-li-pol-battery-1500mah-37v-803450).
+  It has bare wires, which is fine here: solder them straight into the battery-socket holes on the core board instead of using a plug.
+- **Electrokit (Sweden)**, the 1500 mAh cell with JST-PH plug above, 149 SEK (about €13).
+
 **Totals (rough):** core board order ~€65–95 + parts ~€90–100 (screen €26, module €11, slot €10, battery €13, amp €8, wire €23, rest ~€10)
 = **about €155–195 before the parts' shipping**. Most small parts come in one Electrokit order (items 4, 6, 9, 10, 12–14).
 Reused later in the final Pocket: screen, slot, battery, speaker, button tops.
