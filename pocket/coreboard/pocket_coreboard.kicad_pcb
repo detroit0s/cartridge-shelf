@@ -106,7 +106,7 @@
 				)
 			)
 		)
-		(property "Value" "SS14"
+		(property "Value" "B5819WS"
 			(at 0.1 1.9 0)
 			(layer "F.Fab")
 			(uuid "d14d994f-c367-48ac-9704-c9bd49c6e0b7")
@@ -6056,7 +6056,7 @@
 				)
 			)
 		)
-		(property "Value" "1.24k"
+		(property "Value" "1.2k"
 			(at 0 1.17 90)
 			(layer "F.Fab")
 			(uuid "4250fa38-463e-44a6-95c9-45b46dd3286b")
@@ -6790,7 +6790,7 @@
 				)
 			)
 		)
-		(property "Value" "Charge (amber)"
+		(property "Value" "Charge (red)"
 			(at 0 1.43 90)
 			(layer "F.Fab")
 			(uuid "03c42262-724d-4a39-ae0e-65087129fa65")
@@ -13301,7 +13301,7 @@
 				)
 			)
 		)
-		(property "Value" "73.2k"
+		(property "Value" "75k"
 			(at 0 1.17 90)
 			(layer "F.Fab")
 			(uuid "2ac37edd-a523-458a-abc3-09fa99fdd1bd")
@@ -16272,7 +16272,7 @@
 				)
 			)
 		)
-		(property "Value" "4.75k"
+		(property "Value" "4.7k"
 			(at 0 1.17 0)
 			(layer "F.Fab")
 			(uuid "b7ceddcf-b250-43ed-b76e-cfddaa03f785")
@@ -18813,7 +18813,7 @@
 				)
 			)
 		)
-		(property "Value" "SS14"
+		(property "Value" "B5819WS"
 			(at 0.1 1.9 0)
 			(layer "F.Fab")
 			(uuid "97baca02-0f72-48d6-a5a8-9630f47b3f40")

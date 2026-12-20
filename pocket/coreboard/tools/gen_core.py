@@ -141,7 +141,7 @@ R(mcu, "10k", "VDD_LCD", "LCD_nRST", "Reset pulled to 3.0 V; the expander drives
 mcu.add(Part(ref("U"), "Driver_LED", "TPS61165DBV", "TPS61165DBVR", {1: "SYS", 2: "BL_PWM", 3: "BL_SW", 4: "GND", 5: "BL_COMP", 6: "BL_FB"},
              note="Backlight 19.2 V / 40 mA, PWM dimming on CTRL (internal pull-down; GPIO36 is a boot strap, so no external resistor)"))
 L(mcu, "10u", "SYS", "BL_SW", "Isat >= 1 A")
-D(mcu, "SS14", "BL_SW", "LEDA", "40 V Schottky")
+D(mcu, "B5819WS", "BL_SW", "LEDA", "40 V 1 A Schottky")
 C(mcu, "1u", "LEDA", fp=FP_C6, note="50 V"); C(mcu, "220n", "BL_COMP"); C(mcu, "4.7u", "SYS")
 R(mcu, "4.99", "BL_FB", "GND", "40 mA"); R(mcu, "0", "LEDK", "BL_FB")
 
@@ -155,11 +155,11 @@ pwr.add(Part(ref("U"), "Battery_Management", "BQ24074RGT", "BQ24074RGTR", {
     16: "CHG_ISET", 17: "GND"}, note="Charger with power path, EN2=1/EN1=0 (ILIM sets input limit)"))
 C(pwr, "1u", "VBUS"); C(pwr, "10u", "VBUS"); C(pwr, "4.7u", "SYS"); C(pwr, "22u", "SYS"); C(pwr, "4.7u", "BAT")
 R(pwr, "1.78k", "CHG_ISET", "GND", "Fast charge 500 mA (890 / 1.78k) = 0.33 C for the 1500 mAh cell")
-R(pwr, "1.24k", "CHG_ILIM", "GND", "Input limit 1.30 A")
+R(pwr, "1.2k", "CHG_ILIM", "GND", "Input limit 1.34 A (1610 / 1.2k)")
 R(pwr, "10k", "CHG_TS", "GND", "Battery without NTC: fixed 10k (datasheet)")
 R(pwr, "47k", "CHG_TMR", "GND", "Safety timers")
-R(pwr, "4.75k", "CHG_ITERM", "GND", "Ends at ~10% (0.03 x 4.75k / 1.78k = 80 mA)")
-R(pwr, "10k", "+3V3", "CHG_nPGOOD"); LED(pwr, "Charge (amber)", "CHG_LED_A", "CHG_nCHG"); R(pwr, "1k", "SYS", "CHG_LED_A")
+R(pwr, "4.7k", "CHG_ITERM", "GND", "Ends at ~10% (0.03 x 4.7k / 1.78k = 79 mA)")
+R(pwr, "10k", "+3V3", "CHG_nPGOOD"); LED(pwr, "Charge (red)", "CHG_LED_A", "CHG_nCHG"); R(pwr, "1k", "SYS", "CHG_LED_A")
 pwr.add(Part(ref("J"), "Connector", "Conn_01x02_Socket", "Battery plug (JST-PH 2-pin)", {1: "BAT", 2: "GND"},
              "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "Through-hole, on the back, soldered by you. CHECK the battery's wire order before plugging in"))
 pwr.add(Part(ref("U"), SYM_LIB, "MAX17048", "MAX17048G+T10", {
@@ -212,8 +212,8 @@ crt.add(Part(ref("SW"), "Switch", "SW_SPDT", "Cartridge type switch: GB / GBA", 
              "Button_Switch_THT:SW_Slide_SPDT_Straight_CK_OS102011MS2Q", "Up = Game Boy (5 V allowed), down = GBA (3.3 V only)"))
 crt.add(Part(ref("U"), "Regulator_Switching", "MT3608", "MT3608", {1: "C5_SW", 2: "GND", 3: "C5_FB", 4: "CART_5V_ON", 5: "SYS", 6: None},
              "Package_TO_SOT_SMD:SOT-23-6", "5 V boost for Game Boy cartridges"))
-L(crt, "4.7u", "SYS", "C5_SW"); D(crt, "SS14", "C5_SW", "CART_5V")
-R(crt, "73.2k", "CART_5V", "C5_FB", "4.99 V"); R(crt, "10k", "C5_FB", "GND")
+L(crt, "4.7u", "SYS", "C5_SW"); D(crt, "B5819WS", "C5_SW", "CART_5V")
+R(crt, "75k", "CART_5V", "C5_FB", "5.1 V (Game Boy range 4.5-5.5 V)"); R(crt, "10k", "C5_FB", "GND")
 C(crt, "22u", "CART_5V"); C(crt, "10u", "SYS")
 PMOS(crt, "Si2301", "C5_G", "CART_5V", "CART_VCC", "5 V to the slot"); R(crt, "100k", "CART_5V", "C5_G")
 NMOS(crt, "2N7002", "CART_5V_ON", "C5_MID", "C5_G", "Firmware asks for 5 V ...")
