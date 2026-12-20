@@ -4,34 +4,42 @@ Prices and stock as seen on 2026-12-20; check before ordering. Nothing here has 
 
 ## Hand-wired prototype (P1): what to buy
 
-The first Pocket is hand-wired with real parts in a 21 mm case (see the 3D model page, version "Hand-wired prototype").
-Only the **core board** is ordered and assembled; everything else below you solder or wire yourself.
-**UNVERIFIED** = not confirmed on the shop's page.
+For the current design (core board v0.1, 3D model page "Hand-wired prototype"). Nothing here has been ordered.
+**UNVERIFIED** = not confirmed on the shop's page; "est." = my estimate.
 
-| # | Part | Product | Size (mm) | Price | Stock | Where |
+### 1. Ordered and machine-assembled (JLCPCB)
+
+| Item | What | Price | Where |
+|---|---|---|---|
+| **Core board** | Our board, 77.1 × 57 mm, 4 layers: 5 boards made, 2 assembled with all 122 machine parts (screen connector + supplies, charger, gauge, 3.3 V, 5 V, translators, expander, microSD, boot/reset). Files still to make (tracks are being routed) | ~$70–105 incl. shipping (est.) | [JLCPCB](https://jlcpcb.com/) |
+
+### 2. Parts you solder or wire yourself
+
+| # | Part | Product | Size (mm) | Qty | Price | Where |
 |---|---|---|---|---|---|---|
-| 1 | Brain | **Waveshare ESP32-P4-Module** (16 MB flash, no IPEX), ESP32-P4NRW32X | 25 × 25 × height UNVERIFIED | US$11.49–12.49 | page shows Add to Cart | [Waveshare](https://www.waveshare.com/esp32-p4-module.htm) |
-| 2 | Core board | **Our board**, made and assembled by JLCPCB: the module's pads, screen connector + 3.0 V supply + backlight driver, microSD, 2 × MCP23S17 (cartridge), charger BQ24074 + gauge MAX17048 + 3.3 V TPS63001, 5 V for Game Boy cartridges, battery plug, boot/reset, cartridge 5 V/3.3 V switch | ~66 × 29 | ~€30–50 for 5 (estimate) | — | [JLCPCB](https://jlcpcb.com/), still to design |
-| 3 | Screen | **Newhaven NHD-3.5-640480EF-MSXP**, 3.5" 640 × 480 | 76.9 × 63.9 × 3.2 | US$27.05 | 90 in stock | [DigiKey](https://www.digikey.com/en/products/detail/newhaven-display-intl/NHD-3-5-640480EF-MSXP/21705255) |
-| 4 | Cartridge slot | **Silent Modding cartridge port for Game Boy Classic (DMG-01)**, 32-pin | UNVERIFIED | €9.99 | in stock | [Silent Modding](https://www.silentmodding.com/en/game-boy-classic-cartridge-reader.html) |
-| 5 | Battery | **LiPo 3.7 V 1500 mAh with JST-PH plug** and protection (check polarity before plugging in) | 50 × 35 × 8 | 149 SEK (~€13) | 63 in stock | [Electrokit](https://www.electrokit.com/en/batteri-lipo-3.7v-1500mah) |
-| 6 | Speaker amp | **Adafruit MAX98357A I2S amp** (3006) | 19.4 × 17.8 × 3.0 | 89 SEK (~€7.7) | 67 in stock | [Electrokit](https://www.electrokit.com/en/forstarkare-klass-d-3w-mono-i2s) |
-| 7 | Speaker | **Same Sky CMS-2003-058SP**, 20 mm, 8 Ω (solder two wires on) | Ø20 × 3.0 | €2.64 incl. VAT | 886 in stock | [DigiKey.de](https://www.digikey.de/en/products/detail/same-sky-formerly-cui-devices/CMS-2003-058SP/21284723) |
-| 8 | USB-C | **Pololu usb07b USB-C breakout** (#3411), with CC resistors so C-to-C chargers work | 20.3 × 12.7 × ~4.6 | US$3.95 | backorders allowed | [Pololu](https://www.pololu.com/product/3411) |
-| 9 | Buttons | **Push buttons 6 × 6 × 4.3 mm**, ×10 (D-pad, A, B, Start, Select, Menu) | 6 × 6 × 4.3 | 1.25 SEK each | 1934 in stock | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x4.3mm-svart) |
-| 10 | Shoulders | **Right-angle push buttons 6 × 6 × 4.3 mm**, ×2 (L, R) | 6 × 6 × 4.3 | 1.25 SEK each | 152 in stock | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x1mm-vinklad-svart) |
-| 11 | Button tops | **Game Boy Pocket button set** (D-pad, A/B, Start/Select) | — | US$2.35 UNVERIFIED | UNVERIFIED | [Retromodding](https://retromodding.com/products/game-boy-pocket-buttons) |
-| 12 | Switches | **Slide switch SPDT 2.54 mm**, ×1 for power (the cartridge switch is on the core board) | 10 × 6.5 × 2.5 | 11 SEK | 81 in stock | [Electrokit](https://www.electrokit.com/en/skjutomkopplare-1-pol-on-on-pcb-2.54mm-bla) |
-| 13 | Perfboard | **FR2 board 100 × 160 mm**, cut to 74 × 34 | 1.6 thick | 69 SEK (~€6) | 89 in stock | [Electrokit](https://www.electrokit.com/en/experimentkort-fr2-1-hal-100x160mm) |
-| 14 | Wire | **30 AWG silicone wire, 15 m**, buy 3 colours (black, red + one) | Ø0.8 | 89 SEK per colour | black: 11 rolls | [Electrokit](https://www.electrokit.com/en/kopplingstrad-awg30-silikon-15m-svart) |
-| 15 | Slot wiring | **Ribbon cable 40 wires 1.27 mm**, 1 m (peel off 32; fans out to the slot's 1.5 mm pins) | — | 36 SEK/m | 86 m | [Electrokit](https://www.electrokit.com/en/flatkabel-gra-40-ledare-1.27mm-/m) |
-| — | Shell | Printed on your Bambu Lab A1 mini (prototype back is 1 mm deeper) | 127.6 × 80.5 × 21 | filament | — | — |
-| — | Tools | Your SOLDR.pro Deluxe kit (iron, flux, tweezers, microscope) | — | have it | — | — |
+| 1 | Brain | **Waveshare ESP32-P4-Module** (16 MB, no IPEX) | 25 × 25 | 1 | US$11.49–12.49 | [Waveshare](https://www.waveshare.com/esp32-p4-module.htm) |
+| 2 | Screen | **Newhaven NHD-3.5-640480EF-MSXP**, 3.5" 640 × 480 | 76.9 × 63.9 × 3.2 | 1 | US$27.05 | [DigiKey](https://www.digikey.com/en/products/detail/newhaven-display-intl/NHD-3-5-640480EF-MSXP/21705255) |
+| 3 | Cartridge slot | **Silent Modding cartridge port, Game Boy Classic (DMG-01)** | UNVERIFIED | 1 | €9.99 | [Silent Modding](https://www.silentmodding.com/en/game-boy-classic-cartridge-reader.html) |
+| 4 | Battery | **LiPo 3.7 V 1500 mAh, JST-PH plug**, protection (check wire order before plugging in) | 50 × 35 × 8 | 1 | 149 SEK (~€13) | [Electrokit](https://www.electrokit.com/en/batteri-lipo-3.7v-1500mah) |
+| 5 | Battery socket | **JST B2B-PH-K-S**, 2-pin PH through-hole header (on the back of the core board) | — | 1 | ~€0.20 (est.) | LCSC / DigiKey (not checked) |
+| 6 | Speaker amp | **Adafruit MAX98357A** (3006) | 19.4 × 17.8 × 3 | 1 | 89 SEK (~€7.7) | [Electrokit](https://www.electrokit.com/en/forstarkare-klass-d-3w-mono-i2s) |
+| 7 | Speaker | **Same Sky CMS-2003-058SP**, 20 mm, 8 Ω | Ø20 × 3 | 1 | €2.64 | [DigiKey.de](https://www.digikey.de/en/products/detail/same-sky-formerly-cui-devices/CMS-2003-058SP/21284723) |
+| 8 | USB-C | **Pololu usb07b** breakout (#3411) | 20.3 × 12.7 | 1 | US$3.95 | [Pololu](https://www.pololu.com/product/3411) |
+| 9 | Face buttons | **Push button 6 × 6 × 4.3** (D-pad ×4, A, B, Start, Select, Menu) | 6 × 6 × 4.3 | 9 (buy 10) | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x4.3mm-svart) |
+| 10 | Shoulders | **Right-angle push button 6 × 6 × 4.3** (L, R) | 6 × 6 × 4.3 | 2 | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x1mm-vinklad-svart) |
+| 11 | Button tops | **Game Boy Pocket button set** | — | 1 | US$2.35 UNVERIFIED | [Retromodding](https://retromodding.com/products/game-boy-pocket-buttons) |
+| 12 | Switches | **Slide switch SPDT 2.54 mm**: power + cartridge type (GB / GBA) | 10 × 6.5 × 2.5 | 2 | 11 SEK each | [Electrokit](https://www.electrokit.com/en/skjutomkopplare-1-pol-on-on-pcb-2.54mm-bla) |
+| 13 | Perfboard | **FR2 100 × 160 mm**, cut to 74 × 34 for the buttons | 1.6 thick | 1 | 69 SEK (~€6) | [Electrokit](https://www.electrokit.com/en/experimentkort-fr2-1-hal-100x160mm) |
+| 14 | Wire | **30 AWG silicone, 15 m**: black, red + one colour | Ø0.8 | 3 | 89 SEK each | [Electrokit](https://www.electrokit.com/en/kopplingstrad-awg30-silikon-15m-svart) |
+| — | Shell | Printed on your A1 mini (prototype back 21 mm) | 127.6 × 80.5 × 21 | — | filament | — |
+| — | Tools | Your SOLDR.pro Deluxe kit | — | — | have it | — |
 
-**Rough total: ~€150–175 before shipping**, of which ~€30–50 is the core board (estimate) and €27 the screen.
-Most small parts come from one Electrokit order (items 5, 6, 9, 10, 12–15).
-**Not needed:** a charger module (the core board charges: no small module was safe for a 1500 mAh cell) or the dev board
-(optional, only to develop software before the core board arrives).
+**Totals (rough):** core board order ~€65–95 + parts ~€90–100 (screen €26, module €11, slot €10, battery €13, amp €8, wire €23, rest ~€10)
+= **about €155–195 before the parts' shipping**. Most small parts come in one Electrokit order (items 4, 6, 9, 10, 12–14).
+Reused later in the final Pocket: screen, slot, battery, speaker, button tops.
+
+**Not needed any more:** the ribbon cable (the slot solders onto the core board), a charger module (on the core board),
+the dev board (optional, only for software before the core board arrives).
 
 ## Earlier option: dev board for software tests
 
