@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Core")(type "KiCad")(uri "${KIPRJMOD}/Core.pretty")(options "")(descr "Pocket core board footprints"))
+)

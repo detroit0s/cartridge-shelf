@@ -1,0 +1,95 @@
+{
+  "meta": {
+    "filename": "pocket_coreboard.kicad_pro",
+    "version": 3
+  },
+  "board": {
+    "design_settings": {
+      "rules": {
+        "min_clearance": 0.09,
+        "min_track_width": 0.09,
+        "min_via_diameter": 0.45,
+        "min_via_annular_width": 0.1,
+        "min_through_hole_diameter": 0.2,
+        "min_hole_clearance": 0.2,
+        "min_hole_to_hole": 0.25,
+        "min_copper_edge_clearance": 0.3
+      }
+    }
+  },
+  "net_settings": {
+    "classes": [
+      {
+        "name": "Default",
+        "clearance": 0.1,
+        "track_width": 0.15,
+        "via_diameter": 0.45,
+        "via_drill": 0.2,
+        "diff_pair_width": 0.12,
+        "diff_pair_gap": 0.12
+      },
+      {
+        "name": "Power",
+        "clearance": 0.15,
+        "track_width": 0.4,
+        "via_diameter": 0.6,
+        "via_drill": 0.3,
+        "diff_pair_width": 0.12,
+        "diff_pair_gap": 0.12
+      }
+    ],
+    "netclass_patterns": [
+      {
+        "netclass": "Power",
+        "pattern": "VBUS"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "SYS"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "BAT"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "CART_5V"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "CART_VCC"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "VDD_LCD"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "LEDA"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "LEDK"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "BL_SW"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "BB_L1"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "BB_L2"
+      },
+      {
+        "netclass": "Power",
+        "pattern": "C5_SW"
+      }
+    ],
+    "meta": {
+      "version": 4
+    }
+  }
+}
