@@ -199,27 +199,36 @@ for n in ("VBUS", "SYS", "BAT", "+3V3", "GND", "I2C_SCL", "I2C_SDA"):
     TP(pwr, n)
 
 # ------------------------------------------------------------ sheet: display
-dsp = Sheet("display", "display.kicad_sch", "Display - 3.5 inch MIPI-DSI panel and backlight")
-DSI_FPC = ["LEDK", "LEDA", "GND", "DSI_D1_N", "DSI_D1_P", "GND", "DSI_CLK_N", "DSI_CLK_P", "GND",
-           "DSI_D0_N", "DSI_D0_P", "GND", "LCD_nRST", "LCD_TE", "VDD_LCD_IO", "+3V3", "+3V3", "GND",
-           None, None, None, None, None, "GND"]
-CONN(dsp, DSI_FPC, "3.5in 640x480 panel FPC (2-lane MIPI-DSI)",
-     "Connector_FFC-FPC:Hirose_FH12-24S-0.5SH_1x24-1MP_P0.50mm_Horizontal",
-     "PLACEHOLDER pin order: replace with the chosen panel's FPC pinout. 100 ohm differential pairs. CHECK")
-R(dsp, "0", "+3V3", "VDD_LCD_IO", "Panel logic supply: 3.3 V or 1.8 V (from a P4 LDO) depending on the panel. CHECK")
-C(dsp, "1u", "+3V3"); C(dsp, "100n", "+3V3"); C(dsp, "100n", "VDD_LCD_IO")
-R(dsp, "10k", "+3V3", "LCD_nRST")
+dsp = Sheet("display", "display.kicad_sch", "Display - Newhaven 3.5 inch 640x480 MIPI-DSI panel and backlight")
+# Newhaven NHD-3.5-640480EF-MSXP (76.9 x 63.9 x 3.2 mm, FL7703NI driver), 40-pin 0.5 mm FPC.
+# Pinout from the datasheet's mechanical drawing (Rev 4, 2024-12-07). 2-lane: lanes 2 and 3 tied to ground.
+PANEL = {1: "LEDK", 2: "LEDA", 3: None, 4: "GND", 5: "VDD_LCD", 6: None, 7: None, 8: None, 9: None, 10: None,
+         11: None, 12: "GND", 13: "DSI_D0_P", 14: "DSI_D0_N", 15: "GND", 16: "DSI_D1_P", 17: "DSI_D1_N", 18: "GND",
+         19: "DSI_CLK_P", 20: "DSI_CLK_N", 21: "GND", 22: "GND", 23: "GND", 24: "GND", 25: "GND", 26: "GND",
+         27: "GND", 28: None, 29: "LCD_nRST", 30: "LCD_TE", 31: None, 32: "GND", 33: "VDD_LCD", 34: "GND",
+         35: "GND", 36: None, 37: None, 38: None, 39: None, 40: None}
+dsp.add(Part(ref("J"), "Connector_Generic", "Conn_01x40", "Newhaven NHD-3.5-640480EF-MSXP panel", PANEL,
+             "Connector_FFC-FPC:Hirose_FH12-40S-0.5SH_1x40-1MP_P0.50mm_Horizontal",
+             "Pins 22-26 = unused lanes 2/3 to ground (datasheet wiring note). T_IM=0 (MIPI), IM1=1, IM0=0, LANSEL=0 "
+             "(straight lanes). SPI test pins 7-10 open. 100 ohm differential pairs. CHECK FPC contact side"))
+dsp.add(Part(ref("U"), "Regulator_Linear", "TLV75530PDBV", "TLV75530PDBVR",
+             {1: "+3V3", 2: "GND", 3: "+3V3", 4: None, 5: "VDD_LCD"},
+             "Package_TO_SOT_SMD:SOT-23-5", "Panel supply 3.0 V: the panel's absolute maximum is 3.3 V, so not from +3V3"))
+C(dsp, "1u", "+3V3"); C(dsp, "1u", "VDD_LCD"); C(dsp, "100n", "VDD_LCD")
+R(dsp, "10k", "VDD_LCD", "LCD_nRST", "Reset pulled to the panel's 3.0 V: the P4 drives this pin open-drain only")
+# DSI lanes go straight P4 -> panel; Espressif suggests room for 0 ohm series parts (add at layout)
 dsp.add(Part(ref("U"), "Driver_LED", "TPS61165DBV", "TPS61165DBVR",
              {1: "SYS", 2: "BL_PWM", 3: "BL_SW", 4: "GND", 5: "BL_COMP", 6: "BL_FB"},
-             note="Backlight boost for the panel's LED string. Brightness by PWM on CTRL"))
+             note="Backlight boost for the panel's LED string (19.2 V typ at 40 mA). Brightness by PWM on CTRL"))
 L(dsp, "10u", "SYS", "BL_SW", note="Isat >= 1 A")
-D(dsp, "SS14", "BL_SW", "LEDA", "Fast Schottky, >= 30 V")
-C(dsp, "1u", "LEDA", fp=FP_C6, note="Output cap, >= 35 V rating")
+D(dsp, "SS14", "BL_SW", "LEDA", "Fast Schottky, 40 V")
+C(dsp, "1u", "LEDA", fp=FP_C6, note="Output cap, 50 V rating")
 C(dsp, "220n", "BL_COMP")
-R(dsp, "10", "BL_FB", "GND", "LED current = 0.2 V / 10 R = 20 mA. CHECK against the panel's backlight spec")
+R(dsp, "4.99", "BL_FB", "GND", "LED current = 0.2 V / 4.99 R = 40 mA, the panel's typical backlight current")
 R(dsp, "0", "LEDK", "BL_FB", "Backlight cathode to the sense resistor")
 C(dsp, "4.7u", "SYS")
 R(dsp, "100k", "BL_PWM", "GND", "Backlight off until the P4 drives it")
+TP(dsp, "VDD_LCD"); TP(dsp, "LEDA")
 
 # ------------------------------------------------------------ sheet: cartridge slot
 crt = Sheet("cartridge", "cartridge.kicad_sch", "Cartridge slot - GB / GBC / GBA, level translators, slot power")

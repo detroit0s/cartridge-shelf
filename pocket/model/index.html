@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cartridge Pocket mini</title>
-<meta name="claude:search" content="Interactive 3D model of the Cartridge Pocket mini, a 20 mm thin handheld with a Game Boy Pocket's footprint with an ESP32-P4, a 3.5 inch screen behind a full-front lens and a slot for Game Boy, Game Boy Color and GBA cartridges. Rotate it, look inside and pull it apart.">
+<meta name="claude:search" content="Interactive 3D model of the Cartridge Pocket mini, a 20 mm thin handheld the height of a Game Boy Pocket with an ESP32-P4, a 3.5 inch screen behind a full-front lens and a slot for Game Boy, Game Boy Color and GBA cartridges. Rotate it, look inside and pull it apart.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -48,7 +48,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <body>
 <header class="wrap">
 <h1>Cartridge Pocket mini</h1>
-<p>Our own handheld with a Game Boy Pocket's footprint, 5 mm thinner (20 mm): an ESP32-P4 that turns on instantly, a 3.5" screen behind a full-front glass lens, our own emulators, and a slot for your Game Boy, Game Boy Color and GBA cartridges. Drag to turn it, scroll or pinch to zoom, point at or tap a part to see its name.</p>
+<p>Our own handheld with a Game Boy Pocket's height, 2.9 mm wider and 5 mm thinner (80.5 × 20 mm): an ESP32-P4 that turns on instantly, a 3.5" screen behind a full-front glass lens, our own emulators, and a slot for your Game Boy, Game Boy Color and GBA cartridges. Drag to turn it, scroll or pinch to zoom, point at or tap a part to see its name.</p>
 </header>
 <div class="stage">
 <div class="wrap" style="position:relative">
@@ -85,11 +85,11 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const figs = [['127.6 × 77.6 × 20 mm','Game Boy Pocket footprint, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
+const figs = [['127.6 × 80.5 × 20 mm','Game Boy Pocket height, 2.9 mm wider, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
 $('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
 const parts = [
  ['ESP32-P4 + 32 MB PSRAM','The brain: dual-core RISC-V up to 400 MHz with 32 MB of memory inside the chip. No operating system, so it is on in under a second.'],
- ['3.5" 640 × 480 IPS panel','74.4 × 62.4 × 2.4 mm, filling the full width between 1.6 mm shell walls. Game Boy scales exactly ×3, GBA exactly ×2.'],
+ ['3.5" 640 × 480 IPS panel','Newhaven NHD-3.5-640480EF-MSXP, 76.9 × 63.9 × 3.2 mm, filling the full width between 1.6 mm shell walls. Game Boy scales exactly ×3, GBA exactly ×2.'],
  ['Full-front lens','One glass piece over the whole top of the front with a black printed border, so the screen looks borderless.'],
  ['Cartridge slot','Top-loading on the back like the original Pocket; reads Game Boy, Game Boy Color and GBA cartridges. A switch feels the Game Boy notch and selects 5 V.'],
  ['Battery','LiPo 103450, 2000 mAh, 50 × 34 × 10 mm, behind the board in the lower half.'],
@@ -134,7 +134,7 @@ const dims = new THREE.Group(); dims.visible = false; scene.add(dims);
 const dimMat = new THREE.LineBasicMaterial({ color: 0xef9f27 });
 const seg = (a, b) => dims.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), dimMat));
 const tag = (t, p) => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const q = cv.getContext('2d'); q.fillStyle = 'rgba(18,20,23,.85)'; q.fillRect(0, 8, 256, 48); q.fillStyle = '#ffb347'; q.font = '600 30px Inter, sans-serif'; q.textAlign = 'center'; q.fillText(t, 128, 43); const tx = new THREE.CanvasTexture(cv); tx.encoding = THREE.sRGBEncoding; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(30, 7.5, 1); s.position.set(...p); s.renderOrder = 10; dims.add(s); };
-seg([-38.8, -72, 13], [38.8, -72, 13]); seg([-38.8, -68, 13], [-38.8, -76, 13]); seg([38.8, -68, 13], [38.8, -76, 13]); tag('77.6 mm', [0, -80, 13]);
+seg([-40.25, -72, 13], [40.25, -72, 13]); seg([-40.25, -68, 13], [-40.25, -76, 13]); seg([40.25, -68, 13], [40.25, -76, 13]); tag('80.5 mm', [0, -80, 13]);
 seg([-48, -63.8, 13], [-48, 63.8, 13]); seg([-44, -63.8, 13], [-52, -63.8, 13]); seg([-44, 63.8, 13], [-52, 63.8, 13]); tag('127.6 mm', [-68, 0, 13]);
 seg([0, 72, 10], [0, 72, -10]); tag('20 mm', [0, 80, 0]);
 const tip = $('tip'), rc = new THREE.Raycaster(), ptr = new THREE.Vector2();

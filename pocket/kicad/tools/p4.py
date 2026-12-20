@@ -9,7 +9,7 @@ GPIO budget (55 GPIOs, GPIO0-54):
   cartridge GPIO16-23 + GPIO26-33 = AD0-15, GPIO0-7 = A16-23 (GB: D0-7), GPIO8-13 = PHI, /WR, /RD, /CS, /CS2, /IRQ,
             GPIO45-48 = /OE and the three direction lines
   other     GPIO14 Menu (LP pin, wakes from deep sleep), GPIO15 expander interrupt (LP pin, wakes too),
-            GPIO49-51 I2S, GPIO52/53 I2C, GPIO54 backlight PWM, GPIO34 panel reset, GPIO36 panel TE
+            GPIO49-51 I2S, GPIO52/53 I2C, GPIO54 backlight PWM, GPIO34 panel reset (open-drain), GPIO36 panel VSYNC (VOUT)
   Everything slow (D-pad, A/B, Start/Select, L/R, slot power, amp, card detect, charge state) is on the
   I2C button expander.
 """
@@ -101,7 +101,7 @@ P4_EXTRA_PARTS = [
     ("C", "1u", "VDD_FLASH"), ("C", "100n", "VDD_FLASH"),
     ("C", "1u", "VDD_PSRAM"), ("C", "100n", "VDD_PSRAM"), ("C", "100n", "VDD_PSRAM"),
     ("C", "1u", "VDD_MIPI"), ("C", "100n", "VDD_MIPI"), ("C", "10n", "VDD_MIPI"),
-    ("C", "1u", "VDDO_4", "GND", None, "Unused LDO output (spare 1.8 V for a panel that needs it)"),
+    ("C", "1u", "VDDO_4", "GND", None, "Unused LDO output"),
     ("R", "4.02k", "DSI_REXT", "GND", "MIPI DSI bias, 1%"),
     ("R", "4.02k", "CSI_REXT", "GND", "MIPI CSI bias, 1% (camera unused)"),
 ]

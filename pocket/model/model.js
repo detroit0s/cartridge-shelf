@@ -1,9 +1,9 @@
 // Cartridge Pocket mini v0.1 — 3D model (Three.js r128, units = mm).
-// X = width, Y = up (screen at the top), Z = out of the front. Body 77.6 x 127.6 x 20 mm
-// (Game Boy Pocket width and height, 5.3 mm thinner; our own shape details, buttons and logo).
+// X = width, Y = up (screen at the top), Z = out of the front. Body 80.5 x 127.6 x 20 mm
+// (Game Boy Pocket height, 2.9 mm wider for the 3.5" panel, 5.3 mm thinner; our own shape details, buttons and logo).
 // buildPocket(THREE) returns a THREE.Group. Recolourable materials: shell, accent, button.
 // Every mesh has userData.layer (lens, front, controls, screen, board, battery, back, cart).
-// Real sizes: 3.5" 640x480 MIPI panel 74.4 x 62.4 x 2.4 (active 70.1 x 52.6), LiPo 103450
+// Real sizes: Newhaven NHD-3.5-640480EF-MSXP panel 76.9 x 63.9 x 3.2 (active 70.08 x 52.56), LiPo 103450
 // 50 x 34 x 10, Game Boy cartridge 57 x 65 x 8, ESP32-P4 10 x 10. No Wi-Fi module (microSD only).
 function buildPocket(THREE) {
   const P = (n, c, o = {}) => Object.assign(new THREE.MeshPhysicalMaterial(Object.assign({ color: c, roughness: .45, metalness: 0, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .6 }, o)), { name: n });
@@ -55,10 +55,10 @@ function buildPocket(THREE) {
   const silicone = S('silicone pad', 0x6e7178, { roughness: .85, transparent: true, opacity: .9 });
 
   // ---- body: two hollow halves, split at z = 0 ------------------------------------
-  const W = 77.6, H = 127.6, T = 20, R = 7, WALL = 1.6, ZF = T / 2;
+  const W = 80.5, H = 127.6, T = 20, R = 7, WALL = 1.6, ZF = T / 2;
   const outline = () => rr(W, H, R), innerO = () => rr(W - 2 * WALL, H - 2 * WALL, R - WALL, new THREE.Path());
   // front face: full-front lens recess, button holes, speaker holes
-  const LW = 75.2, LH = 66, LY = 27.4;                 // lens (covers the whole top of the front)
+  const LW = 78.1, LH = 67.5, LY = 26.65;                 // lens (covers the whole top of the front)
   const DP = [-19.5, -27], AB = [[23, -21.5, 'A'], [10.5, -28.5, 'B']], SS = [[-8, -46, 'Select'], [8, -46, 'Start']], MENU = [0, -36], SPK = [22, -48];
   { const s = outline(); s.holes.push(rr(LW, LH, 3, new THREE.Path(), 0, LY));
     const cross = new THREE.Path(), a = 4.6, L = 12.2; const [cx, cy] = DP;
@@ -133,11 +133,11 @@ function buildPocket(THREE) {
     const g = new THREE.CircleGeometry(1.6, 20); mk('Screw', g, metal, x, y, -ZF - .03, 'back').rotation.y = Math.PI; });
 
   // ---- inside --------------------------------------------------------------------
-  box('Main board (our design)', 74.2, 124.2, BT, pcb, 0, 0, ZB + BT / 2, 'board');
+  box('Main board (our design)', 77.1, 124.2, BT, pcb, 0, 0, ZB + BT / 2, 'board');
   // screen module behind the lens
-  box('3.5" 640 x 480 IPS panel, MIPI-DSI (74.4 x 62.4 x 2.4 mm)', 74.4, 62.4, 2.4, S('panel', 0x1a1b1f, { metalness: .3, roughness: .5 }), 0, LY - .4, ZF - 1.0 - 1.2, 'screen');
-  { const fl = S('flex', 0xc9822b, { roughness: .45, side: THREE.DoubleSide }); box('Screen flex cable', 18, 8, .15, fl, 0, -5.5, 7.5, 'screen'); }
-  box('Screen foam spacer', 60, 40, 3.2, S('foam', 0x2a2b2e, { roughness: .95 }), 0, 30, ZB + BT + 1.6, 'screen');
+  box('Newhaven 3.5" 640 x 480 IPS panel, MIPI-DSI (76.9 x 63.9 x 3.2 mm)', 76.9, 63.9, 3.2, S('panel', 0x1a1b1f, { metalness: .3, roughness: .5 }), 0, LY - .4, ZF - 1.0 - 1.6, 'screen');
+  { const fl = S('flex', 0xc9822b, { roughness: .45, side: THREE.DoubleSide }); box('Screen flex cable', 18, 8, .15, fl, 0, -9.8, 7.5, 'screen'); }
+  box('Screen foam spacer', 60, 40, 2.4, S('foam', 0x2a2b2e, { roughness: .95 }), 0, 30, ZB + BT + 1.2, 'screen');
   // silicone pads and contacts under the buttons (aftermarket Game Boy Pocket-size pads)
   box('D-pad silicone pad', 26, 26, 2, silicone, DP[0], DP[1], ZB + BT + 1, 'board');
   box('A/B silicone pad', 26, 18, 2, silicone, 16.75, -25, ZB + BT + 1, 'board');
@@ -150,7 +150,7 @@ function buildPocket(THREE) {
     if (txt) mk(n + ' marking', new THREE.PlaneGeometry(w * .9, h * .9), marked(txt, w, h), x, y, ZB - t - .03, 'board', inner).rotation.y = Math.PI;
     if (opt.leads) { const [np, pitch] = opt.leads, b = []; for (let i = 0; i < np; i++) { const o = (i - (np - 1) / 2) * pitch; b.push([.25, .7, .22, x + o, y - h / 2 - .35, ZB - .11], [.25, .7, .22, x + o, y + h / 2 + .35, ZB - .11]); } merged(b, n + ' pins', tin, 'board'); }
   };
-  chip('ESP32-P4NRW32 processor (32 MB PSRAM inside)', 'ESP32-P4', 10, 10, .9, 0, 40);
+  chip('ESP32-P4NRW32X processor (32 MB PSRAM inside)', 'ESP32-P4', 10, 10, .9, 0, 40);
   chip('16 MB program flash', 'W25Q128', 5, 6, .8, 12, 40);
   chip('40 MHz crystal', '', 3.2, 2.5, .8, -9, 40, { mat: metal });
   chip('Battery charger (power path)', 'CHG', 4, 4, .8, 24, -10);
