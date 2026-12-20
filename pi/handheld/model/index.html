@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartridge handheld</title>
+<meta name="claude:search" content="Interactive 3D model of the Cartridge handheld, a horizontal retro game console built around a Raspberry Pi 5 with a 5.5 inch 2K screen. Rotate the model, switch colours and look inside, then see the specs, build stages and a shopping list with links to every part.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f0ec,#121417);--ink:light-dark(#16181c,#eef0f3);--mute:light-dark(#4d525a,#a7adb6);--line:light-dark(#d9d5ce,#2a2e35);--card:light-dark(#ffffff,#1a1d22);--berry:#b8395f;--teal:#2f9c7c;--stage:light-dark(#e4e1db,#0b0c0e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Outfit,Inter,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(24px,3.2vw,32px);margin-bottom:14px}
+a{color:var(--berry)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:28px 0 14px}
+header p{margin:8px 0 0;color:var(--mute);max-width:70ch}
+.stage{background:var(--stage);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#view{height:min(62vh,560px);min-height:340px;cursor:grab;touch-action:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0}
+.bar span{color:var(--mute);font-size:14px;margin-right:2px}
+button{font:500 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
+.sw{width:14px;height:14px;border-radius:50%;display:inline-block;vertical-align:-2px;margin-right:6px;border:1px solid var(--line)}
+#load{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin:26px 0}
+.figs div{background:var(--card);padding:16px}
+.figs b{display:block;font:600 26px/1.1 Outfit,sans-serif}
+.figs small{color:var(--mute);font-size:13px}
+section{padding:26px 0}
+.steps{display:grid;gap:10px}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);padding:12px 14px}
+.step i{font:600 18px Outfit,sans-serif;font-style:normal;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--berry);color:#fff}
+.step small{color:var(--mute);display:block;font-size:14px}
+.step em{font-style:normal;font-weight:500;white-space:nowrap}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);font-size:15px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:500;color:var(--mute);font-size:13px}
+td.n{white-space:nowrap}
+.note{color:var(--mute);font-size:14px;margin-top:8px}
+.files{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.files a{display:block;background:var(--card);border:1px solid var(--line);padding:14px;text-decoration:none;color:var(--ink)}
+.files a b{display:block;font-weight:500}.files a span{color:var(--mute);font-size:14px}
+footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.step{grid-template-columns:40px minmax(0,1fr)}.step em{grid-column:2}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="wrap">
+<h1>Cartridge handheld, the one we're building</h1>
+<p>A Switch Lite-sized retro console in a clear shell: Raspberry Pi 5 behind a 5.5" 2K screen, two batteries in the grips, our own Cartridge OS. Drag to turn it, pinch or scroll to zoom.</p>
+</header>
+<div class="stage">
+<div class="wrap" style="position:relative">
+<div id="view" aria-label="3D model of the Cartridge handheld"></div>
+<div id="load">Loading the 3D model…</div>
+<div class="bar" id="colours"><span>Colour</span></div>
+<div class="bar"><span>View</span>
+<button data-v="front34">Front ¾</button><button data-v="front">Front</button><button data-v="back34">Back ¾</button><button data-v="top">Top</button><button data-v="side">Side</button>
+<button id="xray" aria-pressed="false">X-ray inside</button><button id="spin" aria-pressed="false">Spin</button>
+</div>
+</div>
+</div>
+<main class="wrap">
+<div class="figs" id="figs"></div>
+
+<section>
+<h2>How it gets built</h2>
+<div class="steps" id="steps"></div>
+</section>
+
+<section>
+<h2>Desk prototype: buy now</h2>
+<table class="stack" id="desk"><thead><tr><th>Part</th><th>Shop</th><th>Price</th><th>Why</th></tr></thead><tbody></tbody></table>
+<p class="note">Prices and stock checked 20 December 2026. The Raspberry Store is closed 24 December to 5 January. The screen ships from China, so add shipping and import VAT.</p>
+</section>
+
+<section>
+<h2>Handheld parts: later stages</h2>
+<table class="stack" id="later"><thead><tr><th>Part</th><th>Where</th><th>Price</th><th>Role</th></tr></thead><tbody></tbody></table>
+<p class="note">Chips are ordered with the main board from JLCPCB/LCSC; the links go to the manufacturer's page.</p>
+</section>
+
+<section>
+<h2>Design files</h2>
+<div class="files" id="files"></div>
+<p class="note">The GitHub repository is private, so these links open only for its owner.</p>
+</section>
+</main>
+<footer class="wrap">Concept model from real part dimensions (screen, Raspberry Pi 5, 18650 cells). Shell shape and button positions are the current design, not a finished CAD file. The picture on the screen is a mock-up of Cartridge Shelf.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="model.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const figs = [['206 × 88 mm','About a Switch Lite (208 × 91)'],['5.5" 2560 × 1440','IPS touch screen'],['Raspberry Pi 5','4 GB, Active Cooler'],['7000 mAh','Two 18650 cells, ~3.5–5 h'],['26 / 32 mm','Centre / grips']];
+$('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
+const steps = [['Desk prototype','Pi 5 + screen running Cartridge OS on the desk','~€210'],['Breadboard controls','Buttons, sticks, amp and speaker on the Pi header','~€40'],['Shell test print','First clear-resin print with dummy boards','~€30–60'],['Main boards','KiCad layout, ordered from JLCPCB','~€60–120 for 5'],['Assembly','Everything in the shell, batteries, charging','cells ~€5']];
+$('steps').innerHTML = steps.map(([t,s,c],i) => `<div class="step"><i>${i+1}</i><div><b>${t}</b><small>${s}</small></div><em>${c}</em></div>`).join('');
+const RS = 'https://www.raspberrystore.nl/PrestaShop/en/';
+const desk = [
+ ['Raspberry Pi 5 4GB','Raspberry Store NL',RS+'Raspberry_pi_5/507-raspberry-pi-5-4gb-5056561803319.html','€124.95','The brain'],
+ ['Active Cooler for Pi 5','Raspberry Store NL',RS+'Raspberry_pi_5/510-active-cooler-voor-de-raspberry-pi-5-5056561803357.html','€5.95','Keeps it fast under load'],
+ ['27W USB-C power supply (EU)','Raspberry Store NL',RS+'Raspberry_pi_5/524-raspberry-pi-27w-usb-c-power-supply-zwart-eu-voor-raspberry-pi-5-5056561803418.html','€12.95','Desk power'],
+ ['Micro-HDMI to HDMI, 0.2 m','Raspberry Store NL',RS+'kabels/237-micro-hdmi-naar-hdmi-contrastekker-zwart-02m-5412810325542.html','€4.95','Pi to screen on the desk'],
+ ['Waveshare 5.5" 2K touch LCD','Waveshare','https://www.waveshare.com/5.5inch-1440x2560-lcd.htm','$64.99','The handheld screen'],
+ ['microSD 64 GB (A2)','Any shop','', '~€10','Cartridge OS + games']];
+const later = [
+ ['Samsung INR18650-35E (×2, matched)','NKON NL','https://www.nkon.nl/en/rechargeable/li-ion/18650-size/samsung-inr18650-35e.html','~€2.29–2.59 each','Battery, 7000 mAh total'],
+ ['TI BQ25895 charger','TI','https://www.ti.com/product/BQ25895','—','USB-C charging, power path'],
+ ['TI TPS61089 boost','TI','https://www.ti.com/product/TPS61089','—','5 V for the Pi'],
+ ['ADI MAX17048 fuel gauge','Analog Devices','https://www.analog.com/en/products/max17048.html','—','Battery %'],
+ ['ADI MAX98357A amp','Analog Devices','https://www.analog.com/en/products/max98357a.html','—','Speaker'],
+ ['TI PCM5102A DAC','TI','https://www.ti.com/product/PCM5102A','—','Headphone jack'],
+ ['TI ADS1015 ADC','TI','https://www.ti.com/product/ADS1015','—','Analog sticks'],
+ ['NXP PCAL6408A expander','NXP','','—','Shoulder buttons, Menu, L3/R3'],
+ ['Hall-effect thumbsticks (×2)','To pick','','—','No drift'],
+ ['Clear resin shell print','JLC3DP','https://jlc3dp.com/','~€30–60','The shell']];
+const row = r => `<tr><td>${esc(r[0])}</td><td>${r[2]?`<a href="${esc(r[2])}" target="_blank" rel="noopener">${esc(r[1])}</a>`:esc(r[1])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`;
+document.querySelector('#desk tbody').innerHTML = desk.map(row).join('');
+document.querySelector('#later tbody').innerHTML = later.map(row).join('');
+const GH = 'https://github.com/detroit0s/cartridge-shelf/';
+const files = [['Design document (v0.4)',GH+'blob/handheld-android/pi/handheld/MAINBOARD.md','Layout, power, audio, controls, GPIO map'],['Build plan and parts',GH+'blob/handheld-android/pi/handheld/PROTOTYPE.md','Stages and desk prototype list'],['KiCad schematic',GH+'tree/handheld-android/pi/handheld/kicad','113 parts, 0 ERC errors'],['Schematic PDF',GH+'blob/handheld-android/pi/handheld/kicad/cartridge_mainboard.pdf','All sheets'],['3D model source',GH+'tree/handheld-android/pi/handheld/model','model.js, this page, .glb exporter'],['Cartridge OS (Pi)',GH+'tree/pi-console','The console software branch']];
+$('files').innerHTML = files.map(([t,u,s]) => `<a href="${esc(u)}" target="_blank" rel="noopener"><b>${esc(t)}</b><span>${esc(s)}</span></a>`).join('');
+addEventListener('claude:export', e => { e.detail.setRows('#desk', desk.map(r => ({Part:r[0],Shop:r[1],Link:r[2],Price:r[3]}))); e.detail.setRows('#later', later.map(r => ({Part:r[0],Where:r[1],Link:r[2],Price:r[3]}))); });
+
+const el = $('view');
+const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.outputEncoding = THREE.sRGBEncoding;
+ren.toneMapping = THREE.ACESFilmicToneMapping; ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+el.appendChild(ren.domElement);
+const scene = new THREE.Scene();
+if (THREE.RoomEnvironment) { const pm = new THREE.PMREMGenerator(ren); scene.environment = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture; }
+const cam = new THREE.PerspectiveCamera(28, 1, 1, 5000);
+const ctl = new THREE.OrbitControls(cam, ren.domElement); ctl.enableDamping = true; ctl.minDistance = 180; ctl.maxDistance = 900;
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, .35));
+const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(160, 300, 260); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -160, right: 160, top: 160, bottom: -160 }); scene.add(key);
+const rim = new THREE.DirectionalLight(0xcfe0ff, .7); rim.position.set(-220, 100, -260); scene.add(rim);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(1000, 1000), new THREE.ShadowMaterial({ opacity: .2 })); ground.rotation.x = -Math.PI / 2; ground.position.y = -45; ground.receiveShadow = true; scene.add(ground);
+const model = buildHandheld(THREE); scene.add(model);
+$('load').remove();
+const mats = {}; model.traverse(o => { if (o.material && o.material.name) mats[o.material.name] = o.material; });
+const inner = model.getObjectByName('inner');
+const schemes = {
+ 'Smoke clear': { shell: [0x3a3f47, .55, true], accent: 0x993556, trim: 0x26282d, rubber: 0x1f2024, pad: 0x2a2b30, inner: true, well: .35, sw: '#4a4f57' },
+ 'Ice clear': { shell: [0xe9f1f7, .26, true], accent: 0x534AB7, trim: 0xb8c4d0, rubber: 0x2a2d33, pad: 0x4a4e5a, inner: true, well: .18, sw: '#dfe8ef' },
+ 'Charcoal': { shell: [0x2b2d31, 1, false], accent: 0xD85A30, trim: 0x3d4046, rubber: 0x18191c, pad: 0x222327, inner: false, well: .6, sw: '#2b2d31' },
+ 'Chalk': { shell: [0xe8e5de, 1, false], accent: 0x1D9E75, trim: 0xc9c5bc, rubber: 0x3a3c42, pad: 0x6a6d74, inner: false, well: .25, sw: '#e8e5de' },
+ 'Berry': { shell: [0x8a2c4d, 1, false], accent: 0xf1efe8, trim: 0x6e2140, rubber: 0x2a1a20, pad: 0x4a2232, inner: false, well: .45, sw: '#8a2c4d' } };
+let cur = 'Smoke clear', xr = false;
+const cb = $('colours');
+cb.insertAdjacentHTML('beforeend', Object.entries(schemes).map(([n, s]) => `<button data-c="${n}" aria-pressed="false"><span class="sw" style="background:${s.sw}"></span>${n}</button>`).join(''));
+function apply(k) {
+  cur = k; const s = schemes[k], sh = mats.shell, op = xr ? .12 : s.shell[1];
+  sh.color.set(s.shell[0]); sh.opacity = op; sh.transparent = op < 1; sh.depthWrite = op >= 1; sh.roughness = s.shell[2] ? .15 : .42; sh.clearcoat = s.shell[2] ? 1 : .5; sh.needsUpdate = true;
+  mats.accent.color.set(s.accent); mats.trim.color.set(s.trim); mats.rubber.color.set(s.rubber); mats.pad.color.set(s.pad);
+  mats.pad.transparent = xr; mats.pad.opacity = xr ? .25 : 1; mats.well.opacity = s.well; inner.visible = s.inner || xr;
+  cb.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === k));
+}
+cb.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(b.dataset.c); });
+apply(cur);
+$('xray').onclick = e => { xr = !xr; apply(cur); e.currentTarget.setAttribute('aria-pressed', xr); };
+const views = { front34: [165, 100, 360, -2], front: [0, 5, 450, 0], back34: [-210, 110, -340, 0], top: [30, 400, 90, 0], side: [420, 20, -10, 0] };
+const setV = v => { const [x, y, z, ty] = views[v]; cam.position.set(x, y, z); ctl.target.set(0, ty, -2); ctl.update(); };
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => setV(b.dataset.v));
+setV('front34');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('spin').onclick = e => { ctl.autoRotate = !ctl.autoRotate && !reduce; ctl.autoRotateSpeed = 2; e.currentTarget.setAttribute('aria-pressed', ctl.autoRotate); };
+const fit = () => { const w = el.clientWidth, h = el.clientHeight; ren.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
+const ro = new ResizeObserver(fit); ro.observe(el); fit();
+(function loop() { requestAnimationFrame(loop); ctl.update(); ren.render(scene, cam); })();
+}
+</script>
+</body>
+</html>
