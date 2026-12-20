@@ -38,20 +38,20 @@ FP_SIDE = "Button_Switch_SMD:SW_SPST_TL3342"
 p4_sym = box_symbol("ESP32-P4NRW32", "U", left=P4_SYMBOL_PINS["left"], right=P4_SYMBOL_PINS["right"],
                     footprint="Pocket:ESP32-P4_QFN104",
                     description="Espressif ESP32-P4NRW32, 32 MB PSRAM in package. Pin table from the ESP32-P4 "
-                                "datasheet. CHECK footprint (QFN104 10x10, EP size) against the datasheet")
+                                "datasheet. Footprint from Espressif's KiCad library")
 max17048_sym = box_symbol(
     "MAX17048", "U",
     left=[("3", "VDD", "power_in"), ("2", "CELL", "input"), ("1", "CTG", "passive"), ("6", "QSTRT", "input")],
     right=[("8", "SDA", "bidirectional"), ("7", "SCL", "input"), ("5", "~{ALRT}", "open_collector"),
            ("4", "GND", "power_in"), ("9", "EP", "passive")],
     footprint="Package_DFN_QFN:TDFN-8-1EP_2x2mm_P0.5mm_EP0.8x1.2mm",
-    description="1-cell fuel gauge, TDFN-8 2x2. CHECK pinout against datasheet")
+    description="1-cell fuel gauge, TDFN-8 2x2 (pinout from datasheet rev 7)")
 lvc1t45_sym = box_symbol(
     "SN74LVC1T45DBV", "U",
     left=[("1", "VCCA", "power_in"), ("3", "A", "bidirectional"), ("5", "DIR", "input")],
     right=[("6", "VCCB", "power_in"), ("4", "B", "bidirectional"), ("2", "GND", "power_in")],
     footprint="Package_TO_SOT_SMD:SOT-23-6",
-    description="1-bit dual-supply translator. CHECK pinout against datasheet")
+    description="1-bit dual-supply translator (pinout from TI datasheet)")
 cart_pins = [  # GBA slot pin: (GBA name, GB/GBC name)
     ("VCC", "VCC"), ("PHI", "CLK"), ("~{WR}", "~{WR}"), ("~{RD}", "~{RD}"), ("~{CS}", "~{CS}")] + \
     [(f"AD{i}", f"A{i}") for i in range(16)] + [(f"A{16 + i}", f"D{i}") for i in range(8)] + \
@@ -64,13 +64,13 @@ cart_sym = box_symbol(
             "power_in" if a in ("VCC", "GND") else "bidirectional") for i, (a, b) in enumerate(cart_pins[16:])],
     footprint="Pocket:Cartridge_Slot_32P_P1.5mm",
     description="32-pin Game Boy / GBA cartridge slot (GBA SP replacement part), names GBA / GB. "
-                "Notch switch is a separate part. CHECK pin order against the part")
+                "Notch switch is a separate part. Pin order as Gekkio's Game Boy slot design")
 tlv62569_sym = box_symbol(
     "TLV62569DBV", "U",
     left=[("4", "VIN", "power_in"), ("1", "EN", "input")],
     right=[("3", "SW", "power_out"), ("5", "FB", "input"), ("2", "GND", "power_in")],
     footprint="Package_TO_SOT_SMD:SOT-23-5",
-    description="2 A step-down, one of the five converters Espressif allows for the ESP32-P4 core. CHECK pinout")
+    description="2 A step-down, one of the five converters Espressif allows for the ESP32-P4 core (pinout from TI datasheet)")
 write_symbol_lib(os.path.join(OUT, SYM_LIB + ".kicad_sym"), [p4_sym, max17048_sym, lvc1t45_sym, cart_sym, tlv62569_sym])
 
 # ------------------------------------------------------------ helpers
@@ -126,9 +126,9 @@ mcu.add(Part(ref("U"), "Memory_Flash", "W25Q128JVS", "W25Q128JVSIQ", {
 C(mcu, "100n", "VDD_FLASH"); C(mcu, "1u", "VDD_FLASH")
 R(mcu, "10k", "VDD_FLASH", "FLASH_CS", "Keeps flash deselected during power-up")
 mcu.add(Part(ref("Y"), "Device", "Crystal_GND24", "40 MHz", {1: "XTAL_P", 2: "GND", 3: "XTAL_N", 4: "GND"},
-             "Crystal:Crystal_SMD_2016-4Pin_2.0x1.6mm", "40 MHz, +-10 ppm. CHECK load capacitance"))
-C(mcu, "CHECK", "XTAL_P", note="Crystal load cap, value from crystal CL. CHECK")
-C(mcu, "CHECK", "XTAL_N", note="Crystal load cap, value from crystal CL. CHECK")
+             "Crystal:Crystal_SMD_2016-4Pin_2.0x1.6mm", "Murata XRCGB40M000F1S1DR0 (LCSC C1870453), 40 MHz +-10 ppm, CL 12 pF (from LCSC listing)"))
+C(mcu, "18p", "XTAL_P", note="C0G. CL 12 pF = 18 x 18 / 36 + 3 pF stray")
+C(mcu, "18p", "XTAL_N", note="C0G")
 R(mcu, "10k", "+3V3", "CHIP_PU", "Power-up delay RC with the 1 uF below")
 C(mcu, "1u", "CHIP_PU")
 BTN(mcu, "BOOT", "Boot (on board, for first flashing)", "Button_Switch_SMD:SW_SPST_PTS810")
@@ -144,7 +144,7 @@ R(mcu, "499k", "FB_DCDC", "GND")
 C(mcu, "22p", "VDD_HP", "FB_DCDC", note="Feed-forward across the top resistor")
 BTN(mcu, "CHIP_PU", "Reset (on board)", "Button_Switch_SMD:SW_SPST_PTS810")
 # USB-C data goes to the P4's USB serial/JTAG port: flashing and debugging with no extra chip
-R(mcu, "22", "USB_DP", "P4_USB_DP", "CHECK whether the P4's FS PHY needs series resistors")
+R(mcu, "22", "USB_DP", "P4_USB_DP", "Optional on USB serial/JTAG (Espressif); fit 0 ohm if not wanted")
 R(mcu, "22", "USB_DN", "P4_USB_DN")
 for n in ("UART_TX", "UART_RX", "BOOT", "CHIP_PU", "+3V3", "VDD_HP", "EN_DCDC", "GND"):
     TP(mcu, n)
@@ -160,18 +160,18 @@ R(pwr, "5.1k", "CC2", "GND")
 pwr.add(Part(ref("U"), "Power_Protection", "USBLC6-2SC6", "USBLC6-2SC6",
              {1: "USB_DP", 2: "GND", 3: "USB_DN", 4: "USB_DN", 5: "VBUS", 6: "USB_DP"}, note="USB ESD"))
 pwr.add(Part(ref("U"), "Battery_Management", "BQ24074RGT", "BQ24074RGTR", {
-    1: "CHG_TS", 2: "BAT", 3: "BAT", 4: "GND", 5: "GND", 6: "+3V3", 7: "CHG_nPGOOD", 8: "GND",
+    1: "CHG_TS", 2: "BAT", 3: "BAT", 4: "GND", 5: "+3V3", 6: "GND", 7: "CHG_nPGOOD", 8: "GND",
     9: "CHG_nCHG", 10: "SYS", 11: "SYS", 12: "CHG_ILIM", 13: "VBUS", 14: "CHG_TMR", 15: "CHG_ITERM",
     16: "CHG_ISET", 17: "GND"},
-    note="Charger with power path: plays from USB while charging. EN2=0/EN1=1 -> input limit from ILIM. CHECK"))
+    note="Charger with power path: plays from USB while charging. EN2=1/EN1=0 -> input limit set by ILIM (datasheet table 2)"))
 C(pwr, "1u", "VBUS"); C(pwr, "10u", "VBUS")
 C(pwr, "4.7u", "SYS"); C(pwr, "22u", "SYS")
 C(pwr, "4.7u", "BAT")
-R(pwr, "1.13k", "CHG_ISET", "GND", "Fast charge ~800 mA (K_ISET 890 / 1.13k) = 0.4 C for 2000 mAh. CHECK")
-R(pwr, "1.18k", "CHG_ILIM", "GND", "Input limit ~1.3 A (K_ILIM 1550 / 1.18k). CHECK")
-R(pwr, "10k", "CHG_TS", "GND", "Battery has no NTC: fixed 10k = 25 C. CHECK (or use a pack with NTC)")
-R(pwr, "47k", "CHG_TMR", "GND", "Safety timer. CHECK")
-R(pwr, "15k", "CHG_ITERM", "GND", "Charge termination ~10% of the charge current. CHECK")
+R(pwr, "1.13k", "CHG_ISET", "GND", "Fast charge 788 mA typ (K_ISET 890 / 1.13k) = 0.4 C for 2000 mAh")
+R(pwr, "1.24k", "CHG_ILIM", "GND", "Input limit 1.30 A typ (K_ILIM 1610 / 1.24k)")
+R(pwr, "10k", "CHG_TS", "GND", "Battery has no NTC: fixed 10k, as the datasheet says (no temperature protection)")
+R(pwr, "47k", "CHG_TMR", "GND", "Safety timers: precharge ~38 min, fast charge ~6.3 h")
+R(pwr, "3.01k", "CHG_ITERM", "GND", "Charge ends at ~10% of the charge current (I = 0.03 x R_ITERM / R_ISET = 80 mA)")
 R(pwr, "10k", "+3V3", "CHG_nCHG"); R(pwr, "10k", "+3V3", "CHG_nPGOOD")
 LED(pwr, "Charge (amber)", "CHG_LED_A", "CHG_nCHG", "On while charging")
 R(pwr, "1k", "SYS", "CHG_LED_A")
@@ -273,7 +273,7 @@ crt.add(Part(ref("U"), "Regulator_Switching", "MT3608", "MT3608", {1: "C5_SW", 2
              "Package_TO_SOT_SMD:SOT-23-6", "5 V boost for Game Boy cartridges (~100 mA)"))
 L(crt, "4.7u", "SYS", "C5_SW", note="Isat >= 1 A")
 D(crt, "SS14", "C5_SW", "CART_5V")
-R(crt, "75k", "CART_5V", "C5_FB", "5.0 V with 0.6 V ref. CHECK")
+R(crt, "73.2k", "CART_5V", "C5_FB", "4.99 V with the 0.6 V reference")
 R(crt, "10k", "C5_FB", "GND")
 C(crt, "22u", "CART_5V"); C(crt, "10u", "SYS")
 PMOS(crt, "Si2301", "C5_G", "CART_5V", "CART_VCC", "5 V to the slot")
@@ -297,7 +297,7 @@ ctl.add(Part(ref("U"), "Audio", "MAX98357A", "MAX98357AETE+T", {
     1: "I2S_DOUT", 2: None, 3: "GND", 4: "AMP_SDMODE", 5: None, 6: None, 7: "SYS", 8: "SYS",
     9: "SPK_P", 10: "SPK_N", 11: "GND", 12: None, 13: None, 14: "I2S_LRCLK", 15: "GND", 16: "I2S_BCLK", 17: "GND"},
     note="Mono speaker amp straight from the battery. GAIN_SLOT open = 9 dB"))
-R(ctl, "220k", "AMP_SD", "AMP_SDMODE", "Expander high -> (L+R)/2, low -> shutdown. CHECK thresholds")
+R(ctl, "634k", "AMP_SD", "AMP_SDMODE", "3.3 V through 634k -> 0.45 V on SD_MODE = (L+R)/2 (datasheet table 6); low = shutdown")
 R(ctl, "100k", "AMP_SD", "GND", "Amp off until the firmware turns it on")
 C(ctl, "10u", "SYS"); C(ctl, "100n", "SYS")
 ctl.add(Part(ref("LS"), "Device", "Speaker", "20 mm speaker, 8 ohm", {1: "SPK_P", 2: "SPK_N"},
@@ -316,7 +316,7 @@ for net, label in (("BTN_UP", "Up"), ("BTN_DOWN", "Down"), ("BTN_LEFT", "Left"),
 for net, label in (("BTN_START", "Start"), ("BTN_SELECT", "Select")):
     BTN(ctl, net, label, FP_PAD_SMALL)
 BTN(ctl, "BTN_MENU", "Menu / sleep-wake", FP_SIDE)
-R(ctl, "10k", "+3V3", "BTN_MENU", "Pull-up kept in deep sleep (RTC domain pin). CHECK")
+R(ctl, "10k", "+3V3", "BTN_MENU", "GPIO14 is a low-power (VDD_LP) pin: wakes the P4 from deep sleep; +3V3 stays on in sleep")
 CONN(ctl, ["BTN_L", "GND"], "Left shoulder switch (flex)", "Connector_Wire:SolderWire-0.1sqmm_1x02_P3.6mm_D0.4mm_OD1mm", "Solder pads for the shoulder switch flex")
 CONN(ctl, ["BTN_R", "GND"], "Right shoulder switch (flex)", "Connector_Wire:SolderWire-0.1sqmm_1x02_P3.6mm_D0.4mm_OD1mm", "Solder pads for the shoulder switch flex")
 # microSD (games, saves, shelf pictures)

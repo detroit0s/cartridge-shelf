@@ -2,7 +2,7 @@
 	(version 20250610)
 	(generator "cartridge_gen")
 	(generator_version "10.0")
-	(uuid "ab4724f8-8837-43a0-844b-c49d9591a72d")
+	(uuid "56b4e300-ed6c-4c47-9332-1559811f8c60")
 	(paper "A4")
 	(title_block
 		(title "Cartridge Pocket mini main board")
@@ -141,7 +141,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e91fb04a-0ae5-4aa1-86bf-b2832c923b64")
+		(uuid "a2542fc9-9283-4696-8b12-90b8f4f15d20")
 	)
 	(wire
 		(pts
@@ -152,7 +152,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "eb6e9330-88a0-4822-a9a4-09b05ef23490")
+		(uuid "875c6acd-c372-4712-8ffb-c41bf8c3e9ce")
 	)
 	(wire
 		(pts
@@ -163,7 +163,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "713c5642-c5c7-4a5d-81e0-fe54ba797d54")
+		(uuid "807bc158-bae5-46ae-9eeb-54b8fc45f54e")
 	)
 	(wire
 		(pts
@@ -174,7 +174,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e39bdddd-78a4-495b-8286-95fe875da0e0")
+		(uuid "d4a596b2-f9e2-429d-b86e-c5b15119eed6")
 	)
 	(wire
 		(pts
@@ -185,7 +185,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "8f036292-a5cf-4073-9016-454f7833b6bc")
+		(uuid "734c33ea-0136-4451-9ac6-429a0ee945f5")
 	)
 	(wire
 		(pts
@@ -196,7 +196,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "e3167d8e-bec4-4d50-8f60-63fc574f7508")
+		(uuid "d1dbd6ec-6d9f-48fa-be8d-8b950190576d")
 	)
 	(global_label "GND"
 		(shape bidirectional)
@@ -208,7 +208,7 @@
 			)
 			(justify right)
 		)
-		(uuid "a0f2c3cc-1287-4bb8-95f4-b375ad9c1ada")
+		(uuid "eb37e60e-8d63-42b3-a4f5-203a2f7e1d5f")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 40.64 172.72 0)
 			(effects
@@ -229,7 +229,7 @@
 			)
 			(justify right)
 		)
-		(uuid "78068000-f59e-481a-b3a0-abd38dfd87f4")
+		(uuid "eb0b2a93-ccc7-4a07-a1ec-0b5cd13f6750")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 88.9 172.72 0)
 			(effects
@@ -250,7 +250,7 @@
 			)
 			(justify right)
 		)
-		(uuid "fb174aac-37ef-455a-b55e-f3a7dde05d5b")
+		(uuid "8cfcb5b6-c11f-4e28-9d74-a54977fb71f8")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 139.7 172.72 0)
 			(effects
@@ -271,7 +271,7 @@
 			)
 			(justify right)
 		)
-		(uuid "284212cd-c145-4092-a942-ecee57253c73")
+		(uuid "16588c19-0dbb-4926-90fa-01813053ffc3")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 190.5 172.72 0)
 			(effects
@@ -292,7 +292,7 @@
 			)
 			(justify right)
 		)
-		(uuid "de61854b-2d9a-4a04-a8ef-65111c4f6d3d")
+		(uuid "842665db-e996-447c-95d0-a5855ef32ed6")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 241.3 172.72 0)
 			(effects
@@ -313,7 +313,7 @@
 			)
 			(justify right)
 		)
-		(uuid "d3a8dd58-6e0f-401a-ae7c-534a68584528")
+		(uuid "dca4ab31-bc0b-4369-9647-782e5cf2b317")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 40.64 223.52 0)
 			(effects
@@ -332,7 +332,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "ebc3618d-9621-4e20-a1d0-0b5addf796ab")
+		(uuid "086efc93-5a58-4b27-9d0b-916c4264eeb8")
 		(property "Reference" "#FLG01"
 			(at 39.624 166.14 0)
 			(effects
@@ -379,11 +379,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "26a8b8a1-dca9-45a0-820a-ff7c99176dd1")
+			(uuid "32e78996-ffaa-4fe7-b2ba-5b32d72d9a3a")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG01")
 					(unit 1)
 				)
@@ -398,7 +398,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "0b7d0243-04c3-47eb-89d8-5ea67f2ad192")
+		(uuid "d3792828-daf7-4405-b9ac-623bb5af09eb")
 		(property "Reference" "#FLG02"
 			(at 87.884 166.14 0)
 			(effects
@@ -445,11 +445,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "5cf5c147-2ee8-4419-a9f5-cb14ac21696b")
+			(uuid "7bc406e4-6b47-404f-b9be-8874e871636f")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG02")
 					(unit 1)
 				)
@@ -464,7 +464,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "c43a91bf-fca9-4d53-a0aa-74e416baa1e9")
+		(uuid "aa023d80-d48f-496d-a6c6-44019ed2009d")
 		(property "Reference" "#FLG03"
 			(at 138.684 166.14 0)
 			(effects
@@ -511,11 +511,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "170cb595-9c87-4f96-9506-3cb902a3770d")
+			(uuid "c143e77a-838c-4c53-8033-1496f317f890")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG03")
 					(unit 1)
 				)
@@ -530,7 +530,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "9396e51c-448c-4ac6-b471-7729f3030c1e")
+		(uuid "1efef4a3-03c5-460a-a6b4-1671d0aab01e")
 		(property "Reference" "#FLG04"
 			(at 189.484 166.14 0)
 			(effects
@@ -577,11 +577,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "edf09b32-6f6a-4dd0-9899-982891d4f3cb")
+			(uuid "21eb7970-bcb1-48a1-ad95-55c90fb29d9f")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG04")
 					(unit 1)
 				)
@@ -596,7 +596,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "2a9b5ba6-f9a7-42a4-8c26-2f20caac7479")
+		(uuid "9675f627-32ff-4294-8b6a-521cc7cc8380")
 		(property "Reference" "#FLG05"
 			(at 240.284 166.14 0)
 			(effects
@@ -643,11 +643,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "4f22e0ec-6eab-471a-ba7d-59f1dbae610c")
+			(uuid "e67f17b0-374a-44bc-994d-bae076d28e9e")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG05")
 					(unit 1)
 				)
@@ -662,7 +662,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "a183b03c-9a38-4103-828c-cb8ca708937e")
+		(uuid "56350d2b-4622-4bfb-97c1-0860cab4eee9")
 		(property "Reference" "#FLG06"
 			(at 39.624 216.94 0)
 			(effects
@@ -709,11 +709,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "73110ce8-f0dd-4cfe-b2ca-08cac8be0e01")
+			(uuid "5014ad06-5adb-4584-bcf7-f4f21a0835a9")
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(reference "#FLG06")
 					(unit 1)
 				)
@@ -735,7 +735,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "99918061-c03c-4135-ac1d-fa99949bbc1a")
+		(uuid "d820bbbe-a4e2-461a-a455-37dd943fee1a")
 		(property "Sheetname" "ESP32-P4 - chip, flash, crystal, reset, USB"
 			(at 30 39.3 0)
 			(effects
@@ -757,7 +757,7 @@
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(page "2")
 				)
 			)
@@ -778,7 +778,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "d0f07bdc-8f8f-4cfb-adbe-726479c0911e")
+		(uuid "c54b9988-a529-4a05-b3fd-fbcf5351890e")
 		(property "Sheetname" "Power - USB-C, charger, 3.3 V, fuel gauge, power switch"
 			(at 110 39.3 0)
 			(effects
@@ -800,7 +800,7 @@
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(page "3")
 				)
 			)
@@ -821,7 +821,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "aca759ec-be6d-4d8e-8019-3d88df3e0e95")
+		(uuid "b502059d-a7f3-4ed2-9b3c-3bd3ad11acf7")
 		(property "Sheetname" "Display - Newhaven 3.5 inch 640x480 MIPI-DSI panel and backlight"
 			(at 190 39.3 0)
 			(effects
@@ -843,7 +843,7 @@
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(page "4")
 				)
 			)
@@ -864,7 +864,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "f984646d-997a-4a6e-bbf8-60f95367d926")
+		(uuid "a8b2428d-7941-4327-a1a2-0fd6609d1bd2")
 		(property "Sheetname" "Cartridge slot - GB / GBC / GBA, level translators, slot power"
 			(at 30 79.3 0)
 			(effects
@@ -886,7 +886,7 @@
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(page "5")
 				)
 			)
@@ -907,7 +907,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "e779af63-7509-4d53-ade8-8e0f4487f020")
+		(uuid "706610eb-5b13-4db1-92ac-27e96971c1a1")
 		(property "Sheetname" "Audio and controls - speaker amp, buttons, button expander"
 			(at 110 79.3 0)
 			(effects
@@ -929,7 +929,7 @@
 		)
 		(instances
 			(project "pocket_mainboard"
-				(path "/ab4724f8-8837-43a0-844b-c49d9591a72d"
+				(path "/56b4e300-ed6c-4c47-9332-1559811f8c60"
 					(page "6")
 				)
 			)

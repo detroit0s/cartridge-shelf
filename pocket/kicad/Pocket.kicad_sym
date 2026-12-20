@@ -43,7 +43,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "Espressif ESP32-P4NRW32, 32 MB PSRAM in package. Pin table from the ESP32-P4 datasheet. CHECK footprint (QFN104 10x10, EP size) against the datasheet"
+		(property "Description" "Espressif ESP32-P4NRW32, 32 MB PSRAM in package. Pin table from the ESP32-P4 datasheet. Footprint from Espressif's KiCad library"
 			(at 0 0 0)
 			(effects
 				(font
@@ -1999,7 +1999,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "1-cell fuel gauge, TDFN-8 2x2. CHECK pinout against datasheet"
+		(property "Description" "1-cell fuel gauge, TDFN-8 2x2 (pinout from datasheet rev 7)"
 			(at 0 0 0)
 			(effects
 				(font
@@ -2227,7 +2227,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "1-bit dual-supply translator. CHECK pinout against datasheet"
+		(property "Description" "1-bit dual-supply translator (pinout from TI datasheet)"
 			(at 0 0 0)
 			(effects
 				(font
@@ -2401,7 +2401,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "32-pin Game Boy / GBA cartridge slot (GBA SP replacement part), names GBA / GB. Notch switch is a separate part. CHECK pin order against the part"
+		(property "Description" "32-pin Game Boy / GBA cartridge slot (GBA SP replacement part), names GBA / GB. Notch switch is a separate part. Pin order as Gekkio's Game Boy slot design"
 			(at 0 0 0)
 			(effects
 				(font
@@ -3043,7 +3043,7 @@
 				(hide yes)
 			)
 		)
-		(property "Description" "2 A step-down, one of the five converters Espressif allows for the ESP32-P4 core. CHECK pinout"
+		(property "Description" "2 A step-down, one of the five converters Espressif allows for the ESP32-P4 core (pinout from TI datasheet)"
 			(at 0 0 0)
 			(effects
 				(font
