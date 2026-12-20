@@ -190,7 +190,7 @@ const tip = $('tip'), rc = new THREE.Raycaster(), ptr = new THREE.Vector2();
 const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
 const nice = n => /^Shell$/.test(n) ? 'Shell (one piece, 3D printed)' :
   /^18650/.test(n) ? '18650 battery, 3500 mAh' :
-  n.replace(/ (well ring|grip ring|skirt|shaft|cap|dish|ring|well|light|dot|label|print|arrow|dimple)$/, '');
+  n.replace(/ (well ring|grip ring|skirt|shaft|cap|dish|ring|well|light|dot|label|print|arrow|dimple|pins|marking|actuator)$/, '');
 const pickAt = (cx, cy) => {
   const r = ren.domElement.getBoundingClientRect();
   ptr.set((cx - r.left) / r.width * 2 - 1, -(cy - r.top) / r.height * 2 + 1); rc.setFromCamera(ptr, cam);
