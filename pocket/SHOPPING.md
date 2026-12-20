@@ -35,8 +35,10 @@ can differ). Exchange rates: ECB, 18 Dec 2026 (1 € = 1.0704 US$ = 24.5 CZK). N
 - **Electrokit battery:** it can't be delivered to Germany. Ampul is the battery shop.
 - **Pololu direct:** Eckstein sells the same USB-C board, in the same parcel as the amp.
 
-**Ways to save:** the DigiKey order (€32) pays €25 shipping; adding parts to reach €75 would make it free, but
-nothing else on this list is needed from DigiKey.
+**Screen shops compared (2026-12-20, delivered to Germany):** RS Components DE €53.51 (€35.72 + €17.79 shipping),
+DigiKey.de €54.58, Mouser DE ~€65 with VAT, Newhaven's US store ~€60–85 with import VAT (estimate). Farnell, Arrow,
+Reichelt and Conrad don't carry it. DigiKey stays the choice: the speaker comes in the same parcel (€57.22 for both).
+RS only wins if more parts go there (its shipping drops to €8.95 net from €50 net).
 
 ## Earlier option: dev board for software tests
 
