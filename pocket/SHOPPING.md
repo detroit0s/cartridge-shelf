@@ -2,67 +2,39 @@
 
 Prices and stock as seen on 2026-12-20; check before ordering. Nothing here has been ordered.
 
-## Hand-wired prototype (P1): what to buy
+## Hand-wired prototype (P1): shopping list by shop
 
-For the current design (core board v0.1, 3D model page "Hand-wired prototype"). Nothing here has been ordered.
-**UNVERIFIED** = not confirmed on the shop's page; "est." = my estimate.
+For the current design: core board v0.1 (routed, order files in `coreboard/fab/`), the cartridge-type switch in the
+back shell. Prices checked 2026-12-20 unless marked "est."; nothing has been ordered.
 
-### 1. Ordered and machine-assembled (JLCPCB)
-
-| Item | What | Price | Where |
-|---|---|---|---|
-| **Core board** | Our board, 77.1 × 57 mm, 4 layers: 5 boards made, 2 assembled with all 122 machine parts (screen connector + supplies, charger, gauge, 3.3 V, 5 V, translators, expander, microSD, boot/reset). Files still to make (tracks are being routed) | ~$70–105 incl. shipping (est.) | [JLCPCB](https://jlcpcb.com/) |
-
-### 2. Parts you solder or wire yourself
-
-| # | Part | Product | Size (mm) | Qty | Price | Where |
-|---|---|---|---|---|---|---|
-| 1 | Brain | **Waveshare ESP32-P4-Module** (16 MB, no IPEX) | 25 × 25 | 1 | US$11.49–12.49 | [Waveshare](https://www.waveshare.com/esp32-p4-module.htm) |
-| 2 | Screen | **Newhaven NHD-3.5-640480EF-MSXP**, 3.5" 640 × 480 | 76.9 × 63.9 × 3.2 | 1 | US$27.05 | [DigiKey](https://www.digikey.com/en/products/detail/newhaven-display-intl/NHD-3-5-640480EF-MSXP/21705255) |
-| 3 | Cartridge slot | **Silent Modding cartridge port, Game Boy Classic (DMG-01)** | UNVERIFIED | 1 | €9.99 | [Silent Modding](https://www.silentmodding.com/en/game-boy-classic-cartridge-reader.html) |
-| 4 | Battery | **LiPo 3.7 V 1500 mAh, JST-PH plug**, protection (check wire order before plugging in) | 50 × 35 × 8 | 1 | 149 SEK (~€13) | [Electrokit](https://www.electrokit.com/en/batteri-lipo-3.7v-1500mah) |
-| 5 | Battery socket | **JST B2B-PH-K-S**, 2-pin PH through-hole header (on the back of the core board) | — | 1 | ~€0.20 (est.) | LCSC / DigiKey (not checked) |
-| 6 | Speaker amp | **Adafruit MAX98357A** (3006) | 19.4 × 17.8 × 3 | 1 | 89 SEK (~€7.7) | [Electrokit](https://www.electrokit.com/en/forstarkare-klass-d-3w-mono-i2s) |
-| 7 | Speaker | **Same Sky CMS-2003-058SP**, 20 mm, 8 Ω | Ø20 × 3 | 1 | €2.64 | [DigiKey.de](https://www.digikey.de/en/products/detail/same-sky-formerly-cui-devices/CMS-2003-058SP/21284723) |
-| 8 | USB-C | **Pololu usb07b** breakout (#3411) | 20.3 × 12.7 | 1 | US$3.95 | [Pololu](https://www.pololu.com/product/3411) |
-| 9 | Face buttons | **Push button 6 × 6 × 4.3** (D-pad ×4, A, B, Start, Select, Menu) | 6 × 6 × 4.3 | 9 (buy 10) | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x4.3mm-svart) |
-| 10 | Shoulders | **Right-angle push button 6 × 6 × 4.3** (L, R) | 6 × 6 × 4.3 | 2 | 1.25 SEK each | [Electrokit](https://www.electrokit.com/en/tryckknapp-pcb-6x6x1mm-vinklad-svart) |
-| 11 | Button tops | **Game Boy Pocket button set** | — | 1 | US$2.35 UNVERIFIED | [Retromodding](https://retromodding.com/products/game-boy-pocket-buttons) |
-| 12 | Switches | **Slide switch SPDT 2.54 mm**: power + cartridge type (GB / GBA, mounted in the back shell and wired) | 10 × 6.5 × 2.5 | 2 | 11 SEK each | [Electrokit](https://www.electrokit.com/en/skjutomkopplare-1-pol-on-on-pcb-2.54mm-bla) |
-| 13 | Perfboard | **FR2 100 × 160 mm**, cut to 74 × 34 for the buttons | 1.6 thick | 1 | 69 SEK (~€6) | [Electrokit](https://www.electrokit.com/en/experimentkort-fr2-1-hal-100x160mm) |
-| 14 | Wire | **30 AWG silicone, 15 m**: black, red + one colour | Ø0.8 | 3 | 89 SEK each | [Electrokit](https://www.electrokit.com/en/kopplingstrad-awg30-silikon-15m-svart) |
-| — | Shell | Printed on your A1 mini (prototype back 21 mm) | 127.6 × 80.5 × 21 | — | filament | — |
-| — | Tools | Your SOLDR.pro Deluxe kit | — | — | have it | — |
-
-### 3. Euro shops for the small parts (instead of Electrokit, checked 2026-12-20)
-
-Same parts in euros, from two German shops. Prices incl. 19 % VAT; shipping is the rate to Germany (check yours at checkout).
-
-| Item | Shop | Product | Qty | Price | Link |
+| # | Shop | What to order | Qty | Price | Link |
 |---|---|---|---|---|---|
-| Face buttons | Reichelt | DIPTRONICS DTS-61K, 6 × 6 × 4.3 mm | 10 | €2.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_4_3_mm-360041) |
-| Shoulders | Reichelt | DIPTRONICS DTSA-62K, 6 × 6 (angled series; the page says "stehend", **check the datasheet tab** that it is right-angle) | 2 | €0.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_5_mm-360051) |
-| Switches | Reichelt | EXCEL CELL ESP1010 SPDT, 2.54 mm, 10 × 2.5 × 6.5 mm | 2 | €1.40 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/schiebeschalter_1x_um_stehend_print_rm_2_54-112178) |
-| Perfboard | Reichelt | H25PR050, 50 × 100 mm, single-sided (cut to 74 × 34) | 1 | €1.32 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/lochrasterplatine_hartpapier_50x100mm-8268) |
-| Battery socket | Reichelt | JST B2B-PH-K-S, 2-pin (take 2–3 spares) | 1–3 | €0.14 each | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/jst_-_stiftleiste_gerade_1x2-polig_-_ph-185049) |
-| Speaker amp | Eckstein | Adafruit MAX98357A (3006), in stock (the page said "not available in your country" to our checker abroad; check in the cart) | 1 | €7.95 | [Eckstein](https://eckstein-shop.de/AdafruitI2S3WClassDAmplifierBreakout-MAX98357AEN) |
-| Wire | BerryBase | AWG 30 stranded, 8 colours, 280 m (insulation type not stated) | 1 | €6.20 | [BerryBase](https://www.berrybase.de/kupferlitze-isoliert-awg-30-8-farbig-280m-rolle) |
+| 1 | **JLCPCB** | Core board: 5 made, 2 assembled (follow `coreboard/ORDERING.md`) | 1 order | ~$70–105 incl. shipping (est.) | [jlcpcb.com](https://jlcpcb.com/) |
+| 2 | **Waveshare** | ESP32-P4-Module, 16 MB flash, no IPEX | 1 | US$11.49–12.49 + shipping | [Waveshare](https://www.waveshare.com/esp32-p4-module.htm) |
+| 3 | **DigiKey** | Newhaven NHD-3.5-640480EF-MSXP screen | 1 | US$27.05 | [DigiKey](https://www.digikey.com/en/products/detail/newhaven-display-intl/NHD-3-5-640480EF-MSXP/21705255) |
+| | | Same Sky CMS-2003-058SP speaker, 20 mm, 8 Ω | 1 | €2.64 | [DigiKey.de](https://www.digikey.de/en/products/detail/same-sky-formerly-cui-devices/CMS-2003-058SP/21284723) |
+| 4 | **Silent Modding** | Cartridge port for Game Boy Classic (DMG-01) | 1 | €9.99 | [Silent Modding](https://www.silentmodding.com/en/game-boy-classic-cartridge-reader.html) |
+| 5 | **Reichelt** | Push button DTS-61K, 6 × 6 × 4.3 mm | 10 | €2.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_4_3_mm-360041) |
+| | | Push button DTSA-62K (shoulders; check it is right-angle) | 2 | €0.50 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/kurzhubtaster_printmontage_1_schliesser_6_x_6_x_5_mm-360051) |
+| | | Slide switch ESP1010 SPDT (power + cartridge type) | 2 | €1.40 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/schiebeschalter_1x_um_stehend_print_rm_2_54-112178) |
+| | | Perfboard H25PR050, 50 × 100 mm (cut to 74 × 34) | 1 | €1.32 | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/lochrasterplatine_hartpapier_50x100mm-8268) |
+| | | JST B2B-PH-K-S battery socket (take 2–3) | 2–3 | €0.14 each | [Reichelt](https://www.reichelt.de/de/de/shop/produkt/jst_-_stiftleiste_gerade_1x2-polig_-_ph-185049) |
+| 6 | **Eckstein** | Adafruit MAX98357A speaker amp (3006) | 1 | €7.95 | [Eckstein](https://eckstein-shop.de/AdafruitI2S3WClassDAmplifierBreakout-MAX98357AEN) |
+| 7 | **BerryBase** | AWG 30 wire, 8 colours, 280 m | 1 | €6.20 | [BerryBase](https://www.berrybase.de/kupferlitze-isoliert-awg-30-8-farbig-280m-rolle) |
+| 8 | **Ampul** (CZ) | LiPo 803450 1500 mAh with protection, bare wires (solder straight to the board) | 1 | ~€9.18 (in CZK) | [Ampul](https://www.ampul.eu/en/battery/4157-li-pol-battery-1500mah-37v-803450) |
+| 9 | **Pololu** | usb07b USB-C breakout (#3411) | 1 | US$3.95 + shipping | [Pololu](https://www.pololu.com/product/3411) |
+| 10 | **Retromodding** | Game Boy Pocket button tops (price not confirmed) | 1 | ~US$2.35 | [Retromodding](https://retromodding.com/products/game-boy-pocket-buttons) |
+| — | You have | Shell printed on your Bambu Lab A1 mini (21 mm prototype back); SOLDR.pro kit | — | — | — |
 
-**Basket:** Reichelt €5.86 + €5.95 shipping, Eckstein €7.95 + €5.20 shipping, BerryBase €6.20 + €4.95 shipping (€9.90 to other EU
-countries) = **about €36** (vs about €53 + shipping at Electrokit).
+**Rough total: about €195–250** = core board order ~€65–95 + parts ~€90 + shipping from the other shops (~€40–65,
+est.; Reichelt €5.95, Eckstein €5.20, BerryBase €4.95–9.90 checked, the rest not).
+Reused in the final Pocket: screen, slot, speaker, button tops.
 
-**Battery: no euro shop had a fitting one.** No eurozone shop checked (BerryBase, Eckstein, Tinytronics, Kiwi, Reichelt, EXP-Tech) had a
-1500 mAh JST-PH cell within 50 × 35 × 8 mm in stock. Two options:
-- **Ampul (Czech Republic)**, 803450 1500 mAh with protection, about €9.18 (charged in CZK): [Ampul](https://www.ampul.eu/en/battery/4157-li-pol-battery-1500mah-37v-803450).
-  It has bare wires, which is fine here: solder them straight into the battery-socket holes on the core board instead of using a plug.
-- **Electrokit (Sweden)**, the 1500 mAh cell with JST-PH plug above, 149 SEK (about €13).
+**Swaps if you want fewer shops:** the battery from Electrokit (149 SEK, with plug) instead of Ampul; the button
+tops can wait (the push buttons work without them).
 
-**Totals (rough):** core board order ~€65–95 + parts ~€90–100 (screen €26, module €11, slot €10, battery €13, amp €8, wire €23, rest ~€10)
-= **about €155–195 before the parts' shipping**. Most small parts come in one Electrokit order (items 4, 6, 9, 10, 12–14).
-Reused later in the final Pocket: screen, slot, battery, speaker, button tops.
-
-**Not needed any more:** the ribbon cable (the slot solders onto the core board), a charger module (on the core board),
-the dev board (optional, only for software before the core board arrives).
+**Not needed:** ribbon cable (the slot solders onto the core board), a charger module (on the core board), the dev
+board (optional, only for software before the core board arrives).
 
 ## Earlier option: dev board for software tests
 
