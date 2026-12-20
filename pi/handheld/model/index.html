@@ -137,7 +137,7 @@ addEventListener('claude:export', e => { e.detail.setRows('#desk', desk.map(r =>
 const el = $('view');
 const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 ren.setPixelRatio(Math.min(devicePixelRatio, 2)); ren.outputEncoding = THREE.sRGBEncoding;
-ren.toneMapping = THREE.ACESFilmicToneMapping; ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
+ren.toneMapping = THREE.ACESFilmicToneMapping; ren.toneMappingExposure = .95; ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFSoftShadowMap;
 el.appendChild(ren.domElement);
 const scene = new THREE.Scene();
 if (THREE.RoomEnvironment) { const pm = new THREE.PMREMGenerator(ren); scene.environment = pm.fromScene(new THREE.RoomEnvironment(), 0.04).texture; }
@@ -163,8 +163,9 @@ const cb = $('colours');
 cb.insertAdjacentHTML('beforeend', Object.entries(schemes).map(([n, s]) => `<button data-c="${n}" aria-pressed="false"><span class="sw" style="background:${s.sw}"></span>${n}</button>`).join(''));
 function apply(k) {
   cur = k; const s = schemes[k], sh = mats.shell, op = xr ? .12 : s.shell[1];
-  sh.color.set(s.shell[0]); sh.opacity = op; sh.transparent = op < 1; sh.depthWrite = op >= 1; sh.roughness = s.shell[2] ? .15 : .42; sh.clearcoat = s.shell[2] ? 1 : .5; sh.needsUpdate = true;
-  mats.accent.color.set(s.accent); mats.trim.color.set(s.trim); mats.rubber.color.set(s.rubber); mats.pad.color.set(s.pad);
+  const lin = (m, hex) => m.color.set(hex).convertSRGBToLinear();
+  lin(sh, s.shell[0]); sh.opacity = op; sh.transparent = op < 1; sh.depthWrite = op >= 1; sh.roughness = s.shell[2] ? .15 : .42; sh.clearcoat = s.shell[2] ? 1 : .5; sh.needsUpdate = true;
+  lin(mats.accent, s.accent); lin(mats.trim, s.trim); lin(mats.rubber, s.rubber); lin(mats.pad, s.pad);
   mats.pad.transparent = xr; mats.pad.opacity = xr ? .25 : 1; mats.well.opacity = s.well; inner.visible = s.inner || xr;
   cb.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === k));
 }

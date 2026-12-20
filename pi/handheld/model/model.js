@@ -4,8 +4,8 @@
 // and the internal parts sit in a group named "inner".
 // Used by build.html to export cartridge-handheld.glb.
 function buildHandheld(THREE) {
-  const P = (n, c, o = {}) => Object.assign(new THREE.MeshPhysicalMaterial(Object.assign({ color: c, roughness: .45, metalness: 0, clearcoat: .3, clearcoatRoughness: .4 }, o)), { name: n });
-  const S = (n, c, o = {}) => Object.assign(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .6, metalness: 0 }, o)), { name: n });
+  const P = (n, c, o = {}) => Object.assign(new THREE.MeshPhysicalMaterial(Object.assign({ color: c, roughness: .45, metalness: 0, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .6 }, o)), { name: n });
+  const S = (n, c, o = {}) => Object.assign(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .6, metalness: 0, envMapIntensity: .5 }, o)), { name: n });
   const canvasTex = c => { const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; t.flipY = true; return t; };
   function rr(w, h, r, path) {
     const s = path || new THREE.Shape();
@@ -20,8 +20,8 @@ function buildHandheld(THREE) {
   const inner = new THREE.Group(); inner.name = 'inner'; root.add(inner);
   const mk = (name, geo, mat, x, y, z, parent = root) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
 
-  const shell = P('shell', 0x3a3f47, { transparent: true, opacity: .55, roughness: .18, clearcoat: 1, clearcoatRoughness: .08, side: THREE.DoubleSide, depthWrite: false });
-  const accent = P('accent', 0x993556, { roughness: .32, clearcoat: .8, clearcoatRoughness: .2 });
+  const shell = P('shell', 0x262a30, { transparent: true, opacity: .7, roughness: .16, clearcoat: .6, clearcoatRoughness: .06, envMapIntensity: .3, side: THREE.DoubleSide, depthWrite: false });
+  const accent = P('accent', 0x8c2347, { roughness: .32, clearcoat: .5, clearcoatRoughness: .2, envMapIntensity: .6 });
   const trim = P('trim', 0x26282d, { roughness: .38, clearcoat: .7, clearcoatRoughness: .25 });
   const rubber = S('rubber', 0x1f2024, { roughness: .75 });
   const hole = S('opening', 0x050506, { roughness: .9 });
@@ -73,6 +73,8 @@ function buildHandheld(THREE) {
   const screenMat = new THREE.MeshBasicMaterial({ map: canvasTex(sc) }); screenMat.name = 'screen';
   mk('Screen', new THREE.PlaneGeometry(LW, LH), screenMat, 0, 0, Z + .92);
   mk('Lens', ext(rr(LW, LH, 6), .6, .3, 3), S('lens edge', 0x07070a), 0, 0, Z);
+  const frameS = rr(LW + 3, LH + 3, 7.5); frameS.holes.push(rr(LW + .4, LH + .4, 6.2, new THREE.Path()));
+  mk('Lens frame', ext(frameS, .35, .25, 3), P('lens frame', 0x0d0e10, { roughness: .25, clearcoat: 1, clearcoatRoughness: .1 }), 0, 0, Z - .1);
   mk('Glass', new THREE.PlaneGeometry(LW, LH), P('glass', 0xffffff, { transparent: true, opacity: .06, roughness: 0, clearcoat: 1, clearcoatRoughness: 0 }), 0, 0, Z + .95);
 
   const ring = P('well ring', 0x15161a, { roughness: .5, transparent: true, opacity: .5 });
@@ -97,9 +99,10 @@ function buildHandheld(THREE) {
   stick('Left stick', -84, 14); stick('Right stick', 84, -18);
   mk('Select', ext(rr(7.5, 3, 1.5), .8, .6, 4), rubber, -76, 36, Z + .1);
   mk('Start', ext(rr(7.5, 3, 1.5), .8, .6, 4), rubber, 76, 36, Z + .1);
-  const hg = new THREE.CylinderGeometry(2.8, 2.8, 1.2, 40); hg.rotateX(Math.PI / 2); mk('Home', hg, rubber, 76, -36, Z + .6);
-  mk('Home light', new THREE.TorusGeometry(3.4, .3, 10, 48), glow, 76, -36, Z + .1);
-  mk('Menu', ext(rr(5, 5, 1.4), .8, .5, 4), rubber, -76, -36, Z + .1);
+  const hg = new THREE.CylinderGeometry(2.8, 2.8, 1.2, 40); hg.rotateX(Math.PI / 2); mk('Home', hg, rubber, 80, -37, Z + .6);
+  mk('Home light', new THREE.TorusGeometry(3.4, .3, 10, 48), glow, 80, -37, Z + .1);
+  mk('Menu', ext(rr(5, 5, 1.4), .8, .5, 4), rubber, -80, -37, Z + .1);
+  const dot = S('menu dot', 0x3a3c42, { roughness: .9 }); mk('Menu dot', new THREE.CircleGeometry(1, 24), dot, -80, -37, Z + 1.75);
   const lg = document.createElement('canvas'); lg.width = 300; lg.height = 60; const lq = lg.getContext('2d'); lq.fillStyle = 'rgba(200,206,214,.75)'; lq.font = 'italic 500 40px sans-serif'; lq.textAlign = 'center'; lq.fillText('Cartridge', 150, 44);
   const logoMat = new THREE.MeshBasicMaterial({ map: canvasTex(lg), transparent: true }); logoMat.name = 'logo';
   mk('Front logo', new THREE.PlaneGeometry(17, 3.4), logoMat, 0, -41, Z + .03);
@@ -118,8 +121,17 @@ function buildHandheld(THREE) {
   const bl = document.createElement('canvas'); bl.width = 420; bl.height = 110; const b2 = bl.getContext('2d'); b2.fillStyle = 'rgba(255,255,255,.55)'; b2.font = 'italic 600 64px sans-serif'; b2.textAlign = 'center'; b2.fillText('Cartridge', 210, 78);
   const backLogo = new THREE.MeshBasicMaterial({ map: canvasTex(bl), transparent: true }); backLogo.name = 'back logo';
   mk('Back logo', new THREE.PlaneGeometry(30, 7.8), backLogo, 0, 26, -13.06).rotation.y = Math.PI;
-  const screwHead = S('screw', 0x8d949e, { metalness: .8, roughness: .35 });
-  [[-48, 34], [48, 34], [-48, -34], [48, -34]].forEach(([x, y]) => { mk('Screw', new THREE.CircleGeometry(.9, 6), screwHead, x, y, -13.04).rotation.y = Math.PI; });
+  const screwHead = S('screw', 0x8d949e, { metalness: .8, roughness: .35 }), screwWell = S('screw well', 0x0b0b0d, { roughness: .6 });
+  [[-48, 34], [48, 34], [-48, -34], [48, -34]].forEach(([x, y]) => {
+    mk('Screw well', new THREE.CircleGeometry(1.8, 24), screwWell, x, y, -13.02).rotation.y = Math.PI;
+    mk('Screw', new THREE.CircleGeometry(.9, 6), screwHead, x, y, -13.04).rotation.y = Math.PI;
+  });
+  const lp = document.createElement('canvas'); lp.width = 520; lp.height = 120; const p2 = lp.getContext('2d');
+  p2.fillStyle = 'rgba(255,255,255,.5)'; p2.font = '500 30px sans-serif'; p2.textAlign = 'center'; p2.fillText('CARTRIDGE POCKET  ·  MODEL CP-1  ·  5V ⎓ 3A', 260, 72);
+  const plateMat = new THREE.MeshBasicMaterial({ map: canvasTex(lp), transparent: true }); plateMat.name = 'label plate';
+  mk('Label plate', new THREE.PlaneGeometry(36, 8.3), plateMat, 0, 16, -13.07).rotation.y = Math.PI;
+  const foot = S('rubber foot', 0x111214, { roughness: .95 });
+  [-58, 58].forEach(x => { const f = ext(rr(14, 5, 2.2), .6, .4, 3); f.rotateX(Math.PI / 2); mk('Rubber foot', f, foot, x, -HH + .2, -6.5); });
 
   // internals (real part sizes)
   const ib = (n, w, h, d, mat, x, y, z) => mk(n, new THREE.BoxGeometry(w, h, d), mat, x, y, z, inner);
@@ -127,13 +139,43 @@ function buildHandheld(THREE) {
   ib('Raspberry Pi 5 (85 x 56)', 85, 56, 1.6, S('pcb green', 0x2f7a3e), 0, -6, -1.4);
   ib('Active Cooler', 48, 36, 6.5, S('aluminium', 0x8d949e, { metalness: .8, roughness: .35 }), -8, -6, -5.5);
   const fan = new THREE.CylinderGeometry(13, 13, 2.2, 40); fan.rotateX(Math.PI / 2); mk('Cooler fan', fan, S('fan', 0x161618), -8, -6, -9.8, inner);
+  const pcb = S('pcb', 0x0f2a18, { roughness: .7, envMapIntensity: .2 }), chip = S('chip', 0x111113, { roughness: .4, envMapIntensity: .3 });
+  const metal = S('metal', 0xc8ccd2, { metalness: .85, roughness: .3 }), gold = S('gold', 0xc9a14a, { metalness: .9, roughness: .3 });
+  const blue = S('display board', 0x1f4fa0, { roughness: .5 });
+  // display driver board and connectors (back of the screen)
+  ib('Display driver board', 118, 30, 1.4, blue, 0, 22, 1.5);
+  ib('Display HDMI socket', 15, 6, 5, metal, -12, 30, -1.5);
+  ib('Display USB touch socket', 8, 3, 6, metal, 24, 30, -1.5);
+  ib('Display chip', 9, 9, 1, chip, 12, 20, .3);
+  // Raspberry Pi 5 details (component side faces the back)
+  ib('RP1 I/O chip', 12, 12, 1.1, chip, 22, -14, -2.75);
+  ib('LPDDR4X RAM', 14, 12, 1.1, chip, 25, 6, -2.75);
+  ib('Pi 40-pin header', 51, 5, 8.5, chip, -5, 18.5, -6.45);
+  ib('40-pin ribbon', 51, 1.2, 8, S('ribbon', 0x8f959c, { roughness: .7 }), -5, 21.6, -6.5);
+  const hdmiFlex = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-30, -20, -2.4), new THREE.Vector3(-36, 4, -3.5), new THREE.Vector3(-20, 27, -1.6), new THREE.Vector3(-12, 30, -4)]), 40, .8, 6), S('flex cable', 0xd9822b, { roughness: .45 }));
+  hdmiFlex.name = 'Flat micro-HDMI cable'; inner.add(hdmiFlex);
+  // grip boards, cells, wiring
   const cell = S('18650 wrap', 0x2f6fb0, { metalness: .4, roughness: .35 }), label = S('18650 label', 0xe9eef3);
   [-1, 1].forEach(s => {
     mk('18650 cell 3500 mAh', new THREE.CylinderGeometry(9.2, 9.2, 65, 32), cell, 86 * s, -3, -5.2, inner);
     mk('18650 label', new THREE.CylinderGeometry(9.25, 9.25, 40, 32, 1, true), label, 86 * s, -3, -5.2, inner);
-    ib(s < 0 ? 'Left grip board' : 'Right grip board', 26, 78, 1.6, S('pcb', 0x1d4d2c), 86 * s, 0, 5.6);
+    [-35.6, 29.6].forEach(y => mk('Cell holder clip', new THREE.BoxGeometry(14, 1.2, 14), metal, 86 * s, y, -5.2, inner));
+    const gb = ib(s < 0 ? 'Left grip board' : 'Right grip board', 26, 78, 1.6, pcb, 86 * s, 0, 5.6);
+    [[-6, 26, 4, 4], [7, 20, 3, 5], [-7, -6, 5, 3], [6, -12, 3, 3], [0, -30, 6, 4]].forEach(([dx, dy, w, h]) => ib('Board chip', w, h, .9, chip, 86 * s + dx, dy, 4.35));
+    [[-8, 12], [8, 2], [-9, -22], [9, -28]].forEach(([dx, dy]) => ib('Test pad', 1.6, 1.6, .1, gold, 86 * s + dx, dy, 4.75));
+    const wire = (c, dz) => { const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(86 * s, -36.5, -5.2 + dz), new THREE.Vector3(86 * s - 6 * s, -40, -1 + dz), new THREE.Vector3(86 * s - 12 * s, -36, 3.6)]), 20, .45, 6), S(c === 'red' ? 'wire red' : 'wire black', c === 'red' ? 0xd63a3a : 0x222222)); m.name = 'Battery wire'; inner.add(m); };
+    wire('red', 1.5); wire('black', -1.5);
   });
-  ib('Top board', 110, 8, 1, S('pcb', 0x1d4d2c), 0, 40, -5);
+  ib('Top board', 110, 8, 1, pcb, 0, 40, -5);
+  ib('USB-C socket', 9, 7.4, 3.2, metal, 0, 41, -3.2);
+  ib('Headphone jack body', 6, 12, 5, chip, -28, 38, -4.5);
+  // colours above are written as sRGB hex; r128 materials (and glTF) expect linear values
+  root.traverse(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+    if (!m || m.userData.linear) return;
+    if (m.color) m.color.convertSRGBToLinear();
+    if (m.emissive) m.emissive.convertSRGBToLinear();
+    m.userData.linear = true;
+  }));
   return root;
 }
 if (typeof module !== 'undefined') module.exports = { buildHandheld };

@@ -35,7 +35,8 @@ GPIO map) stay the same; the shape, screen, battery and board split change.
 | Right grip board | A/B/X/Y, right stick, Start, Home, R1 switch; audio (amp, headphone DAC), ADC, button expander in front of the right cell |
 
 Control positions (mm from the handheld centre, front view): left stick (−84, 14), D-pad (−84, −18), Select (−76, 36),
-Menu (−76, −36); A/B/X/Y centre (84, 14), right stick (84, −18), Start (76, 36), Home (76, −36).
+Menu (−80, −37); A/B/X/Y centre (84, 14), right stick (84, −18), Start (76, 36), Home (80, −37).
+(Home and Menu moved out from ±76 so they clear the screen corners.)
 The **Menu** button uses the PCAL6408A's spare input P7 (quick save, screenshot, or the Cartridge menu).
 | Top board | USB-C, headphone jack, power button, volume, charge LED |
 | Link | Flat cables between the grip boards across the back of the screen; a 40-pin ribbon to the Pi; 5 V wires to the Pi and the screen's power connector |

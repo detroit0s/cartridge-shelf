@@ -11,6 +11,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=HERE, **k)
 
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         name = urllib.parse.parse_qs(url.query).get("name", [""])[0]
