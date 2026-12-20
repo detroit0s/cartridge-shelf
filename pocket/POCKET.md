@@ -28,8 +28,8 @@ trait (run a frame, read the picture, set buttons, take audio).
 
 | Step | What | Expectation |
 |---|---|---|
-| 1 | Make `retro-cores` build without the standard library (`no_std` + `alloc`): it mostly uses `Vec` and `RefCell`, which exist there too | Small change; the PC and web builds keep working |
-| 2 | Run Game Boy, Game Boy Color and NES on an ESP32-P4 dev board, measure speed | Full speed expected (to measure) |
+| 1 | ✅ **Done 2026-12-20.** `retro-cores` builds without the standard library: `cargo build --release --lib --no-default-features --target riscv32imafc-unknown-none-elf` (the ESP32-P4's RISC-V). GB/GBC, NES and GBA are in; the DS core stays PC/web only. The GBA BIOS maths (`sqrt`, `atan2`, `sin/cos`, `powf`) now uses integer BIOS formulas or our own functions in `cores/src/fmath.rs`, tested against the standard ones | PC, web and test-runner builds unchanged |
+| 2 | Run Game Boy, Game Boy Color and NES on an ESP32-P4 dev board, measure speed | **Game Boy: probably full speed. NES: probably too slow as it is.** On this PC the GB core does ~2,900 frames/s and the NES core ~950; if the P4 is 30–50× slower per core (rough guess, to measure), that is ~60–100 fps for GB but ~20–30 fps for NES. The NES core needs speeding up first (PPU drawing per pixel is the likely cost) |
 | 3 | GBA with the current interpreter, measure speed | Likely **too slow**: another ESP32-P4 project measured about a third of full speed with an interpreter |
 | 4 | **A dynamic recompiler** for the GBA's ARM7 CPU: translate ARM/Thumb code into RISC-V code at run time | The big job. The one ESP32-P4 project that reports full-speed GBA does it this way |
 | — | DS | Not on this chip |
@@ -39,7 +39,8 @@ will need to stream parts from the microSD card.
 
 ## Firmware
 
-- **ESP-IDF** (Espressif's SDK) with Rust on top. Check first: Rust support for the ESP32-P4 (`esp-idf` std target or `esp-hal`).
+- **ESP-IDF** (Espressif's SDK) with Rust on top. Check first: Rust support for the ESP32-P4 (`esp-idf` std target or `esp-hal`). The cores don't care: they build with or without the standard library.
+- **Screen format:** the cores give RGBA8888 frames; the P4's 2D engine (PPA) can convert to the panel's format and scale ×3 / ×2 in hardware.
 - Drivers: display, audio (I2S), buttons, microSD, battery gauge, deep sleep and wake.
 - **Menu: the 2.5D shelf.** The PC Cartridge app renders each game case in 3D once (9 turning and 6 opening pictures, 240 × 300 RGB565, ~2 MB a game) and writes them to the microSD card; the P4 only copies, scales and fades them with its PPA 2D engine. Simulation: [shelf-sim/](shelf-sim/).
 - **Sync (microSD only):** put the card in the PC, the Cartridge app copies new games and pictures to it and backs up the saves from it.

@@ -1,4 +1,5 @@
 //! GBA cartridge save memory: SRAM, Flash (64K / 128K) and serial EEPROM (512 B / 8 KB).
+use crate::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { None, Sram, Flash64, Flash128, Eeprom }

@@ -1,4 +1,5 @@
 ﻿//! NES sound (2A03): two pulse channels, triangle, noise and the sample (DMC) channel.
+use crate::prelude::*;
 
 use crate::SAMPLE_RATE;
 

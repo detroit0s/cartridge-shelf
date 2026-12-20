@@ -1,5 +1,6 @@
 ﻿//! NES core: 6502 CPU (incl. common unofficial opcodes), PPU (scanline renderer with loopy
 //! scrolling), controllers and mappers 0/1/2/3/4/7. Sound lives in `nes_apu.rs`.
+use crate::prelude::*;
 
 use crate::nes_apu::Apu;
 use crate::{btn, Core};
@@ -902,7 +903,7 @@ impl Core for Nes {
         let mut spent = 0u32;
         while !self.frame_done && spent < 40_000 {
             let mut c = self.step();
-            c += std::mem::take(&mut self.stall);
+            c += core::mem::take(&mut self.stall);
             self.clock(c);
             spent += c;
         }

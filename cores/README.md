@@ -18,6 +18,19 @@ copy target\wasm32-unknown-unknown\release\retro_cores.wasm ..\app\vendor\retro-
 
 `app/play.html` loads the `.wasm`, draws the screen, plays sound and writes battery saves to `data/saves/<game id>.sav`.
 
+## Without the standard library (ESP32-P4 handheld)
+
+The cores build as `no_std` + `alloc` for the Pocket mini's ESP32-P4 (RISC-V, no operating system):
+
+```
+rustup target add riscv32imafc-unknown-none-elf
+cargo build --release --lib --no-default-features --target riscv32imafc-unknown-none-elf
+```
+
+Game Boy / Color, NES and GBA are included; the DS core needs the `std` feature (on by default). Developer
+switches (`EMU_TRACE`, `EMU_TRAP`) are off without `std`. `src/fmath.rs` holds the few float and GBA BIOS
+functions the standard library would otherwise provide; `cargo test` checks them against the standard ones.
+
 ## Test harness
 
 ```

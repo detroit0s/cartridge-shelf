@@ -1,5 +1,6 @@
 ﻿//! ARM7TDMI interpreter (ARM + Thumb). `r[15]` always holds the address of the next
 //! instruction to execute; reads of PC as an operand add the pipeline offset.
+use crate::prelude::*;
 
 use super::Gba;
 
@@ -151,10 +152,11 @@ impl Gba {
             self.ring.push_back((pc, op, thumb, self.r));
             if !looping && self.printed < 3000 {
                 self.printed += 1;
+                #[cfg(feature = "std")]
                 eprintln!("{pc:08X} {} {op:08X} r0={:08X} r1={:08X} r2={:08X} r3={:08X} cpsr={:08X}", if thumb { "T" } else { "A" }, self.r[0], self.r[1], self.r[2], self.r[3], self.cpsr);
             }
             let region = pc >> 24;
-            let trap = std::env::var_os("EMU_TRAP").is_some();
+            let trap = crate::env_flag("EMU_TRAP");
             if (!trap && (!matches!(region, 0 | 2 | 3 | 8 | 9) || (region == 0 && pc >= 0x4000) || (!thumb && op == 0))) || (trap && (pc >> 8) == 0x02FFFF) {
                 if self.crash.is_empty() {
                     for (p, o, t, regs) in &self.ring {
