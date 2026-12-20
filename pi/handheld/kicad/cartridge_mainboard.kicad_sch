@@ -2,7 +2,7 @@
 	(version 20250610)
 	(generator "cartridge_gen")
 	(generator_version "10.0")
-	(uuid "9a910ec4-2901-4d0e-a288-fd1c5cf59ec9")
+	(uuid "d44dcd89-ac13-40a7-893f-540f3fe332f3")
 	(paper "A4")
 	(title_block
 		(title "Cartridge Pocket main board")
@@ -141,7 +141,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "c0093825-5539-4681-9550-20b61313afe5")
+		(uuid "d886ce9c-c401-4140-8739-e7fcddf2331a")
 	)
 	(wire
 		(pts
@@ -152,7 +152,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "df6cfc71-c8e8-420e-bbd5-b6772d44e9ac")
+		(uuid "7d3a0b93-a3d1-4f02-9cf1-df18437dd099")
 	)
 	(wire
 		(pts
@@ -163,7 +163,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "798e1745-5b9a-4d8f-844b-8777a9a217e2")
+		(uuid "1d9cf4cc-6c71-4d47-9bac-0a9a50eff909")
 	)
 	(wire
 		(pts
@@ -174,7 +174,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "db4e47b1-964a-4034-8055-cb495b49cee3")
+		(uuid "830d4d13-797f-4e26-89b4-4bc456d5c8ed")
 	)
 	(wire
 		(pts
@@ -185,18 +185,7 @@
 			(width 0)
 			(type default)
 		)
-		(uuid "fb0e5266-32d4-4283-834b-565635f5b0f3")
-	)
-	(wire
-		(pts
-			(xy 40.64 220.98)
-			(xy 40.64 223.52)
-		)
-		(stroke
-			(width 0)
-			(type default)
-		)
-		(uuid "ce815700-e277-4816-a3ec-80978ee6cc7d")
+		(uuid "7462b006-2c44-47a0-973d-23f55db061f2")
 	)
 	(global_label "GND"
 		(shape bidirectional)
@@ -208,7 +197,7 @@
 			)
 			(justify right)
 		)
-		(uuid "d9568fb8-329c-4ac4-8c4e-2df46606ef69")
+		(uuid "d4c3e173-242c-44d5-af7a-6eb510c78e69")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 40.64 172.72 0)
 			(effects
@@ -229,7 +218,7 @@
 			)
 			(justify right)
 		)
-		(uuid "f84e480f-3b20-450e-a672-2e21b4ab5b4b")
+		(uuid "1e5e29bd-3ab5-41be-adab-4f9dad28e742")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 88.9 172.72 0)
 			(effects
@@ -250,7 +239,7 @@
 			)
 			(justify right)
 		)
-		(uuid "2e675926-79d5-4ab6-b84e-a111132ebd37")
+		(uuid "d8fa146c-b664-44fe-b180-036b689c1931")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 139.7 172.72 0)
 			(effects
@@ -271,7 +260,7 @@
 			)
 			(justify right)
 		)
-		(uuid "1514e71a-a8d3-4518-9eff-3b180f69fd36")
+		(uuid "acec98d3-a22b-4090-a856-5f52fbff6675")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 190.5 172.72 0)
 			(effects
@@ -292,30 +281,9 @@
 			)
 			(justify right)
 		)
-		(uuid "6a267038-2967-4d60-b0b5-9977e3c5b607")
+		(uuid "477a3319-d36b-4555-a683-3161e50508cc")
 		(property "Intersheetrefs" "${INTERSHEET_REFS}"
 			(at 241.3 172.72 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-	)
-	(global_label "+3V3"
-		(shape bidirectional)
-		(at 40.64 223.52 270)
-		(fields_autoplaced yes)
-		(effects
-			(font
-				(size 1.27 1.27)
-			)
-			(justify right)
-		)
-		(uuid "8b0da0df-3238-469e-92a8-f1eda5968a40")
-		(property "Intersheetrefs" "${INTERSHEET_REFS}"
-			(at 40.64 223.52 0)
 			(effects
 				(font
 					(size 1.27 1.27)
@@ -332,7 +300,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "1001be94-5a4c-4ea8-8054-97055fd9baab")
+		(uuid "716a89b8-26d7-4b42-81bb-f8627ba00e65")
 		(property "Reference" "#FLG01"
 			(at 39.624 166.14 0)
 			(effects
@@ -379,11 +347,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "769ff7a3-b925-4084-9ed4-08175229b2be")
+			(uuid "006b3a8a-3e80-47be-b3d4-0f01405ba5c8")
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(reference "#FLG01")
 					(unit 1)
 				)
@@ -398,7 +366,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "be08fa40-302e-426d-8637-14c1f1062e12")
+		(uuid "f0aa207f-4324-4669-bc8f-01d7c1a64858")
 		(property "Reference" "#FLG02"
 			(at 87.884 166.14 0)
 			(effects
@@ -445,11 +413,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "4d10f505-abb1-406c-a827-d456b877bbc4")
+			(uuid "9ba59e51-89d1-4432-a36b-5639db6c1e95")
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(reference "#FLG02")
 					(unit 1)
 				)
@@ -464,7 +432,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "2ec74d76-52eb-42b6-8160-9c13651961d2")
+		(uuid "caa91fdb-78f7-4a71-92cc-e0080d8731a7")
 		(property "Reference" "#FLG03"
 			(at 138.684 166.14 0)
 			(effects
@@ -511,11 +479,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "e2906657-c2e0-4a2e-a77e-aec14c009279")
+			(uuid "69c7263d-2072-4211-921d-87dbb1a6043c")
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(reference "#FLG03")
 					(unit 1)
 				)
@@ -530,7 +498,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "234f558e-7e16-49fc-a82e-162286acde67")
+		(uuid "c2671841-f4c7-4098-87eb-9556c0605575")
 		(property "Reference" "#FLG04"
 			(at 189.484 166.14 0)
 			(effects
@@ -577,11 +545,11 @@
 			)
 		)
 		(pin "1"
-			(uuid "25e8e791-aad4-4403-811e-30f606125444")
+			(uuid "89242ee6-8e86-42f8-a165-bfb8c96e6dd5")
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(reference "#FLG04")
 					(unit 1)
 				)
@@ -596,7 +564,7 @@
 		(in_bom yes)
 		(on_board yes)
 		(dnp no)
-		(uuid "f97ed48a-db85-4d0f-92a4-2d01c59e1761")
+		(uuid "3e17d707-11cd-470f-bd40-94909514ed2a")
 		(property "Reference" "#FLG05"
 			(at 240.284 166.14 0)
 			(effects
@@ -643,78 +611,12 @@
 			)
 		)
 		(pin "1"
-			(uuid "5800ccc5-20ee-45a3-8e7b-b27463f8dc07")
+			(uuid "7fa981ea-6736-499c-930b-65cbe4a5a756")
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(reference "#FLG05")
-					(unit 1)
-				)
-			)
-		)
-	)
-	(symbol
-		(lib_id "power:PWR_FLAG")
-		(at 40.64 220.98 0)
-		(unit 1)
-		(exclude_from_sim no)
-		(in_bom yes)
-		(on_board yes)
-		(dnp no)
-		(uuid "80054c11-9d4d-4b14-b7e8-d384170cf22f")
-		(property "Reference" "#FLG06"
-			(at 39.624 216.94 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Value" "PWR_FLAG"
-			(at 39.624 223.48 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(justify left)
-			)
-		)
-		(property "Footprint" ""
-			(at 40.64 220.98 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Datasheet" "~"
-			(at 40.64 220.98 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(property "Description" ""
-			(at 40.64 220.98 0)
-			(effects
-				(font
-					(size 1.27 1.27)
-				)
-				(hide yes)
-			)
-		)
-		(pin "1"
-			(uuid "6405d147-fc43-403d-b624-5b9fe6077c67")
-		)
-		(instances
-			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
-					(reference "#FLG06")
 					(unit 1)
 				)
 			)
@@ -735,8 +637,8 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "bd24e65d-7952-4552-851a-cfb4fab580d5")
-		(property "Sheetname" "Raspberry Pi 5 connection - 40-pin header, power, power button"
+		(uuid "8fc393ce-afed-43bf-b4ec-f00d7b9a810d")
+		(property "Sheetname" "CM5 carrier - module, microSD, HDMI and touch to the screen, fan"
 			(at 30 39.3 0)
 			(effects
 				(font
@@ -745,7 +647,7 @@
 				(justify left bottom)
 			)
 		)
-		(property "Sheetfile" "pi5.kicad_sch"
+		(property "Sheetfile" "cm5.kicad_sch"
 			(at 30 60.6 0)
 			(effects
 				(font
@@ -757,7 +659,7 @@
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(page "2")
 				)
 			)
@@ -778,7 +680,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "d1b36c1a-6ba0-41cd-a6ef-e8b04960d972")
+		(uuid "fa17b268-a4fe-45d6-b72a-24ad0269f7d3")
 		(property "Sheetname" "Power - charger, 5 V boost, fuel gauge, soft switch"
 			(at 110 39.3 0)
 			(effects
@@ -800,7 +702,7 @@
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(page "3")
 				)
 			)
@@ -821,7 +723,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "2b856175-00df-4b30-a0d1-1692e3e7906d")
+		(uuid "a5f328c2-50a9-4b65-a851-b74cbc633fe0")
 		(property "Sheetname" "Audio - speaker amp and headphone DAC"
 			(at 190 39.3 0)
 			(effects
@@ -843,7 +745,7 @@
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(page "4")
 				)
 			)
@@ -864,7 +766,7 @@
 		(fill
 			(color 0 0 0 0.0000)
 		)
-		(uuid "679f52a3-8d6c-4a60-80d9-4f5c8897d7a7")
+		(uuid "4f34b9c4-0e29-4377-8257-9a84c0d970ec")
 		(property "Sheetname" "Controls - buttons, sticks, ADC, expander"
 			(at 30 79.3 0)
 			(effects
@@ -886,7 +788,7 @@
 		)
 		(instances
 			(project "cartridge_mainboard"
-				(path "/9a910ec4-2901-4d0e-a288-fd1c5cf59ec9"
+				(path "/d44dcd89-ac13-40a7-893f-540f3fe332f3"
 					(page "5")
 				)
 			)

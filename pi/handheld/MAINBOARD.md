@@ -1,5 +1,44 @@
 # Cartridge Pocket: main board design
 
+## v0.5 (2026-12-20): Compute Module 5 2GB Lite instead of the Pi 5
+
+**Same shape, screen, batteries and controls as v0.4 below; the brain changes.** A **Raspberry Pi CM5 2GB Lite
+with Wi-Fi (CM5102000, €91.99)** plugs into our own **carrier board** behind the screen, instead of a full
+Raspberry Pi 5 4GB (€124.95). The GPIO map is unchanged, so the power, audio and controls circuits stay as they are.
+
+| | v0.4 (Pi 5 4GB) | v0.5 (CM5 2GB Lite) |
+|---|---|---|
+| Brain | Pi 5 board, 85 × 56 mm, USB-A/Ethernet desoldered | CM5 module, 55 × 40 mm, on 2 × 100-pin Hirose DF40 connectors (1.5 mm mated) |
+| RAM | 4 GB | 2 GB: enough for everything up to PSP; Cartridge Shelf frees its covers while a game runs |
+| Storage | microSD on the Pi (inside the shell) | **microSD on our carrier**, push-push slot reachable from the bottom edge |
+| Screen link | Micro-HDMI port + flat cable looped round the Pi | **HDMI traces on the carrier** to a 20-pin FPC, flat cable to the screen's HDMI socket |
+| Touch + screen power | Wires soldered to a Pi USB pad | JST SH 4-pin from the carrier (CM5 USB 2.0 + 5 V) to the screen's micro-USB |
+| Link to our boards | 40-pin ribbon + 5 V wires | Flat cables between carrier, grip and top boards (no ribbon) |
+| Power button | Pi 5 J2 pads | CM5 PWR_BUT pin |
+| Cooling | Active Cooler (fan) | Low-profile heatsink + 5 V blower on the CM5's fan header (PWM + tach) |
+| Carrier PCB | — | **4 layers** (controlled impedance for HDMI and USB) |
+
+**Thickness stays ~26 mm for now.** The 18650 cells set the grips (32 mm), and with a fan the centre stack
+(screen 8.7 + carrier + module + heatsink/fan) is about the same as before. If desk tests show the CM5 stays
+cool enough with a passive heat spreader, the centre can drop to ~24 mm.
+
+**Cost:** about €15–25 cheaper per handheld than v0.4, mainly from the module (−€33) and the dropped ribbon,
+partly eaten by the 4-layer carrier and the DF40 connectors.
+
+**Risk:** the carrier is now a real high-speed board (HDMI 2K at 100 Ω differential, USB at 90 Ω).
+Plan for a second board revision.
+
+### Open points for v0.5
+- Confirm in the CM5 datasheet: HDMI DDC levels and pull-ups, HOTPLUG input level, USB_OTG_ID for host mode
+  (marked CHECK in the schematic).
+- Pick the flat HDMI cable kit (20-pin FPC to HDMI-A plug) and match the FPC pinout.
+- Pick the heatsink and blower; measure CM5 temperature in a closed test shell.
+- Measure memory use of Cartridge Shelf + emulators on 2 GB (desk prototype).
+
+---
+
+# Previous version: v0.4 (Raspberry Pi 5 4GB)
+
 ## v0.4 (2026-12-20): horizontal, 5.5" 2K screen, two batteries
 
 **This section replaces the vertical layout below.** The electronics (charger, boost, audio, sticks, buttons,

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cartridge handheld</title>
-<meta name="claude:search" content="Interactive 3D model of the Cartridge handheld, a horizontal retro game console built around a Raspberry Pi 5 with a 5.5 inch 2K screen. Rotate the model, switch colours and look inside, then see the specs, build stages and a shopping list with links to every part.">
+<meta name="claude:search" content="Interactive 3D model of the Cartridge handheld, a horizontal retro game console built around a Raspberry Pi Compute Module 5 with a 5.5 inch 2K screen. Rotate the model, switch colours and look inside, then see the specs, build stages and a shopping list with links to every part.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -73,7 +73,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <body>
 <header class="wrap">
 <h1>Cartridge handheld, the one we're building</h1>
-<p>A Switch Lite-sized retro console in a clear shell: Raspberry Pi 5 behind a 5.5" 2K screen, two batteries in the grips, our own Cartridge OS. Drag to turn it, pinch or scroll to zoom, point at or tap a part to see its name.</p>
+<p>A Switch Lite-sized retro console in a clear shell: a Raspberry Pi Compute Module 5 on our own board behind a 5.5" 2K screen, two batteries in the grips, our own Cartridge OS. Drag to turn it, pinch or scroll to zoom, point at or tap a part to see its name.</p>
 </header>
 <div class="stage">
 <div class="wrap" style="position:relative">
@@ -115,7 +115,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
  <button data-preset="all">Everything</button><button data-preset="handheld">Only the handheld</button><button data-preset="desk">Only the desk prototype</button><button data-preset="none">Clear</button>
 </div>
 <div id="bcats"></div>
-<p class="note"><b>Price</b> = a shop price checked on 20 December 2026. <b>Est.</b> = my estimate from typical LCSC/Mouser/AliExpress prices for small quantities, to be confirmed when ordering. The Waveshare screen is $64.99, shown as about €62. JLCPCB boards are made in sets of 5 (their minimum order); one set is used.</p>
+<p class="note"><b>Price</b> = a shop price checked on 20 December 2026. <b>Est.</b> = my estimate from typical LCSC/Mouser/AliExpress prices for small quantities, to be confirmed when ordering. The Waveshare screen is $64.99, shown as about €62. JLCPCB boards are made in sets of 5 (their minimum order); one set is used. The CM5 bought for the desk prototype is the same one that goes into the handheld.</p>
 </section>
 
 <section>
@@ -124,7 +124,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <p class="note">The GitHub repository is private, so these links open only for its owner.</p>
 </section>
 </main>
-<footer class="wrap">Concept model from real part dimensions (screen, Raspberry Pi 5, 18650 cells). Shell shape and button positions are the current design, not a finished CAD file. The picture on the screen is a mock-up of Cartridge Shelf.</footer>
+<footer class="wrap">Concept model from real part dimensions (screen, Compute Module 5, 18650 cells). Shell shape and button positions are the current design, not a finished CAD file. The picture on the screen is a mock-up of Cartridge Shelf.</footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
@@ -134,16 +134,17 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 {
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const figs = [['206 × 88 mm','About a Switch Lite (208 × 91)'],['5.5" 2560 × 1440','IPS touch screen'],['Raspberry Pi 5','4 GB, Active Cooler'],['7000 mAh','Two 18650 cells, ~3.5–5 h'],['26 / 32 mm','Centre / grips']];
+const figs = [['206 × 88 mm','About a Switch Lite (208 × 91)'],['5.5" 2560 × 1440','IPS touch screen'],['CM5 2GB Lite','Compute Module 5 on our carrier'],['7000 mAh','Two 18650 cells, ~3.5–5 h'],['26 / 32 mm','Centre / grips']];
 $('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
-const steps = [['Desk prototype','Pi 5 + screen running Cartridge OS on the desk','~€210'],['Breadboard controls','Buttons, sticks, amp and speaker on the Pi header','~€40'],['Shell test print','First clear-resin print with dummy boards','~€30–60'],['Main boards','KiCad layout, ordered from JLCPCB','~€60–120 for 5'],['Assembly','Everything in the shell, batteries, charging','cells ~€5']];
+const steps = [['Desk prototype','CM5 on the official IO board + screen, running Cartridge OS','~€215'],['Breadboard controls','Buttons, sticks, amp and speaker on the IO board header','~€40'],['Shell test print','First clear-resin print with dummy boards','~€30–60'],['Boards','4-layer CM5 carrier + grip/top boards from JLCPCB','~€80–150 for 5'],['Assembly','Everything in the shell, batteries, charging','cells ~€5']];
 $('steps').innerHTML = steps.map(([t,s,c],i) => `<div class="step"><i>${i+1}</i><div><b>${t}</b><small>${s}</small></div><em>${c}</em></div>`).join('');
 const RS = 'https://www.raspberrystore.nl/PrestaShop/en/';
 const desk = [
- ['Raspberry Pi 5 4GB','Raspberry Store NL',RS+'Raspberry_pi_5/507-raspberry-pi-5-4gb-5056561803319.html','€124.95','The brain'],
- ['Active Cooler for Pi 5','Raspberry Store NL',RS+'Raspberry_pi_5/510-active-cooler-voor-de-raspberry-pi-5-5056561803357.html','€5.95','Keeps it fast under load'],
+ ['CM5 2GB Lite, Wi-Fi (CM5102000)','Dutch shop','','€91.99','The brain; goes into the handheld later'],
+ ['CM5 IO Board','Approved reseller','','~€25 (est.)','Desk carrier for the CM5'],
+ ['CM5 heatsink (e.g. CM5 Cooler)','Approved reseller','','~€6 (est.)','Keeps it cool on the desk'],
  ['27W USB-C power supply (EU)','Raspberry Store NL',RS+'Raspberry_pi_5/524-raspberry-pi-27w-usb-c-power-supply-zwart-eu-voor-raspberry-pi-5-5056561803418.html','€12.95','Desk power'],
- ['Micro-HDMI to HDMI, 0.2 m','Raspberry Store NL',RS+'kabels/237-micro-hdmi-naar-hdmi-contrastekker-zwart-02m-5412810325542.html','€4.95','Pi to screen on the desk'],
+ ['HDMI cable, short','Any shop','','~€5 (est.)','IO board to screen on the desk'],
  ['Waveshare 5.5" 2K touch LCD','Waveshare','https://www.waveshare.com/5.5inch-1440x2560-lcd.htm','$64.99','The handheld screen'],
  ['microSD 64 GB (A2)','Any shop','', '~€10','Cartridge OS + games']];
 // ---- budget: [name, qty, unit €, 'p' = shop price | 'e' = estimate, link, note, group]
@@ -151,12 +152,12 @@ const desk = [
 const NK = 'https://www.nkon.nl/en/rechargeable/li-ion/18650-size/samsung-inr18650-35e.html';
 const budget = [
  ['Computer and screen', [
-  ['Raspberry Pi 5 4GB', 1, 124.95, 'p', RS+'Raspberry_pi_5/507-raspberry-pi-5-4gb-5056561803319.html', 'Raspberry Store NL', 'hd'],
-  ['Active Cooler', 1, 5.95, 'p', RS+'Raspberry_pi_5/510-active-cooler-voor-de-raspberry-pi-5-5056561803357.html', 'Raspberry Store NL', 'hd'],
+  ['Raspberry Pi CM5 2GB Lite, Wi-Fi (CM5102000)', 1, 91.99, 'p', '', 'Dutch shop; 2 GB RAM, 0 GB eMMC, Wi-Fi', 'hd'],
+  ['Low-profile heatsink + 30 mm 5 V blower', 1, 10, 'e', '', 'Cooling inside the shell', 'h'],
   ['Waveshare 5.5" 2K touch LCD', 1, 62, 'p', 'https://www.waveshare.com/5.5inch-1440x2560-lcd.htm', '$64.99 at Waveshare', 'hd'],
   ['Screen shipping and import VAT', 1, 20, 'e', '', 'Ships from China', 'hd'],
   ['microSD card, 64 GB A2', 1, 10, 'e', '', 'Any shop', 'hd'],
-  ['Flat flexible micro-HDMI cable, 20 cm', 1, 9, 'e', '', 'FPV-style ribbon HDMI kit', 'h']]],
+  ['Flat HDMI cable kit, 20 cm', 1, 9, 'e', '', '20-pin FPC to HDMI-A plug (FPV-style)', 'h']]],
  ['Power', [
   ['Samsung INR18650-35E, 3500 mAh', 2, 2.59, 'p', NK, 'NKON NL, matched pair', 'h'],
   ['TI BQ25895 charger', 1, 2.80, 'e', 'https://www.ti.com/product/BQ25895', 'USB-C charging, power path', 'h'],
@@ -179,9 +180,10 @@ const budget = [
   ['Tact switches', 7, 0.15, 'e', '', 'Power, volume ×2, L1, R1, L2, R2', 'h'],
   ['Button caps, resin print', 1, 8, 'e', '', 'D-pad, ABXY, bumpers, triggers', 'h']]],
  ['Boards and shell', [
-  ['PCBs + assembly at JLCPCB (5 sets)', 1, 90, 'e', 'https://jlcpcb.com/', 'Grip, top and rear boards; €60–120', 'h'],
+  ['PCBs + assembly at JLCPCB (5 sets)', 1, 120, 'e', 'https://jlcpcb.com/', '4-layer CM5 carrier, grip, top and rear boards; €80–150', 'h'],
+  ['Hirose DF40 connectors for the CM5 (pair)', 1, 4, 'e', '', 'The CM5 plugs into these', 'h'],
   ['Passives and connectors', 1, 10, 'e', '', 'Resistors, capacitors, USB-C, JST, FPC', 'h'],
-  ['40-pin ribbon, flex links, wire', 1, 6, 'e', '', 'Pi to boards', 'h'],
+  ['Flex links and wire', 1, 4, 'e', '', 'Carrier to grip and top boards', 'h'],
   ['Shell print, clear resin', 1, 45, 'e', 'https://jlc3dp.com/', 'JLC3DP; €30–60', 'h'],
   ['Screws, inserts and standoffs', 1, 5, 'e', '', 'M2 / M2.5', 'h']]],
  ['Shipping', [
@@ -190,7 +192,9 @@ const budget = [
   ['NKON shipping', 1, 8, 'e', '', 'Batteries', 'h']]],
  ['Desk prototype extras', [
   ['27W USB-C power supply (EU)', 1, 12.95, 'p', RS+'Raspberry_pi_5/524-raspberry-pi-27w-usb-c-power-supply-zwart-eu-voor-raspberry-pi-5-5056561803418.html', 'Raspberry Store NL', 'd'],
-  ['Micro-HDMI to HDMI, 0.2 m', 1, 4.95, 'p', RS+'kabels/237-micro-hdmi-naar-hdmi-contrastekker-zwart-02m-5412810325542.html', 'Raspberry Store NL', 'd'],
+  ['CM5 IO Board', 1, 25, 'e', '', 'Desk carrier: HDMI, USB, microSD, 40-pin header; useful later for flashing', 'd'],
+  ['CM5 heatsink for the desk (e.g. CM5 Cooler)', 1, 6, 'e', '', '', 'd'],
+  ['HDMI cable, short', 1, 5, 'e', '', 'IO board to screen', 'd'],
   ['Breadboard stage (breakouts, sticks, wires)', 1, 40, 'e', '', 'Stage 2: test controls and audio', 'd']]],
  ['Tools (if you don\'t have them)', [
   ['Soldering iron, fine tip', 1, 60, 'e', '', 'For the batteries and wires', 't'],
@@ -198,7 +202,7 @@ const budget = [
   ['USB-C power meter', 1, 15, 'e', '', 'Checks power draw and charging', 't']]]];
 const items = budget.flatMap(([c, list], ci) => list.map((r, ii) => ({ id: ci + '.' + ii, cat: ci, name: r[0], q: r[1], u: r[2], kind: r[3], link: r[4], note: r[5], grp: r[6] })));
 const eur = v => '€' + v.toLocaleString('en-IE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const KEY = 'cartridge-budget-v1';
+const KEY = 'cartridge-budget-v2';
 let on;
 try { on = new Set(JSON.parse(localStorage.getItem(KEY))); } catch (e) { }
 if (!on || !on.size && localStorage.getItem(KEY) === null) on = new Set(items.filter(i => i.grp !== 't').map(i => i.id));

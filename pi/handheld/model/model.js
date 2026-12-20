@@ -174,6 +174,7 @@ function buildHandheld(THREE) {
   const lg = document.createElement('canvas'); lg.width = 300; lg.height = 60; const lq = lg.getContext('2d'); lq.fillStyle = 'rgba(200,206,214,.75)'; lq.font = 'italic 500 40px sans-serif'; lq.textAlign = 'center'; lq.fillText('Cartridge', 150, 44);
   const logoMat = new THREE.MeshBasicMaterial({ map: canvasTex(lg), transparent: true }); logoMat.name = 'logo';
   mk('Front logo', new THREE.PlaneGeometry(17, 3.4), logoMat, 0, -41, Z + .03);
+  { const g = new THREE.ExtrudeGeometry(rr(13, 1.6, .8), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk('microSD slot', g, hole, -30, -HH - .02, -2.9); }
   for (let i = 0; i < 9; i++) { const g = ext(rr(1.4, 6, .7), .2, 0); g.rotateX(Math.PI / 2); mk('Speaker slot', g, hole, -12 + i * 3, -HH - .05, -2); }
   [[1, .28, 'R1 bumper'], [-1, 1.58, 'L1 bumper']].forEach(([s, rot, n]) => { const g = new THREE.TorusGeometry(19.6, 2.3, 20, 64, 1.3); g.scale(1, 1, 2.1); mk(n, g, trim, (HW - 18) * s, HH - 18, -5.2).rotation.z = rot; });
   [[-1, 'L2 trigger'], [1, 'R2 trigger']].forEach(([s, n]) => {
@@ -202,10 +203,10 @@ function buildHandheld(THREE) {
   [-58, 58].forEach(x => { const f = ext(rr(14, 5, 2.2), .6, .4, 3); f.rotateX(Math.PI / 2); mk('Rubber foot', f, foot, x, -HH + .2, -6.5); });
 
   // ---- internals: real parts at real sizes -------------------------------------
-  // Raspberry Pi 5: board outline, mounting holes, GPIO header and port positions
-  // follow the official mechanical drawing; the chips on it are placed approximately.
-  // 18650 cells, chip packages and connectors use datasheet sizes. The grip and top
-  // boards are our own design (MAINBOARD.md); they have no PCB layout yet, so their
+  // v0.5: a Raspberry Pi CM5 2GB Lite (55 x 40 mm) on our own carrier board; module
+  // size and connectors are real, the chips on the module are placed approximately.
+  // 18650 cells, chip packages and connectors use datasheet sizes. The carrier, grip and
+  // top boards are our own design (MAINBOARD.md); they have no PCB layout yet, so their
   // part placement is a proposal.
   {
     const L = (o, layer) => { o.userData.layer = layer; return o; };
@@ -274,63 +275,74 @@ function buildHandheld(THREE) {
     ib('Display USB touch socket', 7.5, 5.5, 2.6, metal, 24, 33.5, 1.65, 'display');
     passives('Display', -55, 55, 9, 35, 2.95, -1, 70, [[12, 20, 9, 9], [-2, 17, 5, 6], [-12, 31, 15, 12], [24, 33.5, 8, 6], [30, 7.5, 30, 6]], 'display');
 
-    // -- Raspberry Pi 5 (85 x 56 x 1.6, component side faces the back) --------
-    // P(px, py): position on the official drawing (origin = corner by the USB-C
-    // port, header along the top) -> handheld coordinates. Seen from the back.
-    const P = (px, py) => [42.5 - px, py - 34];
-    const ZB0 = -2.2, ZF0 = -.6;   // back (component) face, front face
-    const holes = [[3.5, 3.5], [61.5, 3.5], [3.5, 52.5], [61.5, 52.5]];
-    const ps = rr(85, 56, 3);
-    holes.forEach(([px, py]) => { const [x, y] = P(px, py); ps.holes.push(new THREE.Path().absarc(x, y + 6, 1.35, 0, Math.PI * 2, true)); });
-    const pg = new THREE.ExtrudeGeometry(ps, { depth: 1.6, bevelEnabled: false, curveSegments: 16 }); pg.translate(0, -6, ZB0);
-    L(mk('Raspberry Pi 5 board (85 x 56 mm)', pg, pcbGreen, 0, 0, 0, inner), 'pi');
+    // -- CM5 carrier (our 4-layer board, 104 x 62 x 1.6) + CM5 2GB Lite ------
+    // Component side faces the back. The CM5 sits on two Hirose DF40 connectors
+    // (1.5 mm mated height). Module 55 x 40 mm; chip positions on it are approximate.
+    const ZB0 = -2.2, ZF0 = -.6;   // carrier back (component) face, front face
+    const CW = 104, CH = 62, CY = -9;
+    const cs = rr(CW, CH, 3), cHoles = [[-48, CY - 27], [48, CY - 27], [-48, CY + 27], [48, CY + 27]];
+    cHoles.forEach(([x, y]) => cs.holes.push(new THREE.Path().absarc(x, y - CY, 1.35, 0, Math.PI * 2, true)));
+    const cg = new THREE.ExtrudeGeometry(cs, { depth: 1.6, bevelEnabled: false, curveSegments: 16 }); cg.translate(0, CY, ZB0);
+    L(mk('CM5 carrier board (our design, 4 layers)', cg, pcbDark, 0, 0, 0, inner), 'pi');
     const ringG = new THREE.RingGeometry(1.35, 3, 24);
-    holes.forEach(([px, py]) => { const [x, y] = P(px, py); const r = L(mk('Pi 5 mounting hole (M2.5)', ringG, gold, x, y, ZB0 - .02, inner), 'pi'); r.rotation.y = Math.PI;
-      const so = new THREE.CylinderGeometry(2.2, 2.2, 1.4, 6); so.rotateX(Math.PI / 2); L(mk('M2.5 brass standoff', so, gold, x, y, ZF0 + .7, inner), 'pi'); });
-    const pc = (n, txt, px, py, w, h, t, opt) => { const [x, y] = P(px, py); chip(n, txt, w, h, t, x, y, ZB0, -1, 'pi', opt); };
-    pc('Pi 5 BCM2712 processor (2.4 GHz, 4 cores)', 'BCM2712', 29, 31, 16, 16, 1.7, { mat: S('chip lid', 0xb5b9bf, { metalness: .8, roughness: .35 }) });
-    pc('Pi 5 LPDDR4X RAM (4 GB)', 'LPDDR4X', 13, 30, 10, 14.5, 1, {});
-    pc('Pi 5 RP1 I/O controller', 'RP1', 60, 27, 7, 7, .9, { qfn: true });
-    pc('Pi 5 power management chip', 'DA9091', 20, 14, 6, 6, .9, { qfn: true });
-    pc('Pi 5 Wi-Fi / Bluetooth (shielded)', '', 8, 44, 12, 10, 1.5, { mat: metal });
-    pc('Pi 5 camera/display connector 0', '', 57, 6, 14, 4.5, 1.3, { mat: blackPlastic });
-    pc('Pi 5 camera/display connector 1', '', 57, 12.5, 14, 4.5, 1.3, { mat: blackPlastic });
-    pc('Pi 5 PCIe connector', '', 2.6, 28, 4.2, 11.5, 1.2, { mat: blackPlastic });
-    pc('Pi 5 fan connector', '', 66, 48.5, 6, 4.2, 3, { mat: whitePlastic });
-    pc('Pi 5 debug UART connector', '', 45.5, 3.2, 5, 3.2, 3, { mat: whitePlastic });
-    pc('Pi 5 RTC battery connector', '', 19, 4.2, 4, 3.2, 3, { mat: whitePlastic });
-    pc('Pi 5 power button', '', 1.8, 8, 3, 4, 1.6, { mat: blackPlastic });
-    // ports on the bottom edge (they overhang the board edge by ~1 mm)
-    [['Pi 5 micro-HDMI port 0', 25.8], ['Pi 5 micro-HDMI port 1', 39.2]].forEach(([n, px]) => { const [x, y] = P(px, 2.75); ib(n, 6.5, 7.5, 3.5, metal, x, y, ZB0 - 1.75, 'pi'); });
-    { const [x, y] = P(11.2, 2.75); ib('Pi 5 USB-C power port', 9, 7.5, 3.2, metal, x, y, ZB0 - 1.6, 'pi'); }
-    // USB-A and Ethernet are desoldered to reach 26 mm: only their pads remain
-    { const b = []; [[10.2, 9], [29.1, 7], [47, 7]].forEach(([py, n]) => { for (let i = 0; i < n; i++) for (const px of [72, 80]) { const [x, y] = P(px + (i % 2) * 1.5, py + (i - (n - 1) / 2) * 2); b.push([1.5, 1.5, .08, x, y, ZB0 - .04]); } });
-      L(mk('Pi 5 pads (USB-A and Ethernet removed)', merged(b), tin, 0, 0, 0, inner), 'pi'); }
-    // GPIO header: 2 x 20 pins, 2.54 mm pitch
-    { const [hx, hy] = P(32.5, 52.5); ib('Pi 5 GPIO header (40 pins)', 50.8, 5.08, 2.5, blackPlastic, hx, hy, ZB0 - 1.25, 'pi');
-      const b = []; for (let i = 0; i < 20; i++) for (const r of [-1.27, 1.27]) b.push([.64, .64, 6, hx - 24.13 + i * 2.54, hy + r, ZB0 - 2.5 - 3]);
-      L(mk('Pi 5 GPIO header pins', merged(b), gold, 0, 0, 0, inner), 'pi');
-      ib('40-pin ribbon plug', 51, 6.4, 5.5, blackPlastic, hx, hy, ZB0 - 2.5 - 2.75, 'pi');
-      const rib = S('ribbon', 0x9aa0a8, { roughness: .7 });
-      ib('40-pin ribbon cable', 51, 15, .8, rib, hx, hy + 3.2 + 7.5 - 1, -11, 'pi');
-      ib('40-pin ribbon cable pin-1 stripe', 1.2, 15, .82, S('ribbon stripe', 0xc0392b, { roughness: .7 }), hx + 24.9, hy + 3.2 + 7.5 - 1, -11, 'pi'); }
-    passives('Pi 5', -40, 40, -31, 13, ZB0, -1, 220, [[13.5, -3, 16, 16], [29.5, -4, 10, 14.5], [-17.5, -7, 7, 7], [22.5, -20, 6, 6], [34.5, 10, 12, 10], [-14.5, -28, 14, 4.5], [-14.5, -21.5, 14, 4.5], [39.9, -6, 4.2, 11.5], [16.7, -31, 7, 8], [3.3, -31, 7, 8], [31.3, -31, 9, 8], [-3, -31, 5, 4], [23.5, -30, 4, 4], [40.7, -26, 3, 4], [-23.5, 14.5, 6, 4.2], [-34, -6, 12, 52], [39, -30.5, 6, 6], [-19, -30.5, 6, 6]], 'pi');
-    // Active Cooler (shape approximate): heatsink fins + blower fan over the chips
-    { const [x0, y0] = P(36, 27); ib('Active Cooler base plate', 62, 36, 1.5, alu, x0, y0, -4.75, 'pi');
-      const b = []; for (let i = 0; i < 13; i++) { const [fx] = P(8 + i * 2.6, 0); b.push([.8, 34, 4.5, fx, y0, -7.75]); }
-      L(mk('Active Cooler heatsink fins', merged(b), alu, 0, 0, 0, inner), 'pi');
-      const [cx, cy] = P(55, 28);
-      const hs = new THREE.Shape(); hs.moveTo(-13, -15); hs.lineTo(13, -15); hs.lineTo(13, 15); hs.lineTo(-13, 15); hs.lineTo(-13, -15); hs.holes.push(new THREE.Path().absarc(0, 0, 9, 0, Math.PI * 2, true));
-      const hg = new THREE.ExtrudeGeometry(hs, { depth: 4.5, bevelEnabled: false, curveSegments: 32 }); hg.translate(cx, cy, -10);
-      L(mk('Active Cooler fan housing', hg, S('fan', 0x1a1b1e, { roughness: .55 }), 0, 0, 0, inner), 'pi');
-      const hub = new THREE.CylinderGeometry(4, 4, 3.6, 32); hub.rotateX(Math.PI / 2); L(mk('Active Cooler fan', hub, S('fan hub', 0x26272b, { roughness: .4 }), cx, cy, -8, inner), 'pi');
-      const bl = []; for (let i = 0; i < 17; i++) { const a = i / 17 * Math.PI * 2, r = 6.4; const g = new THREE.BoxGeometry(4.6, .5, 3.2).toNonIndexed(); g.rotateZ(a + .5); g.translate(cx + Math.cos(a) * r, cy + Math.sin(a) * r, -8); bl.push(g); }
-      const bp = [], bn = []; bl.forEach(g => { bp.push(...g.attributes.position.array); bn.push(...g.attributes.normal.array); });
+    cHoles.forEach(([x, y]) => { L(mk('Carrier mounting hole (M2.5)', ringG, gold, x, y, ZB0 - .02, inner), 'pi').rotation.y = Math.PI;
+      const top = y > 0 ? 2.95 : 4.35, so = new THREE.CylinderGeometry(2.2, 2.2, top - ZF0, 6); so.rotateX(Math.PI / 2);
+      L(mk('M2.5 brass standoff', so, gold, x, y, (top + ZF0) / 2, inner), 'pi'); });
+    // the module
+    const MX = 8, MY = -8, MZ0 = ZB0 - 1.5, MT = 1.2, MZ1 = MZ0 - MT;   // module front face, back (component) face
+    [[-7], [7]].forEach(([dy]) => ib('Hirose DF40 100-pin connector (pair)', 22, 3, 1.5, blackPlastic, MX, MY + dy, ZB0 - .75, 'pi'));
+    const ms = rr(55, 40, 2.5);
+    [[-24, -16.5], [24, -16.5], [-24, 16.5], [24, 16.5]].forEach(([x, y]) => ms.holes.push(new THREE.Path().absarc(x, y, 1.35, 0, Math.PI * 2, true)));
+    const mg = new THREE.ExtrudeGeometry(ms, { depth: MT, bevelEnabled: false, curveSegments: 16 }); mg.translate(MX, MY, MZ1);
+    L(mk('Raspberry Pi CM5 2GB Lite, Wi-Fi (55 x 40 mm)', mg, pcbGreen, 0, 0, 0, inner), 'pi');
+    [[-24, -16.5], [24, -16.5], [-24, 16.5], [24, 16.5]].forEach(([x, y]) => L(mk('CM5 mounting hole', ringG, gold, MX + x, MY + y, MZ1 - .02, inner), 'pi').rotation.y = Math.PI);
+    const mc = (n, txt, x, y, w, h, t, opt) => chip(n, txt, w, h, t, MX + x, MY + y, MZ1, -1, 'pi', opt);
+    mc('CM5 BCM2712 processor (2.4 GHz, 4 cores)', 'BCM2712', 10, 3, 15, 15, 1.8, { mat: S('chip lid', 0xb5b9bf, { metalness: .8, roughness: .35 }) });
+    mc('CM5 LPDDR4X RAM (2 GB)', 'LPDDR4X', -5, 2, 10, 14.5, 1, {});
+    mc('CM5 RP1 I/O controller', 'RP1', 19, -11, 7, 7, .9, { qfn: true });
+    mc('CM5 power management chip', 'DA9091', -18, 11, 5, 5, .9, { qfn: true });
+    mc('CM5 Wi-Fi / Bluetooth (shielded)', '', -20.5, -9, 11, 11, 1.5, { mat: metal });
+    mc('CM5 antenna connector (U.FL)', '', -25, 1.5, 2.6, 2.6, 1.2, { mat: metal });
+    [[-23, 15], [-23, 7], [-13, 15], [-13, 7]].forEach(([x, y]) => mc('CM5 power inductor', '', x, y, 2.5, 2, 1.1, { mat: S('inductor', 0x2a2b2e, { roughness: .8 }) }));
+    { const b = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 6; j++) b.push([.8, .8, .06, MX + 2 + i * 1.3, MY - 16 + j * 1.3, MZ1 - .03]);
+      L(mk('CM5 empty eMMC pads (Lite version)', merged(b), tin, 0, 0, 0, inner), 'pi'); }
+    passives('CM5', MX - 26, MX + 26, MY - 18, MY + 18, MZ1, -1, 110, [[MX + 10, MY + 3, 15, 15], [MX - 5, MY + 2, 10, 14.5], [MX + 19, MY - 11, 7, 7], [MX - 18, MY + 11, 13, 13], [MX - 20.5, MY - 9, 11, 11], [MX - 25, MY + 1.5, 3, 3], [MX + 7, MY - 13, 11, 8], [MX - 24, MY - 16.5, 6, 6], [MX + 24, MY - 16.5, 6, 6], [MX - 24, MY + 16.5, 6, 6], [MX + 24, MY + 16.5, 6, 6]], 'pi');
+    // cooling: low-profile heatsink on the processor and RAM, 30 mm blower beside it
+    const ZH = MZ1 - 1.8;
+    { ib('CM5 heatsink (low profile)', 30, 26, 1.5, alu, MX + 4, MY + 2, ZH - .75, 'pi');
+      const b = []; for (let i = 0; i < 12; i++) b.push([.7, 24, 2.6, MX - 10.5 + i * 2.6, MY + 2, ZH - 1.5 - 1.3]);
+      L(mk('CM5 heatsink fins', merged(b), alu, 0, 0, 0, inner), 'pi');
+      const fx = MX - 27, fy = MY + 2, fz = ZH - 2.2;
+      const hs = new THREE.Shape(); hs.moveTo(-14, -15); hs.lineTo(14, -15); hs.lineTo(14, 15); hs.lineTo(-14, 15); hs.lineTo(-14, -15); hs.holes.push(new THREE.Path().absarc(0, 0, 9.5, 0, Math.PI * 2, true));
+      const hg = new THREE.ExtrudeGeometry(hs, { depth: 4, bevelEnabled: false, curveSegments: 32 }); hg.translate(fx, fy, fz - 2);
+      L(mk('Blower fan 5 V (30 x 30 x 4 mm)', hg, S('fan', 0x1a1b1e, { roughness: .55 }), 0, 0, 0, inner), 'pi');
+      const hub = new THREE.CylinderGeometry(4, 4, 3.4, 32); hub.rotateX(Math.PI / 2); L(mk('Blower fan', hub, S('fan hub', 0x26272b, { roughness: .4 }), fx, fy, fz, inner), 'pi');
+      const bp = [], bn = []; for (let i = 0; i < 17; i++) { const a = i / 17 * Math.PI * 2, g = new THREE.BoxGeometry(4.8, .5, 3).toNonIndexed(); g.rotateZ(a + .5); g.translate(fx + Math.cos(a) * 6.6, fy + Math.sin(a) * 6.6, fz); bp.push(...g.attributes.position.array); bn.push(...g.attributes.normal.array); }
       const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); bg.setAttribute('normal', new THREE.Float32BufferAttribute(bn, 3));
-      L(mk('Active Cooler fan blades', bg, S('fan', 0x1a1b1e, { roughness: .55 }), 0, 0, 0, inner), 'pi');
-      const [fx, fy] = P(66, 48.5); wire('Active Cooler fan cable', [[cx - 6, cy + 13, -9], [fx + 3, fy - 3, -7], [fx, fy, -5.5]], .45, S('wire black', 0x222222), 'pi'); }
-    // flat micro-HDMI cable from HDMI port 0 round the Pi to the display socket
-    { const [x, y] = P(25.8, -1.5); wire('Flat micro-HDMI cable', [[x, y, -4], [x - 6, y - 4, -5], [-20, -39, -5], [-47, -34, -5], [-50, 0, -4.5], [-46, 26, -3], [-20, 33, -2], [-12, 31, -2.9]], .7, S('flex cable', 0xd9822b, { roughness: .45 }), 'pi'); }
+      L(mk('Blower fan blades', bg, S('fan', 0x1a1b1e, { roughness: .55 }), 0, 0, 0, inner), 'pi');
+      chip('Fan connector (JST SH 4-pin)', '', 6, 4.2, 3, -44, 12, ZB0, -1, 'pi', { mat: whitePlastic });
+      wire('Fan cable', [[fx - 10, fy + 15, fz], [-42, 16, -6], [-44, 12, -5]], .45, S('wire black', 0x222222), 'pi'); }
+    // carrier parts: microSD (bottom edge), HDMI FPC + flat cable to the screen, touch USB, links
+    chip('microSD socket (push-push)', '', 12, 11.5, 1.4, -30, CY - CH / 2 + 5.75, ZB0, -1, 'pi', { mat: metal });
+    chip('RT9742 microSD power switch', '9742', 2.9, 1.6, 1, -20, CY - CH / 2 + 8, ZB0, -1, 'pi', { leads: [3, .95] });
+    chip('HDMI FPC connector (20-pin)', '', 13, 4.5, 2, -12, 19, ZB0, -1, 'pi', { mat: blackPlastic });
+    const flex = S('flex', 0xc9822b, { roughness: .45, side: THREE.DoubleSide });
+    const strip = (n, pts, w, mat, layer) => { // flat ribbon swept along a curve, width across x
+      const c = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), N = 40, pos = [], idx = [];
+      for (let i = 0; i <= N; i++) { const p = c.getPoint(i / N); pos.push(p.x - w / 2, p.y, p.z, p.x + w / 2, p.y, p.z); if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }
+      const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+      return L(mk(n, g, mat, 0, 0, 0, inner), layer); };
+    strip('Flat HDMI cable (FPC to HDMI plug)', [[-12, 21.2, -3.2], [-12, 22.6, -5], [-12, 23.6, -3.6]], 11, flex, 'pi');
+    ib('Flat HDMI cable plug (in the screen socket)', 14, 4, 3.4, blackPlastic, -12, 24, -1.5, 'pi');
+    chip('Screen USB connector (JST SH 4-pin)', '', 6, 4.2, 3, 24, 19, ZB0, -1, 'pi', { mat: whitePlastic });
+    wire('Screen USB cable (touch + power)', [[24, 21, -4], [26, 27, -3.5], [24, 31, -1]], .6, S('wire black', 0x222222), 'pi');
+    chip('Polyfuse 0.5 A (HDMI 5 V)', '', 1.6, .8, .6, -3, 18, ZB0, -1, 'pi', { mat: S('fuse', 0x6b5a3a) });
+    [[-50, 0], [50, 0], [32, 20]].forEach(([x, y], i) => chip('Board link connector (FPC)', '', i === 2 ? 11 : 3.6, i === 2 ? 3.6 : 11, 1.2, x, y, ZB0, -1, 'pi', { mat: blackPlastic }));
+    [-1, 1].forEach(s => strip('Board link flex (carrier to grip board)', [[50 * s + 1.8 * s, 0, -2.8], [62 * s, 0, -1], [70 * s, 0, 3.6], [73.5 * s, 0, 4.2]].map(([x, y, z]) => [x, y, z]), 9, flex, 'boards'));
+    strip('Board link flex (carrier to top board)', [[32, 21.8, -3], [32, 30, -6.5], [32, 34.5, -5.8]], 9, flex, 'boards');
+    { const b = []; for (const [x, y] of [[-6, -36], [-2, -36], [2, -36], [6, -36], [10, -36]]) b.push([1.6, 1.6, .08, x, y, ZB0 - .04]);
+      L(mk('Test pads (UART, USB, nRPIBOOT)', merged(b), tin, 0, 0, 0, inner), 'pi'); }
+    passives('Carrier', -50, 50, CY - 29, CY + 29, ZB0, -1, 160, [[MX, MY, 57, 42], [-30, CY - CH / 2 + 5.75, 13, 13], [-20, CY - CH / 2 + 8, 4, 3], [-12, 19, 14, 6], [24, 19, 7, 5], [-44, 12, 7, 5], [-50, 0, 5, 12], [50, 0, 5, 12], [32, 20, 12, 5], [2, -36, 16, 3], [-3, 18, 2, 1.5], ...cHoles.map(([x, y]) => [x, y, 6, 6])], 'pi');
 
     // -- 18650 cells: Samsung INR18650-35E, 18.4 x 65 mm, one per grip --------
     const cell = S('18650 wrap', 0x2f6fb0, { metalness: .4, roughness: .35 }), label = S('18650 label', 0xe9eef3);
@@ -394,7 +406,7 @@ function buildHandheld(THREE) {
       ib(n, 6, 3.5, 3.5, metal, x, 39.5, -2.75, 'boards');
       const act = new THREE.CylinderGeometry(1.2, 1.2, 1.2, 16); L(mk(n + ' actuator', act, blackPlastic, x, 41.8, -2.75, inner), 'boards');
     });
-    chip('Board link connector (40-pin)', '', 51, 5, 4.5, 10, 38, -5.5, -1, 'boards', { mat: blackPlastic });
+    chip('Board link connector (FPC, from the carrier)', '', 11, 3.6, 1.2, 32, 36.5, -5.5, -1, 'boards', { mat: blackPlastic });
     [-1, 1].forEach(s => ib('Board link flex', 8, 10, .15, S('flex', 0xc9822b, { roughness: .45 }), 80 * s, 34.2, 0, 'boards').rotation.x = Math.PI / 2);
     // -- button mechanics: cap + flange (keeps it in the shell) + plunger, pressing
     //    a silicone dome with a carbon pill onto the gold contact pads -----------
