@@ -124,7 +124,7 @@ the ESP32-P4 (ideally on the dev board with the panel on an adapter before the m
 found (BuyDisplay ER-TFT035-9, Yousee YX35002A) are the same width; a 3.2" panel would fit 77.6 mm but none with a
 datasheet was found.
 
-**Before the board:** a **Waveshare ESP32-P4-Nano** dev board (ESP32-P4 + ESP32-C6, from **€20.95**,
+**Before the board:** a **Waveshare ESP32-P4-Nano** dev board (see [SHOPPING.md](SHOPPING.md) for shops and links; ESP32-P4 + ESP32-C6, from **€18.68**,
 [openelab](https://openelab.io/products/waveshare-esp32-p4-nano-development-board)) to port and speed-test the emulators.
 
 **Using Game Boy Pocket-size aftermarket button pads** keeps the button feel proven and cheap. Our board puts the
