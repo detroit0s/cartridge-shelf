@@ -126,7 +126,7 @@ function buildPocket(THREE, opts = {}) {
   });
   { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 47, 0, 'controls'); }
   (PROTO ? [['USB-C (charging + programming)', 0, 9.4, 3.4, 1.6]] : [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -17, 12, 1.6, .5]]).forEach(([n, x, w, h, r]) => {
-    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, PROTO ? ZF - 12 : ZB + .5, 'back'); });
+    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, PROTO ? ZF - 12.6 : ZB + .5, 'back'); });
   if (PROTO) { const g = new THREE.ExtrudeGeometry(rr(12, 1.6, .5), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); g.rotateZ(-Math.PI / 2); mk('microSD slot (left side)', g, hole, -W / 2 - .05, 4, ZF - 6.6, 'back'); }
   // back: logo, label, screws
   mk('Back logo print', new THREE.PlaneGeometry(40, 6), printMat(textCanvas('CARTRIDGE', 40, 6, 'rgba(70,72,78,.7)', '800')), 0, 10, -ZF - .02, 'back').rotation.y = Math.PI;
@@ -182,53 +182,57 @@ function buildPocket(THREE, opts = {}) {
     merged(b, 'Board resistors', chipBody, 'board'); merged(c, 'Board capacitors', capTan, 'board'); }
 
   } else {
-  // ---- inside the hand-wired prototype (P1) -------------------------------------------
-  // Only the core board is ordered; everything else is modules, perfboard and wires soldered by hand.
+  // ---- inside the hand-wired prototype (P1): real parts and sizes (researched 2026-12-20) ----
+  // Ordered: the core board (JLCPCB-assembled). Everything else is a bought module or part, wired by hand.
   const perf = S('perfboard', 0xc79a55, { roughness: .7 }), gold = S('gold', 0xc9a14a, { metalness: .9, roughness: .3 });
+  const blue = S('blue plastic', 0x2d5bd0, { roughness: .5 }), red = S('red pcb', 0x2a2a6a, { roughness: .6 });
   const wire = (pts, col, r = .3, n = 'Wire') => mk(n, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z))), 24, r, 6), S('wire ' + col, col), 0, 0, 0, 'board', inner);
   const marked = (txt, w, h) => printMat(textCanvas(txt, w, h, 'rgba(215,218,224,.85)', '600'), 'marking');
   const label = (txt, w, h, x, y, z) => mk(txt + ' marking', new THREE.PlaneGeometry(w, h), marked(txt, w, h), x, y, z, 'board', inner).rotation.y = Math.PI;
   box('Newhaven 3.5" 640 x 480 IPS panel, MIPI-DSI (76.9 x 63.9 x 3.2 mm)', 76.9, 63.9, 3.2, S('panel', 0x1a1b1f, { metalness: .3, roughness: .5 }), 0, LY - .4, ZF - 1.0 - 1.6, 'screen');
   { const fl = S('flex', 0xc9822b, { roughness: .45, side: THREE.DoubleSide }); box('Screen flex cable', 18, 4.5, .15, fl, 0, -7.6, ZF - 3.7, 'screen'); }
-  // core board (ordered, ~66 x 28 mm): module, screen connector, microSD, 2 pin expanders, boot/reset
-  const cb = ZF - 5.3;
-  box('Core board (ordered): Waveshare module + screen + cartridge expanders', 66, 28, 1, pcb, -5, 1, cb, 'board');
-  box('Screen connector, 40-pin FPC', 23, 5, 2, white, 0, -9.5, cb + 1.5, 'board');
-  box('Waveshare ESP32-P4-Module (25 x 25 mm)', 25, 25, 3, metal, -14, 1, cb - 2, 'board'); label('ESP32-P4-Module', 20, 4, -14, 1, cb - 3.53);
-  box('microSD socket (opens on the left side)', 11.5, 12, 1.4, metal, -32.75, 4, cb - 1.2, 'board');
-  [8, 19].forEach(x => { box('MCP23S17 pin expander (cartridge, 16 pins each)', 5.3, 10.2, 1.8, chipBody, x, 4, cb - 1.4, 'board'); });
-  [[12, -9], [19, -9]].forEach(([x, y]) => box('Boot / reset button', 4, 3, 1.5, metal, x, y, cb - 1.25, 'board'));
-  box('Cartridge voltage switch (5 V GB / 3.3 V GBA)', 8, 3.5, 3, black, 24, 11.5, cb - 2, 'board');
-  // cartridge slot in a printed bracket, 32 wires to the core board
+  // core board, 66 x 29 mm, behind the lower part of the screen
+  const cb = ZF - 5.3, cbk = cb - .5;                     // board centre and its back face
+  box('Core board (ordered, JLCPCB-assembled)', 66, 29, 1, pcb, -5, 1.5, cb, 'board');
+  box('Screen connector, Hirose FH12 40-pin', 23, 5, 2, white, 0, -9.5, cb + 1.5, 'board');
+  [[-16, -10, 'Screen 3.0 V regulator TLV75530'], [-20, -10, 'Backlight driver TPS61165']].forEach(([x, y, n]) => box(n, 3, 3, 1.1, chipBody, x, y, cb + 1.05, 'board'));
+  box('Waveshare ESP32-P4-Module, 25 x 25 mm (height assumed 3 mm)', 25, 25, 3, metal, -14, 1, cbk - 1.5, 'board'); label('ESP32-P4-Module', 20, 4, -14, 1, cbk - 3.03);
+  box('microSD socket (opens on the left side)', 11.5, 12, 1.4, metal, -32.75, 4, cbk - .7, 'board');
+  [3, 10].forEach(x => box('MCP23S17 pin expander (cartridge, 16 pins each)', 5.3, 10.2, 1.8, chipBody, x, 6, cbk - .9, 'board'));
+  [[17, 6, 3, 'Charger BQ24074'], [21.5, 6, 2, 'Battery gauge MAX17048'], [17, 1, 3, '3.3 V buck-boost TPS63001'], [21.5, 1, 3, '3.3 V inductor'],
+   [17, -4, 3, '5 V boost MT3608 (Game Boy cartridges)'], [21.5, -4, 3, '5 V inductor']].forEach(([x, y, w, n]) => box(n, w, w, 1.2, /inductor/.test(n) ? S('inductor', 0x33353b, { roughness: .6 }) : chipBody, x, y, cbk - .6, 'board'));
+  box('Battery plug JST-PH 2-pin', 7.9, 4.5, 4.3, white, 4, -10.2, cbk - 2.15, 'board');
+  [[12, -9.5], [17, -9.5]].forEach(([x, y]) => box('Boot / reset button', 4, 3, 1.5, metal, x, y, cbk - .75, 'board'));
+  box('Cartridge voltage slide switch 5 V / 3.3 V (Electrokit 10 x 6.5 x 2.5)', 10, 6.5, 2.5, blue, 22, 12.0, cbk - 1.25, 'board');
+  // cartridge slot (Silent Modding DMG-01 style) in a printed bracket, 32 wires to the core board
   box('Printed slot bracket', 66, 26, 1.6, white, 0, 30, ZF - 6.8, 'board');
-  box('Cartridge connector, 32-pin GB/GBC/GBA', 62, 9, ZF - 7.6 - (CZ - 4), black, 0, 21.5, (ZF - 7.6 + CZ - 4) / 2, 'board');
+  box('Cartridge slot, original Game Boy style (Silent Modding, size from footprint)', 62, 9, ZF - 7.6 - (CZ - 4), black, 0, 21.5, (ZF - 7.6 + CZ - 4) / 2, 'board');
   { const b = []; for (let i = 0; i < 32; i++) b.push([.6, 9.4, .3, -23.25 + i * 1.5, 21.5, CZ + 1.5]); merged(b, 'Cartridge connector pins', gold, 'board'); }
-  box('Ribbon: 32 wires slot -> core board', 40, 5, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), 6, 16.2, ZF - 6.6, 'board');
-  // button perfboard behind the real button tops
+  box('Ribbon: 32 wires slot -> core board', 40, 2.5, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), 6, 16.6, ZF - 6.6, 'board');
+  // button perfboard (cut to 74 x 34 mm) with 6 x 6 x 4.3 mm push buttons under the real button tops
   const pz = ZF - 9.4;
-  box('Button perfboard (hand-soldered)', 74, 38, 1.6, perf, 0, -35, pz, 'board');
-  const tact = (x, y, n) => { box(n + ' push button', 6, 6, 3.5, black, x, y, pz + .8 + 1.75, 'board'); const g = new THREE.CylinderGeometry(1.75, 1.75, .9, 16); g.rotateX(Math.PI / 2); mk(n + ' push button stem', g, metal, x, y, pz + .8 + 3.95, 'board', inner); };
+  box('Button perfboard 74 x 34 mm (Electrokit FR2, cut)', 74, 34, 1.6, perf, 0, -33, pz, 'board');
+  const tact = (x, y, n) => { box(n + ' push button 6 x 6 x 4.3', 6, 6, 3.4, black, x, y, pz + .8 + 1.7, 'board'); const g = new THREE.CylinderGeometry(1.75, 1.75, .9, 16); g.rotateX(Math.PI / 2); mk(n + ' push button stem', g, S('stem', 0x111111), x, y, pz + .8 + 3.85, 'board', inner); };
   [['Up', 0, 8], ['Down', 0, -8], ['Left', -8, 0], ['Right', 8, 0]].forEach(([n, dx, dy]) => tact(DP[0] + dx, DP[1] + dy, n));
   AB.forEach(([x, y, n]) => tact(x, y, n)); SS.forEach(([x, y, n]) => tact(x, y, n)); tact(MENU[0], MENU[1], 'Menu');
-  box('Speaker 20 mm', 20, 20, 4, black, SPK[0], SPK[1] + 2, ZF - 6.6, 'board');
-  box('Ribbon: buttons -> core board', 16, 3.5, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), -2, -14, ZF - 8.2, 'board');
-  // behind the perfboard: battery and modules
-  box('LiPo battery 803450, 1500 mAh (50 x 34 x 8 mm)', 50, 34, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -35, pz - .8 - 4.2, 'battery');
-  mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -35, pz - .8 - 8.25, 'battery').rotation.y = Math.PI;
-  box('Charger + 5 V booster module', 22, 18, 4, pcb, 26, -26, pz - .8 - 2.2, 'board'); label('CHARGER', 16, 4, 26, -26, pz - .8 - 4.23);
-  box('Speaker amp module (MAX98357A)', 18, 16, 3, pcb, 26, -46, pz - .8 - 1.7, 'board'); label('AMP', 10, 4, 26, -46, pz - .8 - 3.23);
-  box('USB-C breakout (charging + programming)', 12, 10, 3.4, pcb, 0, -58.6, ZF - 12, 'board');
-  box('Power slider', 3, 6, 3.5, metal, -W / 2 + 4.2, 47, ZF - 9, 'board');
-  [-1, 1].forEach(s => box('Shoulder switch (wired)', 5, 3.5, 3.5, metal, s * 35, H / 2 - 6.5, -ZF + 4, 'board'));
-  wire([[13.4, -40, pz - 4], [14.1, -34, pz - 4], [14.6, -30, pz - 3.2]], 0xd63a3a, .35, 'Battery wire +'); wire([[13.4, -41.5, pz - 4.6], [14.1, -35, pz - 4.6], [14.6, -31.5, pz - 3.8]], 0x222222, .35, 'Battery wire -');
-  wire([[4, -56, ZF - 12], [20, -59, ZF - 15], [36.5, -47, ZF - 15], [34, -30, ZF - 15], [30, -27, ZF - 14.6]], 0xd63a3a, .3, 'USB power to charger');
-  wire([[-3, -56, ZF - 12], [-20, -59, ZF - 12], [-37.4, -50, ZF - 12], [-37.4, -16, ZF - 12], [-30, -11, cb - .9]], 0x3b7dd8, .25, 'USB data to core board');
-  wire([[30, -17, ZF - 12.4], [31, -15, ZF - 11], [25, -11, cb - .9]], 0xd63a3a, .3, '5 V to core board');
-  wire([[35.2, -46, ZF - 12], [37.5, -32, ZF - 12], [37.4, -15.2, ZF - 11], [26, -11, cb - .9]], 0x2fa36b, .25, 'I2S sound');
-  wire([[-W / 2 + 4.2, 44, ZF - 9], [-36, 20, ZF - 9.5], [-34, 5, ZF - 9.5], [-30, -6, cb - .9]], 0xe0b030, .25, 'Power slider wires');
-  [-1, 1].forEach(s => wire([[s * 35, H / 2 - 8.5, -ZF + 4], [s * 35.5, 40, ZF - 9], [s * 26, 14, cb - 1]], 0xe0b030, .22, 'Shoulder wires'));
+  { const g = new THREE.CylinderGeometry(10, 10, 3, 40); g.rotateX(Math.PI / 2); mk('Speaker Same Sky CMS-2003 (20 mm, 3 mm)', g, black, 22, -44, ZF - 7.0, 'board', inner); }
+  box('Ribbon: buttons -> core board', 16, 2, .9, S('ribbon', 0x8d8fa0, { roughness: .7 }), -2, -14.6, ZF - 8.2, 'board');
+  // behind the perfboard
+  box('LiPo battery 1500 mAh, 50 x 35 x 8 mm, JST-PH plug (Electrokit)', 50, 35, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -31.8, pz - .8 - 4.1, 'battery');
+  mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -31.8, pz - .8 - 8.15, 'battery').rotation.y = Math.PI;
+  box('Speaker amp Adafruit MAX98357A (19.4 x 17.8 x 3)', 17.8, 19.4, 3, red, 26, -33, pz - .8 - 1.6, 'board'); label('MAX98357A', 14, 3.5, 26, -33, pz - .8 - 3.13);
+  box('USB-C breakout Pololu usb07b (20.3 x 12.7)', 20.3, 12.7, 4.6, S('pololu', 0x2a7a3a, { roughness: .6 }), 0, -H / 2 + 1.6 + 6.35 - .2, ZF - 12.6, 'board');
+  box('Power slide switch (Electrokit 10 x 6.5 x 2.5)', 2.5, 10, 6.5, blue, -W / 2 + 1.6 + 1.3, 47, ZF - 9, 'board');
+  [-1, 1].forEach(s => box('Shoulder push button, right-angle 6 x 6 x 4.3', 6, 4.3, 6, black, s * 33, H / 2 - 5.5, -ZF + 5, 'board'));
+  // wires (30 AWG) along the edges
+  wire([[-11, -14.0, pz - 3], [-4, -13.5, cbk - 2], [1, -11.5, cbk - 2.5]], 0xd63a3a, .35, 'Battery lead + (to the PH plug)');
+  wire([[-12.5, -14.0, pz - 3.6], [-5, -13, cbk - 2.8], [1, -11, cbk - 3]], 0x222222, .35, 'Battery lead - (to the PH plug)');
+  wire([[-9, -54, ZF - 12.6], [-30, -58, ZF - 12], [-37.4, -48, ZF - 12], [-37.4, -16, ZF - 12], [-30, -11, cbk - .4]], 0x3b7dd8, .3, 'USB VBUS / D+ / D- / GND -> core board');
+  wire([[35.4, -33, pz - 1.6], [37.4, -22, ZF - 11.5], [37, -15.2, ZF - 11], [25, -10, cbk - .4]], 0x2fa36b, .25, 'I2S sound + power -> amp');
+  wire([[31, -44, ZF - 7.5], [36.6, -44, ZF - 8.2], [37.6, -41, pz - 1], [36.2, -38, pz - 2]], 0x222222, .22, 'Speaker wires (round the perfboard edge)');
+  wire([[-W / 2 + 4.2, 44, ZF - 9], [-36, 20, ZF - 9.5], [-34, 5, ZF - 9.5], [-30, -6, cbk - .4]], 0xe0b030, .25, 'Power switch wires');
+  [-1, 1].forEach(s => wire([[s * 33, H / 2 - 8.5, -ZF + 5], [s * 35.5, 40, ZF - 9], [s * 26, 14, cbk - .4]], 0xe0b030, .22, 'Shoulder wires'));
   }
-
   // ---- example cartridge: Game Boy size, our neutral design ---------------------------
   { const cw = 57, ch = 65, ct = 8, y0 = 21.5 - 3.5;      // inserted down into the connector
     const g = new THREE.ExtrudeGeometry(rr(cw - 2, ch - 2, 2.5), { depth: ct - 2, bevelEnabled: true, bevelThickness: 1, bevelSize: 1, bevelSegments: 3, curveSegments: 12 });
