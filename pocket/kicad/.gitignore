@@ -4,3 +4,5 @@ fp-info-cache
 *.kicad_prl
 _autosave-*
 ~*.lck
+drc.json
+pocket.net

@@ -30,13 +30,13 @@ FP_D = "Diode_SMD:D_SOD-323"
 FP_LED = "LED_SMD:LED_0603_1608Metric"
 FP_SOT23 = "Package_TO_SOT_SMD:SOT-23"
 FP_TP = "TestPoint:TestPoint_Pad_D1.0mm"
-FP_PAD = "Pocket:MembraneButton_D8mm"          # gold pad under a Game Boy Pocket-size silicone pad (to draw)
-FP_PAD_SMALL = "Pocket:MembraneButton_Oval_8x4mm"  # Start/Select pad (to draw)
+FP_PAD = "Pocket:MembraneButton_D8mm"          # gold pad under a Game Boy Pocket-size silicone pad
+FP_PAD_SMALL = "Pocket:MembraneButton_Oval_8x4mm"  # Start/Select pad
 FP_SIDE = "Button_Switch_SMD:SW_SPST_TL3342"
 
 # ------------------------------------------------------------ custom symbols
 p4_sym = box_symbol("ESP32-P4NRW32", "U", left=P4_SYMBOL_PINS["left"], right=P4_SYMBOL_PINS["right"],
-                    footprint="Package_DFN_QFN:QFN-104-1EP_10x10mm_P0.35mm_EP6.6x6.6mm",
+                    footprint="Pocket:ESP32-P4_QFN104",
                     description="Espressif ESP32-P4NRW32, 32 MB PSRAM in package. Pin table from the ESP32-P4 "
                                 "datasheet. CHECK footprint (QFN104 10x10, EP size) against the datasheet")
 max17048_sym = box_symbol(
@@ -117,7 +117,7 @@ mcu = Sheet("mcu", "mcu.kicad_sch", "ESP32-P4 - chip, flash, crystal, reset, USB
 p4_nets = p4_power_nets()
 p4_nets.update({pin: net for pin, net in GPIO_MAP.items()})
 mcu.add(Part(ref("U"), SYM_LIB, "ESP32-P4NRW32", "ESP32-P4NRW32X", p4_nets,
-             "Package_DFN_QFN:QFN-104-1EP_10x10mm_P0.35mm_EP6.6x6.6mm", "QFN104, 32 MB PSRAM inside. Order the X part (chip revision v3.x)", symbol=p4_sym))
+             "Pocket:ESP32-P4_QFN104", "QFN104, 32 MB PSRAM inside. Order the X part (chip revision v3.x)", symbol=p4_sym))
 for kind, *args in P4_EXTRA_PARTS:     # decoupling and LDO output caps, from p4.py
     {"C": C, "R": R, "L": L, "TP": TP}[kind](mcu, *args)
 mcu.add(Part(ref("U"), "Memory_Flash", "W25Q128JVS", "W25Q128JVSIQ", {
@@ -266,7 +266,7 @@ R(crt, "100k", "CB_nCS", "CART_VCC"); R(crt, "100k", "CB_nCS2", "CART_VCC")
 # notch switch: Game Boy / Color cartridges have a notch the GBA ones don't; the GBA SP uses the same trick.
 # Pressed by a GB/GBC cartridge -> CART_GB high.
 crt.add(Part(ref("SW"), "Switch", "SW_Push", "Notch switch (in the slot)", {1: "CART_GB", 2: "+3V3"},
-             "Pocket:Cartridge_Notch_Switch", "Closed by a GB/GBC cartridge's shape. CHECK mechanics with the slot part"))
+             FP_SIDE, "Side-push switch beside the slot, pressed by the body of a GB/GBC cartridge (GBA cartridges are notched there). CHECK position on a real cartridge"))
 R(crt, "100k", "CART_GB", "GND")
 # slot power: 5 V (GB/GBC) from a small boost, or 3.3 V (GBA).
 crt.add(Part(ref("U"), "Regulator_Switching", "MT3608", "MT3608", {1: "C5_SW", 2: "GND", 3: "C5_FB", 4: "CART_5V_ON", 5: "SYS", 6: None},
@@ -317,8 +317,8 @@ for net, label in (("BTN_START", "Start"), ("BTN_SELECT", "Select")):
     BTN(ctl, net, label, FP_PAD_SMALL)
 BTN(ctl, "BTN_MENU", "Menu / sleep-wake", FP_SIDE)
 R(ctl, "10k", "+3V3", "BTN_MENU", "Pull-up kept in deep sleep (RTC domain pin). CHECK")
-CONN(ctl, ["BTN_L", "GND"], "Left shoulder switch (flex)", "Connector_JST:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal")
-CONN(ctl, ["BTN_R", "GND"], "Right shoulder switch (flex)", "Connector_JST:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal")
+CONN(ctl, ["BTN_L", "GND"], "Left shoulder switch (flex)", "Connector_Wire:SolderWire-0.1sqmm_1x02_P3.6mm_D0.4mm_OD1mm", "Solder pads for the shoulder switch flex")
+CONN(ctl, ["BTN_R", "GND"], "Right shoulder switch (flex)", "Connector_Wire:SolderWire-0.1sqmm_1x02_P3.6mm_D0.4mm_OD1mm", "Solder pads for the shoulder switch flex")
 # microSD (games, saves, shelf pictures)
 ctl.add(Part(ref("J"), "Connector", "Micro_SD_Card_Det1", "microSD (games, saves, shelf pictures)", {
     1: "SD_D2", 2: "SD_D3", 3: "SD_CMD", 4: "+3V3", 5: "SD_CLK", 6: "GND", 7: "SD_D0", 8: "SD_D1",

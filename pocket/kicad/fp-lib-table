@@ -1,0 +1,4 @@
+(fp_lib_table
+  (version 7)
+  (lib (name "Pocket")(type "KiCad")(uri "${KIPRJMOD}/Pocket.pretty")(options "")(descr "Cartridge Pocket mini footprints"))
+)

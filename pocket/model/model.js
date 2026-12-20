@@ -123,8 +123,8 @@ function buildPocket(THREE) {
     const g = plate(rr(7, 6, 2.6), 0, 3.2, .8); g.rotateX(-Math.PI / 2); mk(n, g, button, s * 35, H / 2 - 2.2, -ZF + 4, 'controls');
     mk(n.split(' ')[0] + ' print', new THREE.PlaneGeometry(4, 2.4), printMat(textCanvas(n[0], 4, 2.4, 'rgba(60,62,68,.8)')), s * 33, H / 2 - 9, -ZF - .02, 'back').rotation.y = Math.PI;
   });
-  { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 40, 0, 'controls'); }
-  [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -22, 12, 1.6, .5]].forEach(([n, x, w, h, r]) => {
+  { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 47, 0, 'controls'); }
+  [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -17, 12, 1.6, .5]].forEach(([n, x, w, h, r]) => {
     const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, ZB + .5, 'back'); });
   // back: logo, label, screws
   mk('Back logo print', new THREE.PlaneGeometry(40, 6), printMat(textCanvas('CARTRIDGE', 40, 6, 'rgba(70,72,78,.7)', '800')), 0, 10, -ZF - .02, 'back').rotation.y = Math.PI;
@@ -160,10 +160,10 @@ function buildPocket(THREE) {
   chip('5 V boost (for Game Boy cartridges)', 'BOOST', 2.5, 2, .8, -26, 8);
   [-14, 14].forEach(x => chip('Level translator 74LVC16T245 (cartridge)', 'LVC16T245', 12.5, 6.1, 1, x, 8, { leads: [12, .5] }));
   chip('Slot voltage switch (feels the cartridge notch)', '', 4, 3, 2.5, 32, 26, { mat: metal });
-  box('microSD socket', 12, 11.5, 1.4, metal, -22, -57, ZB - .7, 'board');
+  box('microSD socket', 12, 11.5, 1.4, metal, -17, -57, ZB - .7, 'board');
   box('USB-C socket', 8.9, 7.4, 3.2, metal, 0, -59.8, ZB + .5, 'board');
   [-1, 1].forEach(s => box('Shoulder switch (on a small flex)', 5, 3.5, 3.5, metal, s * 35, H / 2 - 6.5, -ZF + 4, 'board'));
-  box('Power switch', 3, 6, 3.5, metal, -W / 2 + 4.2, 40, ZB - 1.75, 'board');
+  box('Power switch', 3, 6, 3.5, metal, -W / 2 + 4.2, 47, ZB - 1.75, 'board');
   // cartridge connector on the back of the board: the cartridge slides in from the top, parallel to the board
   box('Cartridge connector, 32-pin GB/GBC/GBA', 62, 9, ZB - (CZ - 4), black, 0, 21.5, (ZB + CZ - 4) / 2, 'board');
   { const b = []; for (let i = 0; i < 32; i++) b.push([.6, 9.4, .3, -23.25 + i * 1.5, 21.5, CZ + 1.5]); merged(b, 'Cartridge connector pins', S('gold', 0xc9a14a, { metalness: .9, roughness: .3 }), 'board'); }
