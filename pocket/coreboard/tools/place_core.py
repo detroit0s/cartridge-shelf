@@ -187,7 +187,20 @@ def plane(layer, netname):
     for x, y in ((X0 + .4, Y1 - .4), (X1 - .4, Y1 - .4), (X1 - .4, Y0 + .4), (X0 + .4, Y0 + .4)):
         pts.append(kpos(x, y))
     z.AddPolygon(pts); board.Add(z)
-plane(pcbnew.In1_Cu, "GND"); plane(pcbnew.In2_Cu, "+3V3")
+def edge_band(x0, y0, x1, y1):                # no tracks or vias within 0.45 mm of the board edge
+    z = pcbnew.ZONE(board); z.SetIsRuleArea(True); z.SetDoNotAllowTracks(True); z.SetDoNotAllowVias(True)
+    z.SetDoNotAllowPads(False); z.SetDoNotAllowFootprints(False); z.SetDoNotAllowZoneFills(False)
+    z.SetLayerSet(pcbnew.LSET.AllCuMask())
+    pts = pcbnew.VECTOR_VECTOR2I()
+    for x, y in ((x0, y1), (x1, y1), (x1, y0), (x0, y0)):
+        pts.append(kpos(x, y))
+    z.AddPolygon(pts); board.Add(z)
+E = .45
+edge_band(X0 - .2, Y1 - E, X1 + .2, Y1 + .2); edge_band(X0 - .2, Y0 - .2, X1 + .2, Y0 + E)
+edge_band(X0 - .2, Y0 - .2, X0 + E, Y1 + .2); edge_band(X1 - E, Y0 - .2, X1 + .2, Y1 + .2)
+plane(pcbnew.In1_Cu, "GND")                   # solid ground: a power layer, never used for tracks
+board.SetLayerType(pcbnew.In1_Cu, pcbnew.LT_POWER)
+plane(pcbnew.In2_Cu, "+3V3")                  # signal layer; the 3.3 V fill takes the space left between tracks
 pro = os.path.join(PRJ, "pocket_coreboard.kicad_pro")
 cfg = json.load(open(pro))
 cfg["board"] = {"design_settings": {"rules": {"min_clearance": 0.09, "min_track_width": 0.09, "min_via_diameter": 0.45,
@@ -196,7 +209,7 @@ cfg["board"] = {"design_settings": {"rules": {"min_clearance": 0.09, "min_track_
 POWER = ["VBUS", "SYS", "BAT", "CART_5V", "CART_VCC", "VDD_LCD", "LEDA", "LEDK", "BL_SW", "BB_L1", "BB_L2", "C5_SW"]
 cfg["net_settings"] = {"classes": [
     {"name": "Default", "clearance": 0.1, "track_width": 0.15, "via_diameter": 0.45, "via_drill": 0.2, "diff_pair_width": 0.12, "diff_pair_gap": 0.12},
-    {"name": "Power", "clearance": 0.15, "track_width": 0.4, "via_diameter": 0.6, "via_drill": 0.3, "diff_pair_width": 0.12, "diff_pair_gap": 0.12}],
+    {"name": "Power", "clearance": 0.12, "track_width": 0.25, "via_diameter": 0.6, "via_drill": 0.3, "diff_pair_width": 0.12, "diff_pair_gap": 0.12}],
     "netclass_patterns": [{"netclass": "Power", "pattern": n} for n in POWER], "meta": {"version": 4}}
 json.dump(cfg, open(pro, "w"), indent=2)
 board.SetFileName(OUT); pcbnew.SaveBoard(OUT, board)
