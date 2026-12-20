@@ -396,6 +396,37 @@ function buildHandheld(THREE) {
     });
     chip('Board link connector (40-pin)', '', 51, 5, 4.5, 10, 38, -5.5, -1, 'boards', { mat: blackPlastic });
     [-1, 1].forEach(s => ib('Board link flex', 8, 10, .15, S('flex', 0xc9822b, { roughness: .45 }), 80 * s, 34.2, 0, 'boards').rotation.x = Math.PI / 2);
+    // -- button mechanics: cap + flange (keeps it in the shell) + plunger, pressing
+    //    a silicone dome with a carbon pill onto the gold contact pads -----------
+    const silicone = S('silicone membrane', 0x8a8f96, { roughness: .8, transparent: true, opacity: .85 });
+    const capPlastic = S('button flange', 0x2b2d33, { roughness: .6 });
+    const ZFl = Z - 1.9, ZDome = GF + .5;          // flange centre, top of the membrane sheet
+    const domeG = new THREE.SphereGeometry(2.4, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2); domeG.rotateX(Math.PI / 2); domeG.scale(1, 1, .6);
+    const dome = (x, y) => L(mk('Silicone dome with carbon pill', domeG, silicone, x, y, ZDome, inner), 'boards');
+    const sheet = (x, y, w, h) => ib('Silicone button membrane', w, h, .5, silicone, x, y, GF + .25, 'boards');
+    const plunger = (n, x, y, r) => {
+      const len = (ZFl - .4) - (ZDome + 1.45); const pg = new THREE.CylinderGeometry(r, r, len, 16); pg.rotateX(Math.PI / 2);
+      L(mk(n + ' plunger', pg, capPlastic, x, y, ZDome + 1.45 + len / 2, inner), 'controls'); };
+    const flangeDisc = (n, x, y, r) => { const g = new THREE.CylinderGeometry(r, r, .8, 40); g.rotateX(Math.PI / 2); L(mk(n + ' flange', g, capPlastic, x, y, ZFl, inner), 'controls'); };
+    const flangeRect = (n, x, y, w, h) => { const g = new THREE.ExtrudeGeometry(rr(w, h, Math.min(w, h) / 2 - .01), { depth: .8, bevelEnabled: false, curveSegments: 12 }); g.translate(x, y, ZFl - .4); L(mk(n + ' flange', g, capPlastic, 0, 0, 0, inner), 'controls'); };
+    // D-pad: one cross-shaped cap on a pivot, four domes
+    { const x = -84, y = -18; sheet(x, y, 22, 22); flangeDisc('D-pad', x, y, 12.5);
+      [[-6.5, 0], [6.5, 0], [0, 6.5], [0, -6.5]].forEach(([dx, dy]) => { dome(x + dx, y + dy); plunger('D-pad', x + dx, y + dy, 1.1); });
+      const piv = new THREE.SphereGeometry(1.3, 16, 8); L(mk('D-pad pivot', piv, capPlastic, x, y, ZDome + .8, inner), 'controls'); }
+    // A/B/X/Y
+    [[93, 14, 'A'], [84, 5, 'B'], [84, 23, 'X'], [75, 14, 'Y']].forEach(([x, y, n]) => { dome(x, y); flangeDisc(n + ' button', x, y, 5.6); plunger(n + ' button', x, y, 2); });
+    sheet(84, 14, 25, 25);
+    // Select / Start / Menu / Home
+    [['Select', -76, 36, 9.5, 5], ['Start', 76, 36, 9.5, 5], ['Menu', -80, -37, 7, 7]].forEach(([n, x, y, w, h]) => { sheet(x, y, 8, 7); dome(x, y); flangeRect(n, x, y, w, h); plunger(n, x, y, 1.4); });
+    { sheet(80, -37, 8, 7); dome(80, -37); flangeDisc('Home', 80, -37, 4.1); plunger('Home', 80, -37, 1.4); }
+    // L2/R2: small rear boards with a tact switch behind each trigger (2-pin JST SH to the grip board)
+    [-1, 1].forEach(s => {
+      const x = 82 * s, y = 30;
+      ib(s < 0 ? 'L2 rear board' : 'R2 rear board', 14, 10, .8, pcbDark, x, y, -15.5, 'boards');
+      ib(s < 0 ? 'L2 switch (low-profile tact)' : 'R2 switch (low-profile tact)', 4, 3, 1, metal, x, y, -16.4, 'boards');
+      const a = new THREE.CylinderGeometry(.9, .9, .8, 16); a.rotateX(Math.PI / 2); L(mk((s < 0 ? 'L2' : 'R2') + ' switch actuator', a, blackPlastic, x, y, -17.3, inner), 'boards');
+      [-1.2, 1.2].forEach(d => ib('Rear board wire pad', 1.6, 1.6, .06, tin, x + 5 * s, y + d, -15.93, 'boards'));
+    });
     passives('Top board', -84, 84, 35.2, 40.8, -4.5, 1, 40, [[0, 41, 9, 7.4], [-28, 37, 6, 12], [-14, 41.2, 2, 1], [28, 39.5, 6, 3.5], [43, 39.5, 6, 3.5], [53, 39.5, 6, 3.5], [-86, 39.5, 6, 3.5], [86, 39.5, 6, 3.5]], 'boards');
   }
   // assembly layers, for exploded views (exported to glTF as extras)

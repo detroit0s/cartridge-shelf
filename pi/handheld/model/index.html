@@ -47,6 +47,23 @@ td.n{white-space:nowrap}
 .files{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .files a{display:block;background:var(--card);border:1px solid var(--line);padding:14px;text-decoration:none;color:var(--ink)}
 .files a b{display:block;font-weight:500}.files a span{color:var(--mute);font-size:14px}
+.btot{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);margin-bottom:6px}
+.btot div{background:var(--card);padding:14px 16px}.btot small{color:var(--mute);font-size:13px;display:block}.btot b{font:600 26px/1.15 Outfit,sans-serif}
+.bcat{margin-top:14px;border:1px solid var(--line);background:var(--card)}
+.bcat>header{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.bcat>header label{font:600 18px Outfit,sans-serif;flex:1;display:flex;align-items:center;gap:10px;cursor:pointer}
+.bcat>header output{font-weight:600;white-space:nowrap}
+.bcat>header small{color:var(--mute);font-weight:400;font-size:13px;font-family:Inter,sans-serif}
+.bi{display:grid;grid-template-columns:minmax(0,1fr) 54px 84px 92px;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.bi:last-child{border-bottom:0}
+.bi label{display:flex;gap:10px;align-items:flex-start;cursor:pointer;min-width:0}
+.bi label span{min-width:0}.bi label small{display:block;color:var(--mute);font-size:13px}
+.bi .q,.bi .u,.bi .t{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.bi .q,.bi .u{color:var(--mute)}.bi .t{font-weight:500}
+.bi.off .t,.bi.off label span{opacity:.45}.bi.off .t{text-decoration:line-through}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border-radius:9px;margin-left:6px;vertical-align:1px}
+.tag.p{background:color-mix(in srgb,var(--teal) 22%,transparent);color:var(--teal)}.tag.e{background:color-mix(in srgb,var(--berry) 18%,transparent);color:var(--berry)}
+.bi input,.bcat input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--berry);flex:none}
+@media(max-width:600px){.bi{grid-template-columns:minmax(0,1fr) 80px}.bi .q,.bi .u{display:none}}
 footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 12px;padding-inline-start:8.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.step{grid-template-columns:40px minmax(0,1fr)}.step em{grid-column:2}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
@@ -85,10 +102,20 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <p class="note">Prices and stock checked 20 December 2026. The Raspberry Store is closed 24 December to 5 January. The screen ships from China, so add shipping and import VAT.</p>
 </section>
 
-<section>
-<h2>Handheld parts: later stages</h2>
-<table class="stack" id="later"><thead><tr><th>Part</th><th>Where</th><th>Price</th><th>Role</th></tr></thead><tbody></tbody></table>
-<p class="note">Chips are ordered with the main board from JLCPCB/LCSC; the links go to the manufacturer's page.</p>
+<section id="budget">
+<h2>Full budget</h2>
+<p class="note" style="margin:0 0 14px">Tick what you still need to buy, untick what you already own or want to skip. Totals update as you go and your choices are remembered in this browser.</p>
+<div class="btot" aria-live="polite">
+ <div><small>Selected total</small><b id="bt-total">€0</b></div>
+ <div><small>Known shop prices</small><b id="bt-known">€0</b></div>
+ <div><small>Estimates</small><b id="bt-est">€0</b></div>
+ <div><small>Parts selected</small><b id="bt-count">0</b></div>
+</div>
+<div class="bar" style="padding-top:0"><span>Quick pick</span>
+ <button data-preset="all">Everything</button><button data-preset="handheld">Only the handheld</button><button data-preset="desk">Only the desk prototype</button><button data-preset="none">Clear</button>
+</div>
+<div id="bcats"></div>
+<p class="note"><b>Price</b> = a shop price checked on 20 December 2026. <b>Est.</b> = my estimate from typical LCSC/Mouser/AliExpress prices for small quantities, to be confirmed when ordering. The Waveshare screen is $64.99, shown as about €62. JLCPCB boards are made in sets of 5 (their minimum order); one set is used.</p>
 </section>
 
 <section>
@@ -119,24 +146,87 @@ const desk = [
  ['Micro-HDMI to HDMI, 0.2 m','Raspberry Store NL',RS+'kabels/237-micro-hdmi-naar-hdmi-contrastekker-zwart-02m-5412810325542.html','€4.95','Pi to screen on the desk'],
  ['Waveshare 5.5" 2K touch LCD','Waveshare','https://www.waveshare.com/5.5inch-1440x2560-lcd.htm','$64.99','The handheld screen'],
  ['microSD 64 GB (A2)','Any shop','', '~€10','Cartridge OS + games']];
-const later = [
- ['Samsung INR18650-35E (×2, matched)','NKON NL','https://www.nkon.nl/en/rechargeable/li-ion/18650-size/samsung-inr18650-35e.html','~€2.29–2.59 each','Battery, 7000 mAh total'],
- ['TI BQ25895 charger','TI','https://www.ti.com/product/BQ25895','—','USB-C charging, power path'],
- ['TI TPS61089 boost','TI','https://www.ti.com/product/TPS61089','—','5 V for the Pi'],
- ['ADI MAX17048 fuel gauge','Analog Devices','https://www.analog.com/en/products/max17048.html','—','Battery %'],
- ['ADI MAX98357A amp','Analog Devices','https://www.analog.com/en/products/max98357a.html','—','Speaker'],
- ['TI PCM5102A DAC','TI','https://www.ti.com/product/PCM5102A','—','Headphone jack'],
- ['TI ADS1015 ADC','TI','https://www.ti.com/product/ADS1015','—','Analog sticks'],
- ['NXP PCAL6408A expander','NXP','','—','Shoulder buttons, Menu, L3/R3'],
- ['Hall-effect thumbsticks (×2)','To pick','','—','No drift'],
- ['Clear resin shell print','JLC3DP','https://jlc3dp.com/','~€30–60','The shell']];
+// ---- budget: [name, qty, unit €, 'p' = shop price | 'e' = estimate, link, note, group]
+// group: h = needed for the handheld, d = desk prototype only, t = tools (off by default)
+const NK = 'https://www.nkon.nl/en/rechargeable/li-ion/18650-size/samsung-inr18650-35e.html';
+const budget = [
+ ['Computer and screen', [
+  ['Raspberry Pi 5 4GB', 1, 124.95, 'p', RS+'Raspberry_pi_5/507-raspberry-pi-5-4gb-5056561803319.html', 'Raspberry Store NL', 'hd'],
+  ['Active Cooler', 1, 5.95, 'p', RS+'Raspberry_pi_5/510-active-cooler-voor-de-raspberry-pi-5-5056561803357.html', 'Raspberry Store NL', 'hd'],
+  ['Waveshare 5.5" 2K touch LCD', 1, 62, 'p', 'https://www.waveshare.com/5.5inch-1440x2560-lcd.htm', '$64.99 at Waveshare', 'hd'],
+  ['Screen shipping and import VAT', 1, 20, 'e', '', 'Ships from China', 'hd'],
+  ['microSD card, 64 GB A2', 1, 10, 'e', '', 'Any shop', 'hd'],
+  ['Flat flexible micro-HDMI cable, 20 cm', 1, 9, 'e', '', 'FPV-style ribbon HDMI kit', 'h']]],
+ ['Power', [
+  ['Samsung INR18650-35E, 3500 mAh', 2, 2.59, 'p', NK, 'NKON NL, matched pair', 'h'],
+  ['TI BQ25895 charger', 1, 2.80, 'e', 'https://www.ti.com/product/BQ25895', 'USB-C charging, power path', 'h'],
+  ['TI TPS61089 5 V boost', 1, 1.90, 'e', 'https://www.ti.com/product/TPS61089', '5 V 3 A for the Pi', 'h'],
+  ['ADI MAX17048 fuel gauge', 1, 1.60, 'e', 'https://www.analog.com/en/products/max17048.html', 'Battery %', 'h'],
+  ['1S protection (BQ2970 + dual MOSFET)', 1, 1.00, 'e', 'https://www.ti.com/product/BQ2970', 'Still to add to the schematic', 'h'],
+  ['Inductors (1 µH + SRP5030T 2.2 µH)', 2, 0.60, 'e', '', 'Charger and boost', 'h'],
+  ['Power switch (Si2333 + 2N7002)', 1, 0.30, 'e', '', 'Soft power latch', 'h'],
+  ['Cell clips and nickel strip', 1, 3, 'e', '', 'Battery holders', 'h']]],
+ ['Audio', [
+  ['ADI MAX98357A amplifier', 1, 2.20, 'e', 'https://www.analog.com/en/products/max98357a.html', 'Speaker', 'h'],
+  ['TI PCM5102A DAC', 1, 2.60, 'e', 'https://www.ti.com/product/PCM5102A', 'Headphones', 'h'],
+  ['Speaker 20 × 30 mm, 8 Ω 1 W', 1, 2.50, 'e', '', 'Bottom edge', 'h'],
+  ['3.5 mm headphone jack', 1, 0.50, 'e', '', 'Top board', 'h']]],
+ ['Controls', [
+  ['Hall-effect thumbsticks (pair)', 1, 14, 'e', '', 'No drift; model still to pick', 'h'],
+  ['TI ADS1015 stick ADC', 1, 2.00, 'e', 'https://www.ti.com/product/ADS1015', 'Reads the sticks', 'h'],
+  ['NXP PCAL6408A button expander', 1, 0.90, 'e', '', 'Shoulders, Menu, L3/R3', 'h'],
+  ['Silicone button membranes', 1, 6, 'e', '', 'Conductive domes for D-pad, ABXY, Select/Start, Menu/Home', 'h'],
+  ['Tact switches', 7, 0.15, 'e', '', 'Power, volume ×2, L1, R1, L2, R2', 'h'],
+  ['Button caps, resin print', 1, 8, 'e', '', 'D-pad, ABXY, bumpers, triggers', 'h']]],
+ ['Boards and shell', [
+  ['PCBs + assembly at JLCPCB (5 sets)', 1, 90, 'e', 'https://jlcpcb.com/', 'Grip, top and rear boards; €60–120', 'h'],
+  ['Passives and connectors', 1, 10, 'e', '', 'Resistors, capacitors, USB-C, JST, FPC', 'h'],
+  ['40-pin ribbon, flex links, wire', 1, 6, 'e', '', 'Pi to boards', 'h'],
+  ['Shell print, clear resin', 1, 45, 'e', 'https://jlc3dp.com/', 'JLC3DP; €30–60', 'h'],
+  ['Screws, inserts and standoffs', 1, 5, 'e', '', 'M2 / M2.5', 'h']]],
+ ['Shipping', [
+  ['Raspberry Store NL shipping', 1, 7, 'e', '', '', 'hd'],
+  ['JLCPCB / LCSC shipping', 1, 20, 'e', '', 'Boards, chips and shell together', 'h'],
+  ['NKON shipping', 1, 8, 'e', '', 'Batteries', 'h']]],
+ ['Desk prototype extras', [
+  ['27W USB-C power supply (EU)', 1, 12.95, 'p', RS+'Raspberry_pi_5/524-raspberry-pi-27w-usb-c-power-supply-zwart-eu-voor-raspberry-pi-5-5056561803418.html', 'Raspberry Store NL', 'd'],
+  ['Micro-HDMI to HDMI, 0.2 m', 1, 4.95, 'p', RS+'kabels/237-micro-hdmi-naar-hdmi-contrastekker-zwart-02m-5412810325542.html', 'Raspberry Store NL', 'd'],
+  ['Breadboard stage (breakouts, sticks, wires)', 1, 40, 'e', '', 'Stage 2: test controls and audio', 'd']]],
+ ['Tools (if you don\'t have them)', [
+  ['Soldering iron, fine tip', 1, 60, 'e', '', 'For the batteries and wires', 't'],
+  ['Multimeter', 1, 25, 'e', '', '', 't'],
+  ['USB-C power meter', 1, 15, 'e', '', 'Checks power draw and charging', 't']]]];
+const items = budget.flatMap(([c, list], ci) => list.map((r, ii) => ({ id: ci + '.' + ii, cat: ci, name: r[0], q: r[1], u: r[2], kind: r[3], link: r[4], note: r[5], grp: r[6] })));
+const eur = v => '€' + v.toLocaleString('en-IE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const KEY = 'cartridge-budget-v1';
+let on;
+try { on = new Set(JSON.parse(localStorage.getItem(KEY))); } catch (e) { }
+if (!on || !on.size && localStorage.getItem(KEY) === null) on = new Set(items.filter(i => i.grp !== 't').map(i => i.id));
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify([...on])); } catch (e) { } };
+$('bcats').innerHTML = budget.map(([c, list], ci) => `<div class="bcat"><header><label><input type="checkbox" data-cat="${ci}">${esc(c)} <small>${list.length} items</small></label><output id="bc-${ci}"></output></header>` +
+  items.filter(i => i.cat === ci).map(i => `<div class="bi" data-id="${i.id}"><label><input type="checkbox" data-id="${i.id}"><span>${i.link ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.name)}</a>` : esc(i.name)}<span class="tag ${i.kind}">${i.kind === 'p' ? 'Price' : 'Est.'}</span>${i.note ? `<small>${esc(i.note)}</small>` : ''}</span></label><span class="q">×${i.q}</span><span class="u">${eur(i.u)}</span><span class="t">${eur(i.q * i.u)}</span></div>`).join('') + '</div>').join('');
+const render = () => {
+  let tot = 0, known = 0, est = 0, n = 0;
+  items.forEach(i => { const sel = on.has(i.id), v = i.q * i.u; document.querySelector(`.bi[data-id="${i.id}"]`).classList.toggle('off', !sel); document.querySelector(`input[data-id="${i.id}"]`).checked = sel; if (sel) { tot += v; n++; i.kind === 'p' ? known += v : est += v; } });
+  budget.forEach((_, ci) => { const its = items.filter(i => i.cat === ci), k = its.filter(i => on.has(i.id)), box = document.querySelector(`input[data-cat="${ci}"]`);
+    box.checked = k.length === its.length; box.indeterminate = k.length > 0 && k.length < its.length; $('bc-' + ci).textContent = eur(k.reduce((a, i) => a + i.q * i.u, 0)); });
+  $('bt-total').textContent = eur(tot); $('bt-known').textContent = eur(known); $('bt-est').textContent = eur(est); $('bt-count').textContent = n + ' / ' + items.length;
+  save();
+};
+$('bcats').addEventListener('change', e => { const t = e.target;
+  if (t.dataset.id) t.checked ? on.add(t.dataset.id) : on.delete(t.dataset.id);
+  if (t.dataset.cat) items.filter(i => i.cat === +t.dataset.cat).forEach(i => t.checked ? on.add(i.id) : on.delete(i.id));
+  render(); });
+document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => { const p = b.dataset.preset;
+  on = new Set(items.filter(i => p === 'all' ? true : p === 'handheld' ? i.grp.includes('h') : p === 'desk' ? i.grp.includes('d') : false).map(i => i.id)); render(); });
+render();
 const row = r => `<tr><td>${esc(r[0])}</td><td>${r[2]?`<a href="${esc(r[2])}" target="_blank" rel="noopener">${esc(r[1])}</a>`:esc(r[1])}</td><td class="n">${esc(r[3])}</td><td>${esc(r[4])}</td></tr>`;
 document.querySelector('#desk tbody').innerHTML = desk.map(row).join('');
-document.querySelector('#later tbody').innerHTML = later.map(row).join('');
+
 const GH = 'https://github.com/detroit0s/cartridge-shelf/';
 const files = [['Design document (v0.4)',GH+'blob/handheld-android/pi/handheld/MAINBOARD.md','Layout, power, audio, controls, GPIO map'],['Build plan and parts',GH+'blob/handheld-android/pi/handheld/PROTOTYPE.md','Stages and desk prototype list'],['KiCad schematic',GH+'tree/handheld-android/pi/handheld/kicad','113 parts, 0 ERC errors'],['Schematic PDF',GH+'blob/handheld-android/pi/handheld/kicad/cartridge_mainboard.pdf','All sheets'],['3D model source',GH+'tree/handheld-android/pi/handheld/model','model.js, this page, .glb exporter'],['Cartridge OS (Pi)',GH+'tree/pi-console','The console software branch']];
 $('files').innerHTML = files.map(([t,u,s]) => `<a href="${esc(u)}" target="_blank" rel="noopener"><b>${esc(t)}</b><span>${esc(s)}</span></a>`).join('');
-addEventListener('claude:export', e => { e.detail.setRows('#desk', desk.map(r => ({Part:r[0],Shop:r[1],Link:r[2],Price:r[3]}))); e.detail.setRows('#later', later.map(r => ({Part:r[0],Where:r[1],Link:r[2],Price:r[3]}))); });
+addEventListener('claude:export', e => { e.detail.setRows('#desk', desk.map(r => ({Part:r[0],Shop:r[1],Link:r[2],Price:r[3]}))); e.detail.setRows('#budget', items.map(i => ({Category:budget[i.cat][0],Part:i.name,Qty:i.q,'Each €':i.u,'Total €':+(i.q*i.u).toFixed(2),Kind:i.kind==='p'?'Price':'Estimate',Counted:on.has(i.id)?'yes':'no',Link:i.link}))); });
 
 const el = $('view');
 const ren = new THREE.WebGLRenderer({ antialias: true, alpha: true });
