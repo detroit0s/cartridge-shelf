@@ -21,7 +21,8 @@ header p{margin:8px 0 0;color:var(--mute);max-width:70ch}
 .stage{background:var(--stage);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 #view{height:min(62vh,560px);min-height:340px;cursor:grab;touch-action:none}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 0}
-.bar span{color:var(--mute);font-size:14px;margin-right:2px}
+.bar span,.bar label,.bar output{color:var(--mute);font-size:14px;margin-right:2px}
+input[type=range]{width:min(320px,60vw);height:44px;accent-color:var(--berry)}
 button{font:500 14px Inter,sans-serif;min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
 button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 button:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
@@ -63,8 +64,9 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <div class="bar" id="colours"><span>Colour</span></div>
 <div class="bar"><span>View</span>
 <button data-v="front34">Front ¾</button><button data-v="front">Front</button><button data-v="back34">Back ¾</button><button data-v="top">Top</button><button data-v="side">Side</button>
-<button id="xray" aria-pressed="false">X-ray inside</button><button id="spin" aria-pressed="false">Spin</button>
+<button id="xray" aria-pressed="false">X-ray inside</button><button id="dims" aria-pressed="false">Dimensions</button><button id="spin" aria-pressed="false">Spin</button>
 </div>
+<div class="bar"><label for="boom">Explode</label><input id="boom" type="range" min="0" max="100" step="1" value="0"><output id="boomv">assembled</output></div>
 </div>
 </div>
 <main class="wrap">
@@ -158,7 +160,30 @@ const schemes = {
  'Charcoal': { shell: [0x2b2d31, 1, false], accent: 0xD85A30, trim: 0x3d4046, rubber: 0x18191c, pad: 0x222327, inner: false, well: .6, sw: '#2b2d31' },
  'Chalk': { shell: [0xe8e5de, 1, false], accent: 0x1D9E75, trim: 0xc9c5bc, rubber: 0x3a3c42, pad: 0x6a6d74, inner: false, well: .25, sw: '#e8e5de' },
  'Berry': { shell: [0x8a2c4d, 1, false], accent: 0xf1efe8, trim: 0x6e2140, rubber: 0x2a1a20, pad: 0x4a2232, inner: false, well: .45, sw: '#8a2c4d' } };
-let cur = 'Smoke clear', xr = false;
+let cur = 'Smoke clear', xr = false, boom = 0;
+model.traverse(o => { if (o.isMesh) o.userData.z0 = o.position.z; });
+const offsets = { lens: 52, controls: 36, display: 22, boards: 8, pi: -16, battery: -30, shell: 0 };
+const explode = t => {
+  boom = t;
+  model.traverse(o => { if (o.isMesh) o.position.z = o.userData.z0 + t * (offsets[o.userData.layer] || 0); });
+  apply(cur);
+  $('boomv').textContent = t === 0 ? 'assembled' : Math.round(t * 100) + '%';
+};
+$('boom').addEventListener('input', e => explode(e.target.value / 100));
+const dims = new THREE.Group(); dims.visible = false; scene.add(dims);
+const dimMat = new THREE.LineBasicMaterial({ color: 0xef9f27 });
+const seg = (a, b) => dims.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...a), new THREE.Vector3(...b)]), dimMat));
+const tag = (t, p) => {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const q = cv.getContext('2d');
+  q.fillStyle = 'rgba(18,20,23,.85)'; q.fillRect(0, 8, 256, 48); q.fillStyle = '#ffb347'; q.font = '600 30px Inter, sans-serif'; q.textAlign = 'center'; q.fillText(t, 128, 43);
+  const tx = new THREE.CanvasTexture(cv); tx.encoding = THREE.sRGBEncoding;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tx, depthTest: false })); s.scale.set(32, 8, 1); s.position.set(...p); s.renderOrder = 10; dims.add(s);
+};
+seg([-103, -54, 0], [103, -54, 0]); seg([-103, -50, 0], [-103, -58, 0]); seg([103, -50, 0], [103, -58, 0]); tag('206 mm', [0, -60, 0]);
+seg([-114, -44, 0], [-114, 44, 0]); seg([-110, -44, 0], [-118, -44, 0]); seg([-110, 44, 0], [-118, 44, 0]); tag('88 mm', [-134, 0, 0]);
+seg([0, 52, 13], [0, 52, -13]); tag('26 mm', [0, 60, 0]);
+seg([88, 52, 13], [88, 52, -21]); tag('32 mm grip', [96, 66, -4]);
+$('dims').onclick = e => { dims.visible = !dims.visible; e.currentTarget.setAttribute('aria-pressed', dims.visible); };
 const cb = $('colours');
 cb.insertAdjacentHTML('beforeend', Object.entries(schemes).map(([n, s]) => `<button data-c="${n}" aria-pressed="false"><span class="sw" style="background:${s.sw}"></span>${n}</button>`).join(''));
 function apply(k) {
@@ -166,7 +191,7 @@ function apply(k) {
   const lin = (m, hex) => m.color.set(hex).convertSRGBToLinear();
   lin(sh, s.shell[0]); sh.opacity = op; sh.transparent = op < 1; sh.depthWrite = op >= 1; sh.roughness = s.shell[2] ? .15 : .42; sh.clearcoat = s.shell[2] ? 1 : .5; sh.needsUpdate = true;
   lin(mats.accent, s.accent); lin(mats.trim, s.trim); lin(mats.rubber, s.rubber); lin(mats.pad, s.pad);
-  mats.pad.transparent = xr; mats.pad.opacity = xr ? .25 : 1; mats.well.opacity = s.well; inner.visible = s.inner || xr;
+  mats.pad.transparent = xr; mats.pad.opacity = xr ? .25 : 1; mats.well.opacity = s.well; inner.visible = s.inner || xr || boom > 0;
   cb.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === k));
 }
 cb.addEventListener('click', e => { const b = e.target.closest('button'); if (b) apply(b.dataset.c); });

@@ -83,6 +83,13 @@ function buildHandheld(THREE) {
   const dp = new THREE.Shape(), a = 3.8, b = 11;
   [[-a, b], [a, b], [a, a], [b, a], [b, -a], [a, -a], [a, -b], [-a, -b], [-a, -a], [-b, -a], [-b, a], [-a, a]].forEach(([x, y], i) => i ? dp.lineTo(x, y) : dp.moveTo(x, y)); dp.closePath();
   mk('D-pad', ext(dp, 1.6, .9, 6), rubber, -84, -18, Z + .1);
+  const dpDetail = S('d-pad detail', 0x3a3c42, { roughness: .9 });
+  mk('D-pad dimple', new THREE.CircleGeometry(2.2, 32), dpDetail, -84, -18, Z + 3.42);
+  [[0, 7.5], [0, -7.5], [-7.5, 0], [7.5, 0]].forEach(([dx, dy]) => {
+    const t = new THREE.Shape(), s = 1.25, ang = Math.atan2(dy, dx);
+    t.moveTo(Math.cos(ang) * s, Math.sin(ang) * s); t.lineTo(Math.cos(ang + 2.3) * s, Math.sin(ang + 2.3) * s); t.lineTo(Math.cos(ang - 2.3) * s, Math.sin(ang - 2.3) * s);
+    mk('D-pad arrow', new THREE.ShapeGeometry(t), dpDetail, -84 + dx, -18 + dy, Z + 3.42);
+  });
   const glyph = t => { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const q = cv.getContext('2d'); q.fillStyle = 'rgba(255,255,255,.88)'; q.font = '600 74px sans-serif'; q.textAlign = 'center'; q.textBaseline = 'middle'; q.fillText(t, 64, 70); const m = new THREE.MeshBasicMaterial({ map: canvasTex(cv), transparent: true }); m.name = 'label ' + t; return m; };
   [[93, 14, 'A'], [84, 5, 'B'], [84, 23, 'X'], [75, 14, 'Y']].forEach(([x, y, n]) => {
     const g = new THREE.SphereGeometry(4.3, 40, 20, 0, Math.PI * 2, 0, Math.PI / 2.6); g.rotateX(Math.PI / 2); g.scale(1, 1, .55);
@@ -95,10 +102,19 @@ function buildHandheld(THREE) {
     const st = new THREE.CylinderGeometry(2.6, 2.6, 4, 24); st.rotateX(Math.PI / 2); mk(n + ' shaft', st, rubber, x, y, Z + 2);
     const cg = new THREE.CylinderGeometry(7.6, 7.2, 2.6, 48); cg.rotateX(Math.PI / 2); mk(n + ' cap', cg, rubber, x, y, Z + 4.8);
     mk(n + ' grip ring', new THREE.TorusGeometry(6.4, 1, 12, 48), stickTop, x, y, Z + 6.1);
+    const dish = new THREE.SphereGeometry(6, 32, 12, 0, Math.PI * 2, 0, .55); dish.rotateX(-Math.PI / 2); dish.scale(1, 1, .25);
+    mk(n + ' dish', dish, stickTop, x, y, Z + 7.4);
   };
   stick('Left stick', -84, 14); stick('Right stick', 84, -18);
   mk('Select', ext(rr(7.5, 3, 1.5), .8, .6, 4), rubber, -76, 36, Z + .1);
   mk('Start', ext(rr(7.5, 3, 1.5), .8, .6, 4), rubber, 76, 36, Z + .1);
+  const printed = (t, x, y, w) => {
+    const cv = document.createElement('canvas'); cv.width = 160; cv.height = 40; const q = cv.getContext('2d');
+    q.fillStyle = 'rgba(205,210,218,.8)'; q.font = '600 24px sans-serif'; q.textAlign = 'center'; q.fillText(t, 80, 29);
+    const m = new THREE.MeshBasicMaterial({ map: canvasTex(cv), transparent: true }); m.name = 'print ' + t;
+    mk(t + ' print', new THREE.PlaneGeometry(w, w / 4), m, x, y, Z + .03);
+  };
+  printed('SELECT', -76, 31.6, 11); printed('START', 76, 31.6, 11); printed('MENU', -80, -32.2, 9); printed('HOME', 80, -32.2, 9);
   const hg = new THREE.CylinderGeometry(2.8, 2.8, 1.2, 40); hg.rotateX(Math.PI / 2); mk('Home', hg, rubber, 80, -37, Z + .6);
   mk('Home light', new THREE.TorusGeometry(3.4, .3, 10, 48), glow, 80, -37, Z + .1);
   mk('Menu', ext(rr(5, 5, 1.4), .8, .5, 4), rubber, -80, -37, Z + .1);
@@ -169,6 +185,16 @@ function buildHandheld(THREE) {
   ib('Top board', 110, 8, 1, pcb, 0, 40, -5);
   ib('USB-C socket', 9, 7.4, 3.2, metal, 0, 41, -3.2);
   ib('Headphone jack body', 6, 12, 5, chip, -28, 38, -4.5);
+  // assembly layers, for exploded views (exported to glTF as extras)
+  const layerOf = n =>
+    /^(Screw|Label plate|Back logo|Rubber foot|Seam|Vent|Speaker slot)/.test(n) ? 'shell' :
+    /^(Screen|Glass|Lens)/.test(n) ? 'lens' :
+    /18650|Cell holder|Battery wire/.test(n) ? 'battery' :
+    /Raspberry|RP1|RAM|header|ribbon|Cooler|HDMI cable/i.test(n) ? 'pi' :
+    /LCD|Display/.test(n) ? 'display' :
+    /grip board|Board chip|Test pad|Top board|USB-C socket|Headphone jack body/.test(n) ? 'boards' :
+    /button|D-pad|stick|Select|Start|Home|Menu|well|label|Front logo|print/i.test(n) ? 'controls' : 'shell';
+  root.traverse(o => { if (o.isMesh) o.userData.layer = layerOf(o.name); });
   // colours above are written as sRGB hex; r128 materials (and glTF) expect linear values
   root.traverse(o => (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
     if (!m || m.userData.linear) return;
