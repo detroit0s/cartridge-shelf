@@ -116,7 +116,7 @@ def NMOS(sheet, value, gate, source, drain, note=""):
 mcu = Sheet("mcu", "mcu.kicad_sch", "ESP32-P4 - chip, flash, crystal, reset, USB")
 p4_nets = p4_power_nets()
 p4_nets.update({pin: net for pin, net in GPIO_MAP.items()})
-mcu.add(Part("U1", SYM_LIB, "ESP32-P4NRW32", "ESP32-P4NRW32X", p4_nets,
+mcu.add(Part(ref("U"), SYM_LIB, "ESP32-P4NRW32", "ESP32-P4NRW32X", p4_nets,
              "Package_DFN_QFN:QFN-104-1EP_10x10mm_P0.35mm_EP6.6x6.6mm", "QFN104, 32 MB PSRAM inside. Order the X part (chip revision v3.x)", symbol=p4_sym))
 for kind, *args in P4_EXTRA_PARTS:     # decoupling and LDO output caps, from p4.py
     {"C": C, "R": R, "L": L, "TP": TP}[kind](mcu, *args)
