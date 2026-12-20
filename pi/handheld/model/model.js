@@ -30,30 +30,65 @@ function buildHandheld(THREE) {
   const glow = S('glow', 0x5DCAA5, { emissive: 0x1D9E75, emissiveIntensity: .9 });
 
   const HW = 103, HH = 44, Z = 13;
-  // body: 206 x 88 mm, 26 mm thick
-  mk('Shell body', ext(rr(2 * HW - 8, 2 * HH - 8, 14), 18, 4, 10).translate(0, 0, -9), shell);
-  // sculpted grips (heightfield on the back of each side)
-  const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), Dg = 8;
-  const fx = x => { const a = Math.abs(x); if (a < 58) return 0; if (a < 74) return sm((a - 58) / 16); if (a < 96) return 1; if (a < HW) return .5 * (1 + Math.cos(Math.PI * (a - 96) / (HW - 96))); return 0; };
-  const fy = y => { let v = .7 + .3 * sm((22 - y) / 46); if (y > 34) v *= .5 * (1 + Math.cos(Math.PI * Math.min(1, (y - 34) / 10))); if (y < -36) v *= .5 * (1 + Math.cos(Math.PI * Math.min(1, (-36 - y) / 8))); return v; };
-  const gz = (x, y) => -12.9 - Dg * fx(x) * fy(y);
+  // ---- shell: one continuous lofted surface ----------------------------------
+  // Outline: 206 x 88 mm rounded rectangle (R 20) whose grips reach 2.5 mm lower.
+  // Front: flat face at z = +13 with a 3.5 mm edge round. Back: z = -13 in the
+  // centre, swelling into two grips up to 8 mm deeper, with a soft 6 mm edge round.
+  const sm = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), Dg = 8, R = 20, R1 = 3.5, R2 = 6, ZB = -13;
+  const gx = x => sm((Math.abs(x) - 54) / 22);
+  const gy = y => .7 + .3 * sm((22 - y) / 46);
+  const gz = (x, y) => ZB - Dg * gx(x) * gy(y);
+  const dip = x => 2.5 * sm((Math.abs(x) - 56) / 26);
+  const N = 256;
+  const outline = rr(2 * HW, 2 * HH, R).getSpacedPoints(N).slice(0, N).map(p => new THREE.Vector2(p.x, p.y < 0 ? p.y - dip(p.x) * (-p.y / HH) : p.y));
+  const normals = outline.map((p, i) => { const a = outline[(i + N - 1) % N], b = outline[(i + 1) % N]; return new THREE.Vector2(b.y - a.y, -(b.x - a.x)).normalize(); });
+  const loft = [];
+  const addRing = f => loft.push(outline.map((p, i) => f(p, normals[i])));
+  const KF = 10, KA = 7, KB = 26;
+  for (let k = 0; k <= KF; k++) { const s = k / KF; addRing((p, n) => new THREE.Vector3((p.x - n.x * R1) * s, (p.y - n.y * R1) * s, Z)); }
+  for (let k = 1; k <= KA; k++) { const f = k / KA * Math.PI / 2; addRing((p, n) => { const ins = R1 - R1 * Math.sin(f); return new THREE.Vector3(p.x - n.x * ins, p.y - n.y * ins, Z - R1 + R1 * Math.cos(f)); }); }
+  for (let k = 0; k <= KA; k++) {
+    const f = k / KA * Math.PI / 2;
+    addRing((p, n) => { const bx = p.x - n.x * R2, by = p.y - n.y * R2, zb = gz(bx, by), ins = R2 - R2 * Math.cos(f); return new THREE.Vector3(p.x - n.x * ins, p.y - n.y * ins, zb + R2 - R2 * Math.sin(f)); });
+  }
+  for (let k = 1; k <= KB; k++) { const s = 1 - k / KB; addRing((p, n) => { const x = (p.x - n.x * R2) * s, y = (p.y - n.y * R2) * s; return new THREE.Vector3(x, y, gz(x, y)); }); }
+  {
+    const pos = [], idx = [];
+    loft.forEach(r => r.forEach(v => pos.push(v.x, v.y, v.z)));
+    for (let j = 0; j < loft.length - 1; j++) for (let i = 0; i < N; i++) {
+      const a = j * N + i, b = j * N + (i + 1) % N, c = a + N, d = b + N;
+      idx.push(a, c, b, b, c, d);
+    }
+    const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+    mk('Shell', g, shell, 0, 0, 0);
+    const seam = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(outline.map(p => new THREE.Vector3(p.x, p.y, -1)), true), N, .35, 6, true);
+    mk('Seam', seam, S('seam', 0x101114, { roughness: .9 }), 0, 0, 0);
+  }
   function surf(x0, x1, y0, y1, nx, ny, off = 0) {
     const g = new THREE.BufferGeometry(), p = [], u = [], idx = [];
     for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = x0 + (x1 - x0) * i / nx, y = y0 + (y1 - y0) * j / ny; p.push(x, y, gz(x, y) - off); u.push(i / nx, j / ny); }
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
     g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); return g;
   }
-  mk('Left grip', surf(-HW, -56, -HH, HH, 60, 90), shell, 0, 0, 0);
-  mk('Right grip', surf(56, HW, -HH, HH, 60, 90), shell, 0, 0, 0);
   const tc = document.createElement('canvas'); tc.width = tc.height = 256; const t2 = tc.getContext('2d');
   t2.fillStyle = '#fff'; t2.fillRect(0, 0, 256, 256); t2.strokeStyle = '#b8b8b8'; t2.lineWidth = 3;
   for (let i = -256; i < 512; i += 16) { t2.beginPath(); t2.moveTo(i, 0); t2.lineTo(i + 256, 256); t2.stroke(); t2.beginPath(); t2.moveTo(i + 256, 0); t2.lineTo(i, 256); t2.stroke(); }
   const gt = canvasTex(tc); gt.wrapS = gt.wrapT = THREE.RepeatWrapping; gt.repeat.set(3, 5);
   const pad = S('pad', 0x2a2b30, { map: gt, roughness: .95 });
-  mk('Left grip pad', surf(-97, -76, -34, 18, 24, 44, .35), pad, 0, 0, 0);
-  mk('Right grip pad', surf(76, 97, -34, 18, 24, 44, .35), pad, 0, 0, 0);
-  const ringS = rr(2 * HW + .4, 2 * HH + .4, 18.2); ringS.holes.push(rr(2 * HW - .4, 2 * HH - .4, 17.8, new THREE.Path()));
-  mk('Seam', new THREE.ExtrudeGeometry(ringS, { depth: .5, bevelEnabled: false, curveSegments: 24 }), S('seam', 0x101114, { roughness: .9 }), 0, 0, -.25);
+  // rounded teardrop grip pads, wrapped onto the grip surface (polar grid so the edge is smooth)
+  function padGeo(cx) {
+    const g = new THREE.BufferGeometry(), p = [], u = [], idx = [], NR = 14, NT = 72, cy = -8;
+    const edge = t => { const c = Math.cos(t), s = Math.sin(t), w = 9.5 + 2.5 * Math.max(0, -s); return [w * c, (s > 0 ? 22 : 26) * s]; };
+    for (let j = 0; j <= NR; j++) for (let i = 0; i <= NT; i++) {
+      const r = j / NR, [ex, ey] = edge(i / NT * Math.PI * 2), x = cx + ex * r, y = cy + ey * r;
+      p.push(x, y, gz(x, y) - .3); u.push((x - cx) / 24 + .5, (y - cy) / 48 + .5);
+    }
+    for (let j = 0; j < NR; j++) for (let i = 0; i < NT; i++) { const a = j * (NT + 1) + i, b = a + 1, c = a + NT + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+    g.setIndex(idx); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.computeVertexNormals(); return g;
+  }
+  gt.repeat.set(2, 4);
+  mk('Left grip pad', padGeo(-85), pad, 0, 0, 0);
+  mk('Right grip pad', padGeo(85), pad, 0, 0, 0);
 
   // screen: Waveshare 5.5" 2K, picture 121.8 x 68.7 behind a 136 x 76 lens
   const LW = 136, LH = 76;

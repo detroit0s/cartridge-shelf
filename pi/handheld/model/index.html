@@ -157,12 +157,13 @@ $('load').remove();
 const mats = {}; model.traverse(o => { if (o.material && o.material.name) mats[o.material.name] = o.material; });
 const inner = model.getObjectByName('inner');
 const schemes = {
- 'Smoke clear': { shell: [0x3a3f47, .55, true], accent: 0x993556, trim: 0x26282d, rubber: 0x1f2024, pad: 0x2a2b30, inner: true, well: .35, sw: '#4a4f57' },
+ 'Slate': { shell: [0x6b727d, 1, false], accent: 0xb8395f, trim: 0x474c55, rubber: 0x1f2024, pad: 0x3a3e45, inner: false, well: .5, sw: '#6b727d' },
+ 'Smoke clear': { shell: [0x59606b, .78, true], accent: 0x993556, trim: 0x26282d, rubber: 0x1f2024, pad: 0x2a2b30, inner: true, well: .35, sw: '#4a4f57' },
  'Ice clear': { shell: [0xe9f1f7, .26, true], accent: 0x534AB7, trim: 0xb8c4d0, rubber: 0x2a2d33, pad: 0x4a4e5a, inner: true, well: .18, sw: '#dfe8ef' },
  'Charcoal': { shell: [0x2b2d31, 1, false], accent: 0xD85A30, trim: 0x3d4046, rubber: 0x18191c, pad: 0x222327, inner: false, well: .6, sw: '#2b2d31' },
  'Chalk': { shell: [0xe8e5de, 1, false], accent: 0x1D9E75, trim: 0xc9c5bc, rubber: 0x3a3c42, pad: 0x6a6d74, inner: false, well: .25, sw: '#e8e5de' },
  'Berry': { shell: [0x8a2c4d, 1, false], accent: 0xf1efe8, trim: 0x6e2140, rubber: 0x2a1a20, pad: 0x4a2232, inner: false, well: .45, sw: '#8a2c4d' } };
-let cur = 'Smoke clear', xr = false, boom = 0;
+let cur = 'Slate', xr = false, boom = 0;
 model.traverse(o => { if (o.isMesh) o.userData.z0 = o.position.z; });
 const offsets = { lens: 52, controls: 36, display: 22, boards: 8, pi: -16, battery: -30, shell: 0 };
 const explode = t => {
@@ -187,7 +188,7 @@ seg([0, 52, 13], [0, 52, -13]); tag('26 mm', [0, 60, 0]);
 seg([88, 52, 13], [88, 52, -21]); tag('32 mm grip', [96, 66, -4]);
 const tip = $('tip'), rc = new THREE.Raycaster(), ptr = new THREE.Vector2();
 const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
-const nice = n => /^(Shell body|Left grip$|Right grip$)/.test(n) ? 'Clear resin shell' :
+const nice = n => /^Shell$/.test(n) ? 'Shell (one piece, 3D printed)' :
   /^18650/.test(n) ? '18650 battery, 3500 mAh' :
   n.replace(/ (well ring|grip ring|skirt|shaft|cap|dish|ring|well|light|dot|label|print|arrow|dimple)$/, '');
 const pickAt = (cx, cy) => {
