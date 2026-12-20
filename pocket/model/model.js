@@ -4,7 +4,7 @@
 // buildPocket(THREE) returns a THREE.Group. Recolourable materials: shell, accent, button.
 // Every mesh has userData.layer (lens, front, controls, screen, board, battery, back, cart).
 // Real sizes: 3.5" 640x480 MIPI panel 74.4 x 62.4 x 2.4 (active 70.1 x 52.6), LiPo 103450
-// 50 x 34 x 10, Game Boy cartridge 57 x 65 x 8, ESP32-P4 10 x 10, ESP32-C6-MINI 13.2 x 16.6.
+// 50 x 34 x 10, Game Boy cartridge 57 x 65 x 8, ESP32-P4 10 x 10. No Wi-Fi module (microSD only).
 function buildPocket(THREE) {
   const P = (n, c, o = {}) => Object.assign(new THREE.MeshPhysicalMaterial(Object.assign({ color: c, roughness: .45, metalness: 0, clearcoat: .3, clearcoatRoughness: .4, envMapIntensity: .6 }, o)), { name: n });
   const S = (n, c, o = {}) => Object.assign(new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: .6, metalness: 0, envMapIntensity: .5 }, o)), { name: n });
@@ -153,7 +153,6 @@ function buildPocket(THREE) {
   chip('ESP32-P4NRW32 processor (32 MB PSRAM inside)', 'ESP32-P4', 10, 10, .9, 0, 40);
   chip('16 MB program flash', 'W25Q128', 5, 6, .8, 12, 40);
   chip('40 MHz crystal', '', 3.2, 2.5, .8, -9, 40, { mat: metal });
-  chip('ESP32-C6-MINI-1 wireless module (13.2 x 16.6 mm)', '', 13.2, 16.6, 2.4, -24, -4, { mat: metal });
   chip('Battery charger (power path)', 'CHG', 4, 4, .8, 24, -10);
   chip('3.3 V regulator', 'BUCK', 2, 2, .8, 24, -2);
   chip('MAX17048 fuel gauge', '17048', 2, 2, .75, 16, -10);

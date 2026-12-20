@@ -12,7 +12,7 @@ Game Boy Color, NES and Game Boy Advance on **our own emulators**, from files or
 | Brain | **Espressif ESP32-P4**: dual-core RISC-V up to 400 MHz, 32 MB PSRAM in the package (ESP32-P4NRW32), MIPI-DSI and parallel RGB display interfaces, USB 2.0, SD card, I2S audio. No Linux: our own firmware, so it powers on instantly |
 | Wireless | **None (decided 2026-12-20): microSD only.** The P4 has no Wi-Fi, and we leave out the ESP32-C6 companion chip: cheaper, simpler, longer battery. Games, saves and the shelf pictures move between the PC and the Pocket on the microSD card |
 | Emulators | **Our own Rust cores** from `cores/` (GB/GBC, NES, GBA), ported to run without an operating system |
-| Screen | **2.8" IPS, 640 × 480** (the size used in Miyoo Mini-class handhelds). Exact integer scaling: Game Boy 160 × 144 × 3 = 480 × 432, GBA 240 × 160 × 2 = 480 × 320 |
+| Screen | **3.5" IPS, 640 × 480, MIPI-DSI (decided 2026-12-20)**: a 74.4 × 62.4 × 2.4 mm panel filling the full width between 1.6 mm shell walls, behind one full-front glass lens. Exact integer scaling: Game Boy 160 × 144 × 3 = 480 × 432, GBA 240 × 160 × 2 = 480 × 320. The 2.8" panels below stay the fallback if a 3.5" MIPI panel with a usable datasheet can't be found |
 | Controls | D-pad, A, B, Start, Select, **L and R shoulders** (GBA needs them), a Menu button, power button |
 | Battery | Flat 1-cell LiPo, ~1500–2000 mAh; estimated **8–10 h** of play (the P4 and screen use under 1 W, est.) |
 | Audio | Small speaker with a MAX98357A amp (same as the other handheld); headphone jack optional |
@@ -70,9 +70,10 @@ but without a separate microcontroller: the ESP32-P4 has enough pins (55 GPIO) t
 | Part | Pick | Size | Price | Where |
 |---|---|---|---|---|
 | **Brain** | Espressif **ESP32-P4NRW32** (32 MB PSRAM inside) | 10 × 10 mm chip | ~$4.70 | [LCSC](https://www.lcsc.com/product-detail/C22387510.html) (often out of stock; also at Mouser/DigiKey) |
+| **Screen (chosen)** | 3.5" 640 × 480 IPS panel, MIPI-DSI, ~74.4 × 62.4 × 2.4 mm | 74.4 × 62.4 mm | ~€15–30 est. (supplier to find) | panel makers on AliExpress/LCSC; needs a datasheet with the DSI init sequence |
 | Program flash | 16 MB QSPI flash (W25Q128 class) | 5 × 6 mm | ~€0.60 est. | LCSC |
-| **Screen, option A** | **Waveshare 2.8" DSI LCD, 480 × 640 IPS**, capacitive touch, MIPI-DSI | 71.3 × 52.9 mm board | £40.30 (~€47) | [The Pi Hut](https://thepihut.com/collections/raspberry-pi-screens/products/2-8-ips-capacitive-touch-dsi-display-for-raspberry-pi-480x640) (sold out), [Waveshare](https://waveshare.com/2.8inch-DSI-LCD.htm) |
-| **Screen, option B** | Bare 2.8" 640 × 480 IPS panel (the kind used in Miyoo Mini-class handhelds) | ~62 × 50 mm est. | $17–34 as a spare part; bare panels from LCD makers ~€10–15 est. | [Banggood](https://usa.banggood.com/Replacement-2_8-inch-IPS-Ultra-narrow-Frame-Ratio-Screen-for-MIYOO-Mini-V2-Retro-Handheld-Game-Console-p-1958721.html), [Lomiyoo](https://lomiyoo.com/products/miyoo-screen-replacement) (interface and pinout to confirm) |
+| Screen, fallback A | **Waveshare 2.8" DSI LCD, 480 × 640 IPS**, capacitive touch, MIPI-DSI | 71.3 × 52.9 mm board | £40.30 (~€47) | [The Pi Hut](https://thepihut.com/collections/raspberry-pi-screens/products/2-8-ips-capacitive-touch-dsi-display-for-raspberry-pi-480x640) (sold out), [Waveshare](https://waveshare.com/2.8inch-DSI-LCD.htm) |
+| Screen, fallback B | Bare 2.8" 640 × 480 IPS panel (the kind used in Miyoo Mini-class handhelds) | ~62 × 50 mm est. | $17–34 as a spare part; bare panels from LCD makers ~€10–15 est. | [Banggood](https://usa.banggood.com/Replacement-2_8-inch-IPS-Ultra-narrow-Frame-Ratio-Screen-for-MIYOO-Mini-V2-Retro-Handheld-Game-Console-p-1958721.html), [Lomiyoo](https://lomiyoo.com/products/miyoo-screen-replacement) (interface and pinout to confirm) |
 | **Battery** | LiPo **103450, 2000 mAh**, 3.7 V, with protection | 50 × 34 × 10 mm | €8.10 excl. VAT | [Ampul](https://www.ampul.eu/en/battery/4599-li-pol-battery-2000mah-37v-103450-ph20-2pin) |
 | Battery, thinner | LiPo 803450, 1500 mAh | 50 × 34 × 8 mm | €8.12 | [Ampul](https://www.ampul.eu/en/battery/4157-li-pol-battery-1500mah-37v-803450) |
 | Charging + power | 1-cell charger with power path, 3.3 V buck, MAX17048 fuel gauge, USB-C socket | — | ~€5 est. | LCSC |
@@ -86,12 +87,11 @@ but without a separate microcontroller: the ESP32-P4 has enough pins (55 GPIO) t
 | Shell | 3D-printed resin or PLA, both halves | 127.6 × 77.6 × 20 mm | €10–20 est. | JLC3DP or a local printer |
 | Shipping | One JLCPCB/LCSC order + screen + battery | — | €15–20 est. | — |
 
-**Totals (estimates):**
-- with **screen option B** (bare panel): **~€110–130**;
-- with **screen option A** (Waveshare DSI module): **~€145–165**.
+**Total (estimate):** **~€105–135** with the chosen bare 3.5" panel and no Wi-Fi chip; ~€145–165 if we fall back to the
+Waveshare 2.8" DSI module (fallback A).
 
-The screen is the biggest single choice. Option A is easy (a known DSI driver, touch included, in EU shops) but costs
-4× more; option B is cheap but needs its interface and init sequence found and tested.
+The screen is still the biggest unknown: a bare panel is cheap but its interface and DSI init sequence must be found and
+tested, so pick a panel that comes with a datasheet.
 
 **Before the board:** a **Waveshare ESP32-P4-Nano** dev board (ESP32-P4 + ESP32-C6, from **€20.95**,
 [openelab](https://openelab.io/products/waveshare-esp32-p4-nano-development-board)) to port and speed-test the emulators.
