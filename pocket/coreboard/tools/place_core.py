@@ -126,7 +126,7 @@ fixed = [   # (ref, x, y, rotation, side)
     (one("Waveshare ESP32-P4-Module (16 MB)"), -23.5, 0.5, 0, "B"),
     (one("Newhaven NHD-3.5-640480EF-MSXP panel"), 0, -10.5, 180, "F"),   # below the screen; its flex comes straight down
     (one("microSD"), 31.5, 3, 270, "B"),
-    (one("Battery plug (JST-PH 2-pin)"), 24, -8.8, 0, "F"),
+    (one("Battery plug (JST-PH 2-pin)"), 14, -10, 0, "B"),         # hand-soldered, just above the battery
     (one("Cartridge type switch: GB / GBA"), 30.5, 15, 0, "B"),         # behind a hole in the back shell
 ]
 for ref, x, y, rot, side in fixed:

@@ -161,7 +161,7 @@ R(pwr, "47k", "CHG_TMR", "GND", "Safety timers")
 R(pwr, "4.75k", "CHG_ITERM", "GND", "Ends at ~10% (0.03 x 4.75k / 1.78k = 80 mA)")
 R(pwr, "10k", "+3V3", "CHG_nPGOOD"); LED(pwr, "Charge (amber)", "CHG_LED_A", "CHG_nCHG"); R(pwr, "1k", "SYS", "CHG_LED_A")
 pwr.add(Part(ref("J"), "Connector", "Conn_01x02_Socket", "Battery plug (JST-PH 2-pin)", {1: "BAT", 2: "GND"},
-             "Connector_JST:JST_PH_S2B-PH-SM4-TB_1x02-1MP_P2.00mm_Horizontal", "CHECK the battery's wire order before plugging in"))
+             "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "Through-hole, on the back, soldered by you. CHECK the battery's wire order before plugging in"))
 pwr.add(Part(ref("U"), SYM_LIB, "MAX17048", "MAX17048G+T10", {
     1: "GND", 2: "BAT", 3: "BAT", 4: "GND", 5: "GAUGE_nALRT", 6: "GND", 7: "I2C_SCL", 8: "I2C_SDA", 9: "GND"}, symbol=max17048_sym))
 C(pwr, "1u", "BAT"); R(pwr, "10k", "+3V3", "GAUGE_nALRT")

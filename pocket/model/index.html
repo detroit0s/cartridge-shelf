@@ -81,6 +81,7 @@ footer{padding:28px 0 40px;color:var(--mute);font-size:13px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="core_layout.js"></script>
 <script src="model.js"></script>
 <script>
 {
@@ -90,9 +91,9 @@ const PROTO = location.hash === '#prototype';
 addEventListener('hashchange', () => location.reload());
 $('vfinal').setAttribute('aria-pressed', String(!PROTO)); $('vproto').setAttribute('aria-pressed', String(PROTO));
 $('vfinal').onclick = () => { location.hash = ''; }; $('vproto').onclick = () => { location.hash = 'prototype'; };
-if (PROTO) { document.querySelector('header p').textContent = 'The first, hand-wired prototype with real parts: the same front as the Pocket. Only one small board is ordered and assembled (Waveshare ESP32-P4 module, screen connector, microSD, cartridge expanders, charger and power). You solder the push buttons on a perfboard and wire the cartridge slot, battery, speaker amp, USB-C and switches. Drag to turn it, point at a part to see its name.'; }
+if (PROTO) { document.querySelector('header p').textContent = 'The first, hand-wired prototype with real parts: the same front as the Pocket. One board is ordered and machine-assembled, the core board, shown here part by part from its KiCad layout. You solder the Waveshare ESP32-P4 module and the cartridge slot onto it, the push buttons on a perfboard, and wire the battery, speaker amp, USB-C and power switch. Drag to turn it, point at a part to see its name.'; }
 const figsFinal = [['127.6 × 80.5 × 20 mm','Game Boy Pocket height, 2.9 mm wider, 5 mm thinner'],['3.5" 640 × 480','IPS, full-front glass lens'],['ESP32-P4','Instant on, our own emulators'],['GB · GBC · GBA','Cartridge slot + microSD'],['2000 mAh','About 8–10 h (est.)']];
-const figs = PROTO ? [['127.6 × 80.5 × 21 mm','Only 1 mm thicker than the final Pocket'],['1 ordered board','Core board: module, screen, microSD, cartridge, charger'],['Hand-wired','Buttons, slot, battery, amp, speaker, USB-C, switches'],['1500 mAh','8 mm battery with plug'],['Real parts','Sizes from the products on the shopping list']] : figsFinal;
+const figs = PROTO ? [['127.6 × 80.5 × 21 mm','Only 1 mm thicker than the final Pocket'],['1 ordered board','Core board 77 × 57 mm, 4 layers, 122 parts'],['You solder','Module, slot, buttons, battery, amp, USB-C, switch'],['1500 mAh','8 mm battery with plug'],['Real parts','Sizes from the products on the shopping list']] : figsFinal;
 $('figs').innerHTML = figs.map(([b,s]) => `<div><b>${b}</b><small>${s}</small></div>`).join('');
 const parts = [
  ['ESP32-P4 + 32 MB PSRAM','The brain: dual-core RISC-V up to 400 MHz with 32 MB of memory inside the chip. No operating system, so it is on in under a second.'],
