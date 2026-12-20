@@ -1,4 +1,59 @@
-# Cartridge Pocket: main board design (v0.3, Raspberry Pi 5)
+# Cartridge Pocket: main board design
+
+## v0.4 (2026-12-20): horizontal, 5.5" 2K screen, two batteries
+
+**This section replaces the vertical layout below.** The electronics (charger, boost, audio, sticks, buttons,
+GPIO map) stay the same; the shape, screen, battery and board split change.
+
+### Layout
+
+| | |
+|---|---|
+| Shape | **Horizontal**, ~**206 × 88 mm** (a Switch Lite is 208 × 91), grips on both sides |
+| Thickness | **~26 mm** in the centre with the Pi's USB-A and Ethernet ports removed (~33 mm if kept); grips ~32 mm |
+| Screen | **Waveshare 5.5" 2K IPS touch LCD**, 1440 × 2560 used in landscape (2560 × 1440), glass 140.4 × 74.8 mm, picture 121.8 × 68.7 mm, frame only 9.3 mm left/right and 3 mm top/bottom, **8.7 mm thick** ([Waveshare, $64.99](https://www.waveshare.com/5.5inch-1440x2560-lcd.htm)). **HDMI** input and **USB** touch |
+| Brain | **Raspberry Pi 5 4GB** bolted to the screen's back on M2.5 posts, Active Cooler facing the back vents. The shelf and games render at 1280 × 720 and scale up to 2K |
+| Screen link | A thin flexible micro-HDMI to HDMI cable (FPC type) inside; touch on a short USB cable soldered to one of the Pi's USB port pads (the USB-A housings are removed) |
+| Battery | **Two 18650 cells, 3500 mAh each** (e.g. Samsung INR18650-35E), one upright in each grip, wired in parallel: **7000 mAh, about 3.5–5 h** of play (the 5.5" 2K backlight uses more than the 5") |
+| Controls | **Switch-style layout** (own button shapes): left stick on top with the D-pad below it; A/B/X/Y on top with the right stick below. Select and Start in the top inner corners. **Menu** button below the D-pad, **Home** below the right stick. L1/R1 on the top corners, L2/R2 triggers behind them |
+| Top edge | USB-C (charging), 3.5 mm jack, power button, volume rocker |
+
+### Why these choices
+- **The 5.5" 2K LCD** gives a Switch Lite-sized screen in a Switch Lite footprint, sharper than the Switch Lite's
+  720p, at half the price of the 5.5" AMOLED. The official 5" display was cheaper but its 16 mm frame made the
+  handheld 212 × 100 mm. The glass sets the minimum width: controls must sit beyond ±70.2 mm.
+- **18650 cells** because each grip is only ~33 mm wide next to the screen; a flat 54 mm pouch doesn't fit.
+  18650s are cheap, easy to buy in the EU, and handle the current easily. They need a protection circuit
+  (one 1S protection IC on the board, e.g. TI BQ2970) and should be bought as a **matched pair**.
+- **Removing the Pi's USB-A and Ethernet ports** (desoldering, a common handheld mod) saves ~7 mm of thickness
+  and ~30 g. Keeping them is possible with a 32 mm centre.
+
+### Boards
+| Board | Holds |
+|---|---|
+| Left grip board | Left stick, D-pad, Select, Menu, L1 switch; power section (charger, boost, load switch, fuel gauge) in front of the left cell |
+| Right grip board | A/B/X/Y, right stick, Start, Home, R1 switch; audio (amp, headphone DAC), ADC, button expander in front of the right cell |
+
+Control positions (mm from the handheld centre, front view): left stick (−84, 14), D-pad (−84, −18), Select (−76, 36),
+Menu (−76, −36); A/B/X/Y centre (84, 14), right stick (84, −18), Start (76, 36), Home (76, −36).
+The **Menu** button uses the PCAL6408A's spare input P7 (quick save, screenshot, or the Cartridge menu).
+| Top board | USB-C, headphone jack, power button, volume, charge LED |
+| Link | Flat cables between the grip boards across the back of the screen; a 40-pin ribbon to the Pi; 5 V wires to the Pi and the screen's power connector |
+
+The schematic sheets stay the same (power, audio, controls, Pi 5 connection); only the board split and
+connectors change when we lay out the PCBs.
+
+### Open points for v0.4
+- On the real screen: where its HDMI, power and USB connectors sit on the back board, and the post heights.
+  The Pi must sit clear of the HDMI socket (or the socket is replaced by the flat cable's own connector).
+- Screen power: the 2K LCD's backlight current, to confirm the battery life estimate (probably ~1.5–2 W).
+- Pick the 1S protection IC and the cell holders, and add them to the schematic.
+- microSD access: the Pi's card slot ends up inside the shell, so either a small flap on the back or a
+  microSD extension ribbon to the bottom edge.
+
+---
+
+# Previous version: v0.3 (vertical, Raspberry Pi 5)
 
 **v0.3 (2026-12-20): the brain is a normal Raspberry Pi 5 4GB instead of a CM5.** Same chip, same speed and
 software, easy to buy, and it makes our own board much simpler. The CM5 version (v0.2) stays in git history
@@ -6,7 +61,7 @@ software, easy to buy, and it makes our own board much simpler. The CM5 version 
 
 The handheld is vertical with a back grip, in our own clear shell with the Cartridge logo:
 - a **grip on the back of the lower half** (25 mm thick at the top, 35 mm at the grip); the Pi 5 sits in it,
-- **four shoulder buttons on the back**, above the grip (L1/R1 inside, L2/R2 outside),
+- **L1/R1 as curved bumpers on the top corners** and **L2/R2 as contoured triggers on the back**, just above the grip,
 - **two analog sticks** under the D-pad and A/B/X/Y (with L3/R3 click),
 - **USB-C, a charge LED and a 3.5 mm headphone jack on the top edge**,
 - **power and volume on the right side**.
@@ -31,11 +86,20 @@ No PCB layout yet.
 
 | Zone | Size | Holds |
 |---|---|---|
-| Top half (screen) | 92 wide, 25 mm thick | Screen; battery behind it; the 4 rear shoulder buttons above the grip |
+| Top half (screen) | 92 wide, 25 mm thick | Screen; battery behind it; L1/R1 bumpers on the top corners; L2/R2 triggers on the back above the grip |
 | Bottom half (grip) | 92 wide, 35 mm thick, rounded back | Main board (front), Raspberry Pi 5 with Active Cooler (behind it), speaker |
 | Overall | 92 × 135 × 25–35 mm | Clear resin, 2 mm walls |
 
-The grip's back grooves are **air vents** for the Active Cooler's fan. The microSD slot and the Pi's
+**Grip shape (2026-12-20):** one sculpted surface instead of a flat slab:
+- a **finger ledge**: the grip rises in a smooth S-curve from y +1 to −10 mm, right under the L2/R2 triggers,
+- **two palm lobes** (full 10 mm depth) with a shallow **centre valley** (7 mm) for the fingertips,
+- a **rounded-square bottom** (superellipse from y −50 mm) that tucks into the base,
+- **soft-touch TPU pads** with a fine diamond texture on both lobes (printed in TPU and glued in, or overmoulded later).
+
+Checked against the Pi 5 inside: every part clears the inside of the grip wall (2 mm wall) by at least 1.3 mm
+(USB-A 2.1, Ethernet 2.5, 40-pin ribbon plug 1.3, fan 5.4).
+
+The grip's centre grooves are **air vents** for the Active Cooler's fan. The microSD slot and the Pi's
 USB-A/Ethernet ports face the shell sides; only the microSD gets an opening.
 
 ## Stack in the grip (front to back)
@@ -59,7 +123,7 @@ for the fan, but isn't required.
 |---|---|---|---|
 | Main board | 80 × 62 × 1.6 mm | 2 (4 for easier routing) | Power, audio, face buttons, sticks, side buttons, 40-pin socket to the Pi |
 | Top board | 70 × 10 × 1.0 mm | 2 | USB-C, headphone jack, charge LED; 16-pin FPC plus 2 power wires to the main board |
-| Rear shoulder boards (×2) | 16 × 16 × 0.8 mm | 2 | Two low-profile (1.6 mm) tactile switches each (L1+L2, R1+R2), behind the battery; wired to the main board |
+| Rear trigger boards (×2) | 16 × 16 × 0.8 mm | 2 | One low-profile (1.6 mm) tactile switch each (L2, R2), behind the battery; wired to the main board |
 
 Finish: **ENIG (gold)**. The face buttons press carbon-coated silicone pads onto gold
 pads printed on the board (like commercial handhelds), so bare copper would corrode.
@@ -119,7 +183,7 @@ Current limit: the pack is rated for 3 A continuous. A full-load peak (~9 W) pul
 the cell, so set the TPS61089 current limit (ILIM resistor) to keep battery current at or below 3 A.
 
 Battery fit: front face at z +1.9 mm (0.5 mm behind the screen board's chips), back face at z −7.1 mm, y from
-+2.5 to +58.5 mm (shell centre). The rear shoulder boards sit in the 3.4 mm gap behind it.
++2.5 to +58.5 mm (shell centre). The rear trigger boards sit in the 3.4 mm gap behind it.
 
 Where to get it: [lithium-polymer-akkus.de, LP905456](https://www.lithium-polymer-akkus.de/lipo-akku-pack-lp905456-3-7v-3500mah-12-95wh-mit-pcm-jst-anschluss-syr-02t-syr-02ty/)
 (the German site of a Chinese manufacturer: price on quote, samples from 5 pieces). The shell is now 92 mm wide,
@@ -153,8 +217,12 @@ Positions are in mm from the main board centre (front side). The board centre is
 | Left / right analog stick | stick modules with click (L3 / R3), soldered on the front | (-21, -16), (21, -16) |
 | Speaker | micro speaker, front side | (0, -21) |
 | Power / Volume + / Volume − | side tactile switches, right edge | (40, 26), (40, 16), (40, 6) |
-| L1 / R1 | tactile switches on the rear shoulder boards, inner | back of shell, x ∓28.5, y +26 from shell centre |
-| L2 / R2 | same boards, outer | back of shell, x ∓36.5, y +26 |
+| L1 / R1 | curved corner bumpers; right-angle tactile switches at each end of the top board | top corners of the shell |
+| L2 / R2 | contoured triggers, one tactile switch each on the rear trigger boards | back of shell, x ∓34, y +13 from shell centre (just above the grip) |
+
+**Ergonomics (2026-12-20):** the first rear layout had four small tabs in the middle of the back, which are hard
+to find and press. Now L1/R1 sit on the top corners, where the index fingers rest, and L2/R2 are wide triggers
+right above the grip, where the fingers curl. L1/R1 reach the main board through two spare pins of the top board FPC.
 
 The Pi has no analog inputs, so the sticks go through a **TI ADS1015** (12-bit, 4-channel I2C ADC).
 L1, L2, R1, R2, L3, R3 and the headphone detect go through an **NXP PCAL6408A** (8-bit I2C expander) with its
@@ -201,7 +269,7 @@ All buttons are active-low with internal pull-ups.
 | MAX98357A | back | (-3, -13) | Close to the speaker |
 | PCM5102A | back | (8, -13) | |
 | ADS1015 | back | (16, -13) | Short traces to the stick modules |
-| PCAL6408A | back | (-34, -2) | Rear shoulder board wires land next to it |
+| PCAL6408A | back | (-34, -2) | Rear trigger wires land next to it |
 | Battery JST-PH | back | (-35, 27), top edge | Battery sits above, behind the screen |
 | MAX17048 | back | (-33, 18) | Next to the battery connector |
 | Top board FPC (16-pin) | back | (35, 27), top edge | Runs up past the battery's right side |
@@ -232,7 +300,7 @@ along the top edge (y +26 to +31), which sits above the Pi.
 | Top board connector | 16-pin 0.5 mm FPC | 2 |
 | USB-C | 16-pin receptacle, mid-mount | 1 |
 | Battery connector | JST S2B-PH-SM4-TB | 1 |
-| Tactile switches | side-mount (power, volume ×2), rear boards (L1, L2, R1, R2) | 7 |
+| Tactile switches | side-mount (power, volume ×2), right-angle on the top board (L1, R1), low-profile on the rear boards (L2, R2) | 7 |
 | Inductors, caps, resistors, diodes | from the TI reference designs | — |
 
 Rough cost at JLCPCB for 5 sets of boards (2-layer ENIG, back-side assembly): roughly **€60–120 total**,

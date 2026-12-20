@@ -207,7 +207,8 @@ R(aud, "10k", "DAC_XSMT", "GND", "DAC muted until GPIO23 goes high")
 ctl = Sheet("controls", "controls.kicad_sch", "Controls - buttons, sticks, ADC, expander")
 for net, label in (("BTN_UP", "Up"), ("BTN_DOWN", "Down"), ("BTN_LEFT", "Left"), ("BTN_RIGHT", "Right"),
                    ("BTN_A", "A"), ("BTN_B", "B"), ("BTN_X", "X"), ("BTN_Y", "Y"),
-                   ("BTN_START", "Start"), ("BTN_SELECT", "Select"), ("BTN_HOME", "Home")):
+                   ("BTN_START", "Start"), ("BTN_SELECT", "Select"), ("BTN_HOME", "Home"),
+                   ("BTN_MENU", "Menu (on expander P7)")):
     BTN(ctl, net, label)
 BTN(ctl, "BTN_VOLUP", "Volume +", FP_SIDE); BTN(ctl, "BTN_VOLDN", "Volume -", FP_SIDE)
 for side, ax, ay, click in (("L", "STICK_LX", "STICK_LY", "BTN_L3"), ("R", "STICK_RX", "STICK_RY", "BTN_R3")):
@@ -220,18 +221,19 @@ ctl.add(Part(ref("U"), "Analog_ADC", "ADS1015IDGS", "ADS1015IDGSR", {
 C(ctl, "100n", "+3V3")
 ctl.add(Part(ref("U"), "Interface_Expansion", "PCAL6408AHK", "PCAL6408AHKX", {
     1: "EXP_nRST", 2: "BTN_L1", 3: "BTN_L2", 4: "BTN_R1", 5: "BTN_R2", 6: "GND", 7: "BTN_L3", 8: "BTN_R3",
-    9: "HP_DET", 10: None, 11: "EXP_INT", 12: "I2C_SCL", 13: "I2C_SDA", 14: "+3V3", 15: "+3V3", 16: "GND"},
+    9: "HP_DET", 10: "BTN_MENU", 11: "EXP_INT", 12: "I2C_SCL", 13: "I2C_SDA", 14: "+3V3", 15: "+3V3", 16: "GND"},
     note="Button expander, I2C 0x20, internal pull-ups enabled in software"))
 C(ctl, "100n", "+3V3")
 R(ctl, "10k", "+3V3", "EXP_nRST"); R(ctl, "10k", "+3V3", "EXP_INT")
-CONN(ctl, ["BTN_L1", "BTN_L2", "GND"], "Left rear shoulder board", "Connector_JST:JST_SH_SM03B-SRSS-TB_1x03-1MP_P1.00mm_Horizontal")
-CONN(ctl, ["BTN_R1", "BTN_R2", "GND"], "Right rear shoulder board", "Connector_JST:JST_SH_SM03B-SRSS-TB_1x03-1MP_P1.00mm_Horizontal")
+CONN(ctl, ["BTN_L2", "GND"], "Left rear trigger (L2)", "Connector_JST:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal")
+CONN(ctl, ["BTN_R2", "GND"], "Right rear trigger (R2)", "Connector_JST:JST_SH_SM02B-SRSS-TB_1x02-1MP_P1.00mm_Horizontal")
 
 # top board link (USB-C power comes on its own wires, see power sheet)
-CONN(aud, ["GND", None, None, "GND", "HP_L", "HP_R", "GND", "HP_DET",
+CONN(aud, ["GND", "BTN_L1", "BTN_R1", "GND", "HP_L", "HP_R", "GND", "HP_DET",
            "CHG_STAT", "CHG_LED_A", None, "+3V3", "GND", None, None, "GND"],
-     "Top board FPC (jack, charge LED)", "Connector_FFC-FPC:Hirose_FH12-16S-0.5SH_1x16-1MP_P0.50mm_Horizontal",
-     "Pins 2/3 (USB data) and 11 (activity LED) unused in the Pi 5 version")
+     "Top board FPC (L1/R1 bumpers, jack, charge LED)",
+     "Connector_FFC-FPC:Hirose_FH12-16S-0.5SH_1x16-1MP_P0.50mm_Horizontal",
+     "L1/R1 corner-bumper switches sit at the ends of the top board")
 
 # ------------------------------------------------------------ root: power flags
 root_parts = []
