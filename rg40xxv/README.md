@@ -57,5 +57,11 @@ GB, NES and DS are scaled by whole pixels; GBA is smoothed to fill the screen ev
 generated Game Boy program, a virtual gamepad and SDL's dummy screen and sound; not yet on the console.
 For a speed check over SSH: `/opt/cartridge-shelf/cartridge-play --rom <game> --bench 600`.
 
-Not yet: a Wi-Fi settings screen, battery %, sleep, brightness and volume keys, save states in the
-native player. See PLAN.md.
+Wi-Fi: MENU → Wi-Fi lists the networks in range (connected first, with signal bars and the console's
+address). Pick one and type its password on the on-screen keyboard (D-pad to move, A to type, B to delete,
+X for capitals, Y for a space, START when done); saved networks connect without it, and can be
+disconnected or forgotten. It talks to iwd over D-Bus (`busctl`) and connects with `iwctl`; the user
+`cartridge` may do that through `/etc/dbus-1/system.d/cartridge-iwd.conf`. Tested in the PC console
+simulator with made-up networks; not yet on the console. `wifi.txt` on the card still works too.
+
+Not yet: battery %, sleep, brightness and volume keys, save states in the native player. See PLAN.md.

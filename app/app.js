@@ -315,7 +315,9 @@ import { createGfx } from './gfx.js';
 
   // ------------------------------------------------------------------ overlay menus
   function openMenu(o) {
-    overlay = { items: o.items.filter(Boolean), sel: o.sel ?? 0, onCancel: o.onCancel };
+    const items = o.items.filter(Boolean);
+    const sel = typeof o.sel === 'string' ? Math.max(0, items.findIndex((it) => it.label === o.sel)) : (o.sel ?? 0);
+    overlay = { items, sel, onCancel: o.onCancel };
     const ov = $('#overlay');
     ov.hidden = false;
     ov.classList.toggle('docked', !!o.side);
@@ -416,6 +418,180 @@ import { createGfx } from './gfx.js';
         onCancel: () => res(false),
       });
     });
+  }
+
+  // ------------------------------------------------------------------ on-screen keyboard
+  // Consoles have no keyboard: D-pad to move, A to type, B to delete, X for capitals, Y for a space,
+  // START when done, SELECT to cancel. A real keyboard works too.
+  const OSK_ROWS = {
+    abc: ['1234567890', 'qwertyuiop', 'asdfghjkl@', 'zxcvbnm-_.'],
+    sym: ['!?#$%&*()/', '~`|\\{}[]<>', '=+;:\'",^@ ', '€£°§¿¡«» '],
+  };
+  const OSK_KEYS = [['shift', 'Aa'], ['sym', '#+='], ['space', 'space'], ['del', '⌫'], ['ok', 'OK']];
+  let osk = null;
+
+  function askKeyboard(title, { text, value = '', min = 0 } = {}) {
+    return new Promise((res) => {
+      const el = document.createElement('div');
+      el.className = 'osk';
+      osk = { el, value, x: 0, y: 1, layer: 'abc', shift: false, min, res };
+      openMenu({ title, text, content: el, items: [], onCancel: () => oskDone(null) });
+      oskDraw();
+    });
+  }
+  function oskRows() {
+    const rows = OSK_ROWS[osk.layer].map((r) => [...r].map((c) => [c, osk.shift ? c.toUpperCase() : c]));
+    return [...rows, OSK_KEYS];
+  }
+  function oskDraw() {
+    const rows = oskRows();
+    osk.y = clamp(osk.y, 0, rows.length - 1);
+    osk.x = clamp(osk.x, 0, rows[osk.y].length - 1);
+    const field = document.createElement('div');
+    field.className = 'osk-field';
+    field.textContent = osk.value;
+    const caret = document.createElement('span');
+    caret.className = 'osk-caret';
+    field.append(caret);
+    const grid = document.createElement('div');
+    grid.className = 'osk-grid';
+    rows.forEach((row, y) => {
+      const r = document.createElement('div');
+      r.className = 'osk-row' + (y === rows.length - 1 ? ' osk-actions' : '');
+      row.forEach(([k, shown], x) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = shown === ' ' ? '␣' : shown;
+        if (x === osk.x && y === osk.y) b.classList.add('sel');
+        if ((k === 'shift' && osk.shift) || (k === 'sym' && osk.layer === 'sym')) b.classList.add('on');
+        b.addEventListener('click', () => { osk.x = x; osk.y = y; oskPress(); });
+        r.append(b);
+      });
+      grid.append(r);
+    });
+    const help = document.createElement('div');
+    help.className = 'osk-help';
+    help.textContent = `A type · B delete · X capitals · Y space · START done · SELECT cancel · ${osk.value.length} characters`;
+    osk.el.replaceChildren(field, grid, help);
+  }
+  function oskType(c) { if (osk.value.length < 63) osk.value += c; Sfx.move(); oskDraw(); }
+  function oskPress() {
+    const [k, shown] = oskRows()[osk.y][osk.x];
+    if (osk.y < oskRows().length - 1) { oskType(shown); return; }
+    if (k === 'shift') osk.shift = !osk.shift;
+    else if (k === 'sym') osk.layer = osk.layer === 'abc' ? 'sym' : 'abc';
+    else if (k === 'space') { oskType(' '); return; }
+    else if (k === 'del') osk.value = osk.value.slice(0, -1);
+    else if (k === 'ok') { oskOk(); return; }
+    Sfx.select();
+    oskDraw();
+  }
+  function oskOk() {
+    if (osk.value.length < osk.min) { Sfx.bump(); toast(`At least ${osk.min} characters`, true); return; }
+    oskDone(osk.value);
+  }
+  function oskDone(v) {
+    if (!osk) return;
+    const r = osk.res;
+    osk = null;
+    closeMenu();
+    r(v);
+  }
+  function oskMove(dx, dy) {
+    const rows = oskRows();
+    if (dy) {
+      // keep roughly the same horizontal place when moving between the letter rows and the action row
+      const frac = (osk.x + 0.5) / rows[osk.y].length;
+      osk.y = (osk.y + dy + rows.length) % rows.length;
+      osk.x = Math.floor(frac * rows[osk.y].length);
+    } else {
+      osk.x = (osk.x + dx + rows[osk.y].length) % rows[osk.y].length;
+    }
+    Sfx.move();
+    oskDraw();
+  }
+  function oskPad(k) {
+    if (k === 'left') oskMove(-1, 0);
+    else if (k === 'right') oskMove(1, 0);
+    else if (k === 'up') oskMove(0, -1);
+    else if (k === 'down') oskMove(0, 1);
+    else if (k === 'a') oskPress();
+    else if (k === 'b') { osk.value = osk.value.slice(0, -1); Sfx.close(); oskDraw(); }
+    else if (k === 'x') { osk.shift = !osk.shift; Sfx.select(); oskDraw(); }
+    else if (k === 'y') oskType(' ');
+    else if (k === 'start') oskOk();
+    else if (k === 'back') { Sfx.close(); oskDone(null); }
+  }
+  function oskKey(e) {
+    const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+    if (map[e.key]) oskPad(map[e.key]);
+    else if (e.key === 'Enter') oskOk();
+    else if (e.key === 'Escape') { Sfx.close(); oskDone(null); }
+    else if (e.key === 'Backspace') oskPad('b');
+    else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) oskType(e.key);
+    else return;
+    e.preventDefault();
+  }
+
+  // ------------------------------------------------------------------ Wi-Fi (handhelds)
+  const BARS = ['▂', '▂▄', '▂▄▆', '▂▄▆█'];
+  async function wifiMenu(sel = 0) {
+    closeMenu();
+    showBusy('Looking for Wi-Fi networks');
+    let st;
+    try { st = await api('wifi-list'); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
+    if (!st.available) {
+      openMenu({ title: 'WI-FI', text: st.message || 'No Wi-Fi on this console.', items: [{ label: 'Back', act: () => mainMenu('Wi-Fi') }], onCancel: () => mainMenu('Wi-Fi') });
+      return;
+    }
+    const nets = st.networks || [];
+    openMenu({
+      title: 'WI-FI',
+      sel,
+      text: st.connected ? `Connected to ${st.connected}${st.ip ? ` · address ${st.ip}` : ''}` : (nets.length ? 'Not connected. Pick your network:' : 'No networks found nearby.'),
+      items: [
+        ...nets.map((n) => ({
+          label: n.name,
+          note: n.connected ? 'connected' : `${n.known ? 'saved · ' : ''}${n.security === 'open' ? 'open · ' : ''}${BARS[clamp(n.bars - 1, 0, 3)]}`,
+          act: () => wifiNetwork(n, st),
+        })),
+        { label: 'Search again', act: () => wifiMenu(nets.length) },
+        { label: 'Back', act: () => mainMenu('Wi-Fi') },
+      ],
+      onCancel: () => mainMenu('Wi-Fi'),
+    });
+  }
+  async function wifiNetwork(n, st) {
+    if (n.connected || n.known) {
+      openMenu({
+        title: n.name.toUpperCase(),
+        text: n.connected ? `Connected${st.ip ? `. Address: ${st.ip}` : ''}` : 'Saved network.',
+        items: [
+          !n.connected && { label: 'Connect', act: () => wifiConnect(n.name) },
+          n.connected && { label: 'Disconnect', act: async () => { await run('wifi-disconnect', {}, 'Disconnecting'); wifiMenu(); } },
+          { label: 'Forget this network', act: async () => {
+              if (await askYesNo('FORGET NETWORK?', `${n.name} and its password will be removed from this console.`)) {
+                await run('wifi-forget', { name: n.name }, 'Forgetting');
+              }
+              wifiMenu();
+            } },
+          { label: 'Back', act: () => wifiMenu() },
+        ],
+        onCancel: () => wifiMenu(),
+      });
+      return;
+    }
+    if (n.security === 'open') { wifiConnect(n.name); return; }
+    if (n.security !== 'psk') { toast('Work and school networks (802.1X) are not supported yet.', true); return; }
+    closeMenu();
+    const pass = await askKeyboard(`PASSWORD FOR ${n.name.toUpperCase()}`, { min: 8 });
+    if (pass == null) { wifiMenu(); return; }
+    wifiConnect(n.name, pass);
+  }
+  async function wifiConnect(name, passphrase) {
+    const st = await run('wifi-connect', { name, passphrase }, `Connecting to ${name}`);
+    if (st) Sfx.select();
+    wifiMenu();
   }
 
   // ------------------------------------------------------------------ actions
@@ -663,6 +839,7 @@ import { createGfx } from './gfx.js';
         sgdb && { label: 'Refresh all covers', note: 'SteamGridDB', act: () => run('refresh-covers', {}, 'Fetching covers from SteamGridDB') },
         { label: 'Download all art', note: 'for offline', act: downloadAllArt },
         SIM && { label: 'Simulator…', note: 'PC only', act: () => simMenu() },
+        (NATIVE.length || SIM) && { label: 'Wi-Fi', note: 'networks', act: () => wifiMenu() },
         { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });
@@ -1086,7 +1263,7 @@ import { createGfx } from './gfx.js';
     }
     // the emulator now plays inside this window; when it closes (F10, SELECT+START, or quitting
     // the game) the cartridge comes back out
-    externalCtx = { g, start: Date.now() };
+    externalCtx = { g, start: Date.now(), native: NATIVE.includes(g.system) };
     $('#scene-name').textContent = NATIVE.includes(g.system)
       ? `${g.name} · press MENU to come back`
       : `${g.name} · starting ${SYSTEMS[g.system]?.emu?.split(' ')[0] || 'the emulator'}… this can take a minute  (F10 to eject)`;
@@ -1339,6 +1516,8 @@ import { createGfx } from './gfx.js';
     Sfx.init();
     if (e.key === 'Backspace' && !overlay && !gallery) { e.preventDefault(); toggleClean(); return; }
     if (wakeUi()) { e.preventDefault(); return; }
+    if (osk) { oskKey(e); return; }
+    if (externalCtx?.native) { e.preventDefault(); return; }   // the native player has the screen and the buttons
     if (externalCtx && (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape')) { e.preventDefault(); ejectExternal(); return; }
     if (gallery) {
       const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'pick', ' ': 'pick', Tab: 'tab', Escape: 'close', Backspace: 'close' };
@@ -1554,7 +1733,9 @@ import { createGfx } from './gfx.js';
     hideCursorSoon(true);
     if ((k === 'l3' || k === 'r3') && !overlay && !gallery) { toggleClean(); return; }
     if (wakeUi()) return;
+    if (externalCtx?.native) return;   // the native player reads the buttons itself (MENU brings the shelf back)
     if (externalCtx && (k === 'a' || k === 'b' || k === 'start')) { ejectExternal(); return; }
+    if (osk) { oskPad(k); return; }
     if (gallery) {
       const map = { left: 'left', right: 'right', up: 'up', down: 'down', a: 'pick', b: 'close', back: 'close', start: 'close', lb: 'tab', rb: 'tab', y: 'tab' };
       if (map[k]) galleryNav(map[k]);

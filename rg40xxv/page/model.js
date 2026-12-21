@@ -21,8 +21,9 @@ const STATUS = [
   ['done', 'Built-in buttons and stick work as a standard gamepad (tested with a virtual gamepad)'],
   ['done', 'Games from the second card, Wi-Fi from a file, factory reset'],
   ['done', 'Native game player: our cores full screen with sound and saves (tested in CI, not yet on the console)'],
+  ['done', 'Wi-Fi settings screen with an on-screen keyboard (tested in the PC simulator)'],
   ['now', 'First boot on the real console, as soon as it arrives'],
-  ['', 'Wi-Fi settings screen, battery %, sleep, brightness and volume keys'],
+  ['', 'Battery %, sleep, brightness and volume keys'],
   ['', 'Save states and speed measurements in the native player'],
   ['', 'System updates without reflashing'],
 ];
@@ -32,7 +33,7 @@ const SPECS = [
   ['Processor', 'Allwinner H700, 4 × Cortex-A53 at 1.5 GHz'], ['Graphics', 'Mali-G31 MP2 (open Panfrost driver)'],
   ['Memory', '1 GB LPDDR4'], ['Screen', '4.0" IPS, 640 × 480, laminated'], ['Storage', '2 microSD slots, no internal memory'],
   ['Wireless', 'Wi-Fi 5 (2.4/5 GHz), Bluetooth 4.2'], ['Video out', 'mini-HDMI'], ['Controls', 'D-pad, A/B/X/Y, L1/R1/L2/R2, Start, Select, Menu, 1 stick'],
-  ['Battery', '3200 mAh, about 6 h'], ['Size', 'about 139 × 92 × 22 mm, 216 g'],
+  ['Battery', '3200 mAh, about 6 h'], ['Size', 'about 139 × 92 mm, 16 mm thin (thicker at the grip), 216 g'],
 ];
 $('specs').innerHTML = SPECS.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 
@@ -40,49 +41,84 @@ const SPEED = [['Game Boy / Color', 100], ['NES', 100], ['Game Boy Advance', 100
 $('speed').innerHTML = SPEED.map(([n, p]) => `<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:15px"><span>${esc(n)}</span><span style="color:var(--dim)">${p === 100 ? 'full speed' : p >= 70 ? 'most games' : 'light games'}</span></div><div style="height:8px;border-radius:4px;background:var(--line)"><div style="height:8px;border-radius:4px;width:${p}%;background:${p === 100 ? 'var(--acc)' : 'var(--warm)'}"></div></div></div>`).join('');
 
 // ------------------------------------------------------------------ 3D model
+// Proportions and layout taken from product photos of the RG40XX V; no logos. Origin = centre of the
+// front body, x right, y up, z towards the viewer. The front body is 16 mm thick, the grip on the back
+// adds about 6 mm.
 const stage = $('stage'), tip = $('tip');
-const W = 92, H = 139, T = 22, R = 9;
+const W = 92, H = 139, D = 16, TOP = H / 2, FZ = D / 2;   // FZ = front surface
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputEncoding = THREE.sRGBEncoding;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+renderer.sortObjects = true;
 stage.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new THREE.RoomEnvironment(), 0.04).texture;
-const camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
-camera.position.set(150, 90, 300);
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 2000);
+camera.position.set(120, 60, 320);
 const controls = new THREE.OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.minDistance = 150; controls.maxDistance = 600; controls.enablePan = false;
-const key = new THREE.DirectionalLight(0xffffff, 0.9); key.position.set(120, 200, 260); scene.add(key);
+controls.enableDamping = true; controls.minDistance = 140; controls.maxDistance = 600; controls.enablePan = false;
+const key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(120, 200, 260); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 0.35); rim.position.set(-200, 80, -150); scene.add(rim);
 
 const root = new THREE.Group(); scene.add(root);
 const S = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.5, metalness: 0 }, o));
-const mk = (name, geo, mat, x, y, z, parent = root) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); parent.add(m); return m; };
-function rr(w, h, r, cx = 0, cy = 0, path) {
-  const s = path || new THREE.Shape(), x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
-  s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r); s.lineTo(x1, y1 - r);
-  s.quadraticCurveTo(x1, y1, x1 - r, y1); s.lineTo(x0 + r, y1); s.quadraticCurveTo(x0, y1, x0, y1 - r);
-  s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0); return s;
+const mk = (name, geo, mat, x = 0, y = 0, z = 0, parent = root) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); parent.add(m); return m; };
+// rounded rectangle with its own radius per corner [bottom-left, bottom-right, top-right, top-left]
+function rr(w, h, r, cx = 0, cy = 0) {
+  const [bl, br, tr, tl] = Array.isArray(r) ? r : [r, r, r, r];
+  const s = new THREE.Shape(), x0 = cx - w / 2, x1 = cx + w / 2, y0 = cy - h / 2, y1 = cy + h / 2;
+  s.moveTo(x0 + bl, y0); s.lineTo(x1 - br, y0); s.quadraticCurveTo(x1, y0, x1, y0 + br); s.lineTo(x1, y1 - tr);
+  s.quadraticCurveTo(x1, y1, x1 - tr, y1); s.lineTo(x0 + tl, y1); s.quadraticCurveTo(x0, y1, x0, y1 - tl);
+  s.lineTo(x0, y0 + bl); s.quadraticCurveTo(x0, y0, x0 + bl, y0); return s;
 }
-const plate = (shape, z0, d, bevel = 0) => {
-  const g = new THREE.ExtrudeGeometry(shape, { depth: d - 2 * bevel, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel * 0.9, bevelSegments: 4, curveSegments: 20 });
-  g.translate(0, 0, z0 + bevel); return g;
-};
-const circle = (x, y, r) => new THREE.Path().absarc(x, y, r, 0, Math.PI * 2, true);
-
-const shell = S(0x1c1d22, { roughness: 0.4, transparent: true, opacity: 0.94, envMapIntensity: 0.35 });
-const black = S(0x15161a, { roughness: 0.6 }), btn = S(0x2a2c33, { roughness: 0.35 }), metal = S(0xb9bdc4, { metalness: 0.8, roughness: 0.3 });
-const glass = S(0x000000, { roughness: 0.05, metalness: 0.2 });
-
-// body with holes for the controls
-const DP = [-24, -22], ABXY = [24, -22], STICK = [-24, -48];
-{
-  const s = rr(W, H, R);
-  s.holes.push(circle(STICK[0], STICK[1], 9));
-  mk('Shell', plate(s, -T / 2, T, 2.5), shell, 0, 0, 0);
+// extrusion from z0 to z0 + d; a bevel of b rounds the edges and stays inside the outline
+function slab(shapeFn, z0, d, b = 0) {
+  const g = new THREE.ExtrudeGeometry(shapeFn(b), { depth: Math.max(0.01, d - 2 * b), bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 5, curveSegments: 24 });
+  g.translate(0, 0, z0 + b); return g;
 }
-// screen: glass bezel and the shelf picture (4" 4:3)
-mk('Screen glass', plate(rr(86, 70, 5, 0, 29), T / 2 - 0.4, 0.8), glass, 0, 0, 0);
+const cyl = (r, h, seg = 40) => { const g = new THREE.CylinderGeometry(r, r, h, seg); g.rotateX(Math.PI / 2); return g; };
+function label(text, w, h, color, px = 64, font = '600') {
+  const c = document.createElement('canvas'); c.width = 256; c.height = Math.round(256 * h / w);
+  const q = c.getContext('2d'); q.fillStyle = color; q.font = `${font} ${px}px Inter, sans-serif`; q.textAlign = 'center'; q.textBaseline = 'middle';
+  q.fillText(text, c.width / 2, c.height / 2 + 2);
+  const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 8;
+  return new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false });
+}
+
+// materials that change with the shell colour
+const shell = S(0x2e3038, { roughness: 0.18, transparent: true, opacity: 0.72 });
+const keys = S(0x15161a, { roughness: 0.25 });
+const recess = S(0x24262d, { roughness: 0.4, transparent: true, opacity: 0.85 });
+const black = S(0x0d0e11, { roughness: 0.6 }), metal = S(0xaeb3ba, { metalness: 0.85, roughness: 0.3 });
+const glass = S(0x040405, { roughness: 0.04, metalness: 0.1 });
+const hole = S(0x030304, { roughness: 0.9 });
+
+// ---- body: square top corners, a large round bottom-right corner (held in the right hand)
+const outline = (b) => rr(W - 2 * b, H - 2 * b, [5, 20, 4, 4].map((r) => Math.max(1, r - b)));
+mk('Shell', slab(outline, -FZ, D, 2.4), shell);
+// grip on the back (lower part), with the shoulder buttons on its top edge
+const GRIP_TOP = 6, GRIP_D = 6.5;
+const gripShape = (b) => rr(W - 6 - 2 * b, TOP + GRIP_TOP - 1 - 2 * b, [5, 18, 3, 3].map((r) => Math.max(1, r - b)), 0, (GRIP_TOP - TOP + 1) / 2);
+mk('Shell', slab(gripShape, -FZ - GRIP_D, GRIP_D + 1, 2.2), shell);
+[[-1, 'L'], [1, 'R']].forEach(([s, n]) => {
+  mk(n + '1 shoulder button', slab((b) => rr(15 - 2 * b, 3.4 - 2 * b, 0.9), 0, 3.2, 0.7).rotateX(-Math.PI / 2), keys, s * 31, GRIP_TOP - 1, -FZ - 1.8);
+  mk(n + '2 trigger', slab((b) => rr(15 - 2 * b, 3.4 - 2 * b, 0.9), 0, 3.2, 0.7).rotateX(-Math.PI / 2), keys, s * 31, GRIP_TOP - 1, -FZ - 5.2);
+});
+[[-38, 62], [38, 62], [-38, -62], [30, -62]].forEach(([x, y]) => mk('Screw', cyl(1.3, 0.6, 16), metal, x, y, -FZ - (y < 0 ? GRIP_D : 0) - 0.05));
+
+// ---- inside, visible through the transparent shell: the board, the battery, the speaker
+const inner = new THREE.Group(); root.add(inner);
+mk('Main board (Allwinner H700, 1 GB)', new THREE.BoxGeometry(84, 128, 1.2), S(0x1a2621, { roughness: 0.7 }), 0, 0, -1.5, inner);
+[[0, 38, 14, 14, 'H700'], [16, 38, 10, 7, ''], [-18, 30, 12, 9, ''], [22, 12, 8, 8, '']].forEach(([x, y, w, h]) =>
+  mk('Main board (Allwinner H700, 1 GB)', new THREE.BoxGeometry(w, h, 1.4), S(0x101113, { roughness: 0.5 }), x, y, -0.4, inner));
+mk('Battery (3200 mAh)', new THREE.BoxGeometry(70, 52, 6), S(0x2b2d33, { roughness: 0.6 }), 0, -36, -FZ - 2, inner);
+mk('Speaker', cyl(8, 3), S(0x1b1c20, { roughness: 0.4 }), 30, -50, 2.5, inner);
+
+// ---- screen: glass across the top, the 4" 640 x 480 panel inside it
+const GLASS_H = 67, GY = TOP - 2 - GLASS_H / 2;
+mk('Screen glass', slab((b) => rr(W - 4 - 2 * b, GLASS_H - 2 * b, 2.5), FZ - 0.3, 0.9, 0.3), glass, 0, GY, 0);
 {
   const cv = document.createElement('canvas'); cv.width = 640; cv.height = 480; const q = cv.getContext('2d');
   const g = q.createLinearGradient(0, 0, 0, 480); g.addColorStop(0, '#1d2433'); g.addColorStop(1, '#0d1018'); q.fillStyle = g; q.fillRect(0, 0, 640, 480);
@@ -96,56 +132,88 @@ mk('Screen glass', plate(rr(86, 70, 5, 0, 29), T / 2 - 0.4, 0.8), glass, 0, 0, 0
   q.fillStyle = '#eef0f3'; q.font = '600 26px Outfit, sans-serif'; q.textAlign = 'center'; q.fillText('Pixel Quest', 320, 392);
   q.fillStyle = '#8b93a3'; q.font = '18px Inter, sans-serif'; q.fillText('Game Boy Color · card 2', 320, 420);
   const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
-  mk('Screen: Cartridge Shelf (4" 640 × 480)', new THREE.PlaneGeometry(81.3, 61), new THREE.MeshBasicMaterial({ map: tex }), 0, 30, T / 2 + 0.45);
+  mk('Screen: Cartridge Shelf (4" IPS, 640 × 480)', new THREE.PlaneGeometry(81.3, 61), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, GY + 0.5, FZ + 0.62);
 }
-// D-pad
-{
-  const [cx, cy] = DP, a = 4.2, L = 11.5, s = new THREE.Shape();
-  s.moveTo(cx - a, cy + L); s.lineTo(cx + a, cy + L); s.lineTo(cx + a, cy + a); s.lineTo(cx + L, cy + a); s.lineTo(cx + L, cy - a); s.lineTo(cx + a, cy - a);
-  s.lineTo(cx + a, cy - L); s.lineTo(cx - a, cy - L); s.lineTo(cx - a, cy - a); s.lineTo(cx - L, cy - a); s.lineTo(cx - L, cy + a); s.lineTo(cx - a, cy + a); s.lineTo(cx - a, cy + L);
-  mk('D-pad', plate(s, T / 2 - 0.5, 2.3, 0.5), btn, 0, 0, 0);
-}
-// A B X Y
-[['X', 0, 9], ['A', 9, 0], ['B', 0, -9], ['Y', -9, 0]].forEach(([n, dx, dy]) => {
-  const g = new THREE.CylinderGeometry(4.3, 4.3, 2.4, 32); g.rotateX(Math.PI / 2);
-  mk(n + ' button', g, btn, ABXY[0] + dx, ABXY[1] + dy, T / 2 + 0.9);
-});
-// stick with its light ring
-{
-  const ring = new THREE.TorusGeometry(10.2, 0.8, 12, 48);
-  mk('Stick light (RGB)', ring, S(0x5dcaa5, { emissive: 0x2a9d7a, emissiveIntensity: 1.2 }), STICK[0], STICK[1], T / 2 - 0.2);
-  const base = new THREE.CylinderGeometry(8.4, 8.4, 3, 32); base.rotateX(Math.PI / 2);
-  mk('Analog stick', base, black, STICK[0], STICK[1], T / 2 + 1);
-  const top = new THREE.CylinderGeometry(7.2, 7.6, 1.6, 32); top.rotateX(Math.PI / 2);
-  mk('Analog stick', top, btn, STICK[0], STICK[1], T / 2 + 3);
-}
-// start, select, menu
-[['Select', -2, -45], ['Start', 8, -45], ['Menu', 3, -56]].forEach(([n, x, y]) => mk(n + ' button', plate(rr(7, 3.2, 1.6, x, y), T / 2 - 0.3, 1.5, 0.3), black, 0, 0, 0));
-// speaker
-for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
-  const g = new THREE.CircleGeometry(0.8, 12); mk('Speaker', g, black, 22 + i * 3, -48 - j * 3, T / 2 + 0.02);
-}
-// top edge: shoulders and power
-[[-1, 'L1'], [1, 'R1']].forEach(([s, n]) => {
-  mk(n + ' shoulder button', plate(rr(20, 6, 2.5), 0, 3, 0.8).rotateX(-Math.PI / 2), black, s * 30, H / 2 - 0.5, 4);
-  mk(n.replace('1', '2') + ' trigger', plate(rr(18, 6, 2.5), 0, 4, 0.8).rotateX(-Math.PI / 2), btn, s * 30, H / 2 - 1, -5);
-});
-mk('Power button', plate(rr(3, 8, 1.4), 0, 2, 0.5).rotateY(Math.PI / 2), black, W / 2 - 0.5, 40, 0);
-// bottom edge: USB-C and the two card slots
-const holeMat = S(0x050506, { roughness: 0.9 });
-[['USB-C (charging)', 0, 9, 3.2], ['microSD TF1: Cartridge Shelf OS', -26, 13, 1.6], ['microSD TF2: your games', 26, 13, 1.6]].forEach(([n, x, w, h]) => {
-  const g = new THREE.PlaneGeometry(w, h); g.rotateX(Math.PI / 2); mk(n, g, holeMat, x, -H / 2 - 0.05, n.startsWith('USB') ? 0 : -3);
-});
-root.rotation.x = -0.12;
 
-// colours
-const COLORS = [['Transparent black', 0x1c1d22, 0.94], ['White', 0xeeeae2, 1], ['Indigo blue', 0x3a3f8f, 0.92]];
-$('colors').innerHTML = COLORS.map(([n, c], i) => `<button type="button" data-i="${i}" aria-pressed="${i === 0}"><i style="background:#${c.toString(16).padStart(6, '0')}"></i>${esc(n)}</button>`).join('');
+// ---- controls (positions in mm from the top edge, measured on the photos)
+const Y = (fromTop) => TOP - fromTop;
+const DP = [-24, Y(86)], ABXY = [24, Y(86)], STICK = [-22, Y(116)];
+// round wells around the D-pad and the face buttons
+for (const [x, y] of [DP, ABXY]) {
+  const t = new THREE.TorusGeometry(13.2, 0.7, 10, 60); mk('Shell', t, recess, x, y, FZ + 0.05);
+}
+{ // D-pad
+  const [cx, cy] = DP, a = 3.6, L = 10.5;
+  const cross = (b) => { const s = new THREE.Shape(), A = a - b, M = L - b;
+    s.moveTo(-A, M); s.lineTo(A, M); s.lineTo(A, A); s.lineTo(M, A); s.lineTo(M, -A); s.lineTo(A, -A); s.lineTo(A, -M); s.lineTo(-A, -M);
+    s.lineTo(-A, -A); s.lineTo(-M, -A); s.lineTo(-M, A); s.lineTo(-A, A); s.lineTo(-A, M); return s; };
+  mk('D-pad', slab(cross, FZ - 0.5, 2.6, 0.5), keys, cx, cy, 0);
+  mk('D-pad', new THREE.SphereGeometry(2.2, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2).scale(1, 1, -0.25), recess, cx, cy, FZ + 2.15);
+}
+const LETTERS = { smoke: { X: '#3b7bff', A: '#ff4b3e', B: '#ffcc1a', Y: '#2fd27a' }, white: { X: '#9aa0a8', A: '#9aa0a8', B: '#9aa0a8', Y: '#9aa0a8' }, blue: { X: '#c9ccff', A: '#c9ccff', B: '#c9ccff', Y: '#c9ccff' } };
+const faceLabels = {};
+[['X', 0, 7.6], ['A', 7.6, 0], ['B', 0, -7.6], ['Y', -7.6, 0]].forEach(([n, dx, dy]) => {
+  const g = new THREE.CylinderGeometry(3.9, 4.1, 2.4, 40); g.rotateX(Math.PI / 2);
+  const m = mk(n + ' button', g, keys, ABXY[0] + dx, ABXY[1] + dy, FZ + 0.9);
+  const l = mk(n + ' button', new THREE.PlaneGeometry(6, 6), label(n, 6, 6, LETTERS.smoke[n], 150), ABXY[0] + dx, ABXY[1] + dy, FZ + 2.12);
+  faceLabels[n] = l;
+});
+mk('Menu button', cyl(2.6, 1.8), keys, 0, Y(80), FZ + 0.6);
+[['Select button', -6.5, 'SELECT'], ['Start button', 6.5, 'START']].forEach(([n, x, t]) => {
+  const m = mk(n, slab((b) => rr(7.5 - 2 * b, 2.8 - 2 * b, 1.4 - b), FZ - 0.3, 1.6, 0.35), keys, x, Y(94), 0);
+  m.rotation.z = 0.5; m.position.set(x, Y(94), 0);
+  const l = mk(n, new THREE.PlaneGeometry(10, 2.5), label(t, 10, 2.5, '#8d929b', 70, '500'), x - 0.8, Y(98.4), FZ + 0.02);
+  l.rotation.z = 0.5; l.userData.print = true;
+});
+{ // analog stick in a round well, with its RGB light ring
+  const [x, y] = STICK;
+  mk('Shell', new THREE.TorusGeometry(11.2, 0.8, 10, 60), recess, x, y, FZ + 0.05);
+  var ring = mk('Stick light (RGB, 16 million colours)', new THREE.TorusGeometry(9.6, 0.9, 14, 72), S(0x000000, { emissive: 0x5dcaa5, emissiveIntensity: 1.6, roughness: 0.3, transparent: true, opacity: 0.95 }), x, y, FZ + 0.3);
+  mk('Analog stick', cyl(4.2, 5), black, x, y, FZ + 2);
+  mk('Analog stick', cyl(7.8, 2.2), keys, x, y, FZ + 5);
+  mk('Analog stick', new THREE.TorusGeometry(7.2, 0.9, 12, 48), keys, x, y, FZ + 6.1);
+}
+// speaker: slanted slots in the bottom-right corner
+for (let i = 0; i < 6; i++) {
+  const g = new THREE.PlaneGeometry(1.1, 10); const m = mk('Speaker', g, hole, 25 + i * 2.6, Y(119) + i * 0.0, FZ + 0.03);
+  m.rotation.z = 0.45;
+}
+// right edge: volume and power; left edge: the two microSD slots; bottom: ports
+const side = (name, len, y, x, mat = keys, depth = 1.6) => {
+  const m = mk(name, slab((b) => rr(2.4 - 2 * b, len - 2 * b, 1.1 - b), 0, depth, 0.4), mat, x, y, 0);
+  m.rotation.y = x > 0 ? Math.PI / 2 : -Math.PI / 2; return m;
+};
+side('Volume +', 6, Y(16), W / 2 - 0.4); side('Volume −', 6, Y(25), W / 2 - 0.4); side('Power button', 7, Y(90), W / 2 - 0.4);
+[['microSD TF1: Cartridge Shelf OS', Y(84)], ['microSD TF2: your games', Y(96)]].forEach(([n, y]) => {
+  const g = new THREE.PlaneGeometry(1.6, 12); g.rotateY(-Math.PI / 2); mk(n, g, hole, -W / 2 - 0.05, y, -1);
+});
+[['USB-C (charging, data)', 6, 9, 3.2], ['mini-HDMI (TV out)', -12, 11, 3.6], ['Headphone jack', -30, 4, 4]].forEach(([n, x, w, h]) => {
+  const g = new THREE.PlaneGeometry(w, h); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -TOP - 0.05, -1);
+});
+root.rotation.x = -0.1;
+
+// colours of the three models sold
+const COLORS = [
+  { name: 'Transparent black', swatch: '#3a3c44', shell: 0x15161a, op: 0.8, rough: 0.18, metal: 0, keys: 0x15161a, rec: 0x24262d, letters: 'smoke', inner: true, ring: true, env: 0.12 },
+  { name: 'White', swatch: '#efede8', shell: 0xefede8, op: 1, rough: 0.45, metal: 0, keys: 0xf6f6f4, rec: 0xdedcd6, letters: 'white', inner: false, ring: false, env: 1 },
+  { name: 'Indigo blue', swatch: '#3d40c8', shell: 0x15178f, op: 1, rough: 0.35, metal: 0.1, keys: 0x1a1ca0, rec: 0x101270, letters: 'blue', inner: false, ring: true, env: 0.3 },
+];
+function paint(c) {
+  shell.color.setHex(c.shell); shell.opacity = c.op; shell.transparent = c.op < 1; shell.roughness = c.rough; shell.metalness = c.metal;
+  keys.color.setHex(c.keys); recess.color.setHex(c.rec);
+  for (const m of [shell, keys, recess]) m.envMapIntensity = c.env;
+  for (const n in faceLabels) { const old = faceLabels[n].material; faceLabels[n].material = label(n, 6, 6, LETTERS[c.letters][n], 150); old.map.dispose(); old.dispose(); }
+  inner.visible = c.inner;
+  ring.userData.on = c.ring;
+  shell.needsUpdate = true;
+}
+$('colors').innerHTML = COLORS.map((c, i) => `<button type="button" data-i="${i}" aria-pressed="${i === 0}"><i style="background:${c.swatch}"></i>${esc(c.name)}</button>`).join('');
 $('colors').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  const [, c, o] = COLORS[+b.dataset.i]; shell.color.setHex(c); shell.opacity = o;
+  paint(COLORS[+b.dataset.i]);
   for (const x of $('colors').children) x.setAttribute('aria-pressed', x === b);
 });
+paint(COLORS[0]);
 
 // hover names
 const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
@@ -153,7 +221,7 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const r = renderer.domElement.getBoundingClientRect();
   mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
-  const hit = ray.intersectObjects(root.children, false)[0];
+  const hit = ray.intersectObjects(root.children, true).find((h) => h.object.visible && h.object.parent.visible && !h.object.userData.print);
   if (hit && hit.object.name !== 'Shell') { tip.textContent = hit.object.name; tip.style.display = 'block'; tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 10) + 'px'; }
   else tip.style.display = 'none';
 });
@@ -162,9 +230,13 @@ renderer.domElement.addEventListener('pointerleave', () => { tip.style.display =
 function size() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
 const ro = new ResizeObserver(size); ro.observe(stage); size();
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-let idle = 0; controls.addEventListener('start', () => { idle = -1; });
+let idle = 0, tick = 0; controls.addEventListener('start', () => { idle = -1; });
+const hue = new THREE.Color();
 renderer.setAnimationLoop(() => {
-  if (!still && idle >= 0) { idle += 1; if (idle > 30) root.rotation.y = Math.sin(idle / 240) * 0.45; }
+  tick += 1;
+  if (!still && idle >= 0) { idle += 1; if (idle > 30) root.rotation.y = Math.sin(idle / 240) * 0.5; }
+  if (ring.userData.on) { hue.setHSL(still ? 0.45 : (tick / 400) % 1, 0.85, 0.55); ring.material.emissive.copy(hue); ring.material.emissiveIntensity = 1.6; }
+  else { ring.material.emissive.setHex(0xffffff); ring.material.emissiveIntensity = 0.25; }
   controls.update(); renderer.render(scene, camera);
 });
 }

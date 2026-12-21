@@ -28,6 +28,7 @@ use wry::{WebContext, WebViewBuilder};
 /// no PC games, no file dialogs; ROMs come from ~/roms and USB sticks.
 /// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
 mod pad;
+mod wifi;
 
 static SIM_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 fn console() -> bool { cfg!(not(windows)) || SIM_ROOT.get().is_some() }
@@ -1618,6 +1619,21 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let mut body = String::new();
         let _ = req.as_reader().take(32 * 1024 * 1024).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+        // Wi-Fi settings (handhelds): can take seconds, so they run without holding the shelf's state
+        if name.starts_with("wifi-") {
+            let fake = cfg!(windows) || sim().is_some();
+            let pass = s(&body, "passphrase");
+            let r = match name {
+                "wifi-list" => wifi::list(fake),
+                "wifi-connect" => wifi::connect(fake, &s(&body, "name"), Some(pass.as_str()).filter(|p| !p.is_empty())),
+                "wifi-disconnect" => wifi::disconnect(fake),
+                "wifi-forget" => wifi::forget(fake, &s(&body, "name")),
+                _ => Err("unknown Wi-Fi action".to_string()),
+            };
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         let mut st = state.lock().unwrap();
         let (code, out) = match api(&mut st, name, &body, proxy) {
             Ok(v) => (200, v),

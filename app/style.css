@@ -616,3 +616,24 @@ body[data-theme="night"] #grid-floor {
 /* ------------------------------------------------------------ console (Raspberry Pi) build */
 body.console [data-act="add"], body.console .empty-actions { display: none; }
 body.console { cursor: none; }
+
+/* on-screen keyboard (consoles have no keyboard): Wi-Fi passwords */
+.osk { display: grid; gap: 8px; min-width: min(560px, 86vw); }
+.osk-field {
+  min-height: 40px; padding: 6px 10px; overflow-wrap: anywhere;
+  font-family: var(--term); font-size: 26px; color: var(--ink);
+  background: #000; border: 3px solid var(--accent);
+}
+.osk-caret { display: inline-block; width: 12px; height: 22px; margin-left: 2px; vertical-align: -3px; background: var(--accent); animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.osk-grid { display: grid; gap: 4px; }
+.osk-row { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px; }
+.osk-actions { grid-template-columns: 1fr 1fr 3fr 1fr 1.4fr; }
+.osk button {
+  min-height: 34px; padding: 0; font-family: var(--term); font-size: 22px; color: var(--ink);
+  background: rgba(255, 255, 255, .06); border: 2px solid var(--panel-edge); cursor: pointer;
+}
+.osk button.on { color: var(--accent); }
+.osk button.sel { background: var(--accent); border-color: var(--accent); color: #000; }
+.osk-help { font-size: 15px; color: var(--muted, #9aa); }
+@media (prefers-reduced-motion: reduce) { .osk-caret { animation: none; } }
