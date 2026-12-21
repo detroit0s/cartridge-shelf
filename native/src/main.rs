@@ -27,6 +27,8 @@ use wry::{WebContext, WebViewBuilder};
 /// The Raspberry Pi console build: no window of its own (Chromium shows the UI full screen),
 /// no PC games, no file dialogs; ROMs come from ~/roms and USB sticks.
 /// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
+mod pad;
+
 static SIM_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 fn console() -> bool { cfg!(not(windows)) || SIM_ROOT.get().is_some() }
 fn sim() -> Option<&'static PathBuf> { SIM_ROOT.get() }
@@ -1568,6 +1570,18 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         return;
     }
 
+    // /padstate/<token>?since=<n>: the handheld's own buttons (see pad.rs), long-polled by app/console-pad.js
+    if let Some(rest) = path.strip_prefix("/padstate/") {
+        if rest != token {
+            respond(req, 403, "text/plain", b"forbidden".to_vec(), "no-store");
+            return;
+        }
+        let since = req.url().split("since=").nth(1).and_then(|v| v.split('&').next()).and_then(|v| v.parse().ok()).unwrap_or(u64::MAX);
+        let body = pad::wait_json(since);
+        respond(req, 200, "application/json", body.into_bytes(), "no-store");
+        return;
+    }
+
     // /store/<token>/<area>/<file>: player data on disk (save states, screenshots, player settings).
     // GET reads, POST writes the raw body, DELETE removes.
     if let Some(rest) = path.strip_prefix("/store/") {
@@ -1662,6 +1676,7 @@ fn window_icon() -> Option<Icon> {
 }
 
 fn main() {
+    pad::start();
     let root = find_root();
     // `--console-sim`: the Raspberry Pi console, simulated on this PC (its own games, sticks and saves)
     if std::env::args().any(|a| a == "--console-sim") {

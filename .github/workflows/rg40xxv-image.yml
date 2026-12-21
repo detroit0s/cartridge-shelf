@@ -23,6 +23,12 @@ jobs:
             squashfs-tools dosfstools e2fsprogs xz-utils debian-archive-keyring
           df -h / /mnt
 
+      - name: Controls test (virtual gamepad, x86 build of the backend)
+        run: |
+          sudo apt-get install -y python3-evdev
+          (cd native && cargo build --release)
+          sudo bash rg40xxv/test-pad.sh native/target/release/cartridge-shelf
+
       - name: Cartridge Shelf backend (arm64)
         working-directory: native
         env:
