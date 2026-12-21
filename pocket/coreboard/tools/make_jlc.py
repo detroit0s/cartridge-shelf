@@ -2,7 +2,7 @@
 
 Only the parts JLCPCB solders are listed (all on the front). Hand-soldered parts (module, slot, microSD,
 switches, battery socket) and plain pads are left out. LCSC numbers were checked on JLCPCB's parts library
-on 2026-12-20 (stock changes: JLCPCB's order page shows current stock).
+on 2026-12-20/21 (stock changes: JLCPCB's order page shows current stock).
 Run with KiCad's Python from pocket/coreboard.
 """
 import csv, os
@@ -20,17 +20,18 @@ LCSC = {
     ("B5819WS", "SOD-323"): "C64886", ("Newhaven NHD-3.5-640480EF-MSXP panel", "FH12-40S"): "C202114",
     ("Charge (red)", "LED_0603"): "C2286",
     ("10u", "NR-30xx"): "C111942", ("1.5u", "NR-30xx"): "C7497056", ("4.7u", "NR-30xx"): "C7427089",
-    ("1k", "R_0402"): "C11702", ("10k", "R_0402"): "C25744", ("100k", "R_0402"): "C25741", ("1.78k", "R_0402"): "C113478",
-    ("22", "R_0402"): "C25092", ("1.2k", "R_0402"): "C25862", ("0", "R_0402"): "C17168", ("4.99", "R_0402"): "C25122",
+    ("1k", "R_0402"): "C11702", ("10k", "R_0402"): "C25744", ("100k", "R_0402"): "C25741", 
+    ("22", "R_0402"): "C25092", ("1.2k", "R_0402"): "C25862", ("0", "R_0402"): "C17168", 
     ("75k", "R_0402"): "C25798", ("4.7k", "R_0402"): "C25900", ("47k", "R_0402"): "C25792", ("100", "R_0402"): "C25076",
     ("2N7002", "SOT-23"): "C8545", ("Si2301", "SOT-23"): "C10487",
     ("TLV75530PDBVR", "SOT-23-5"): "C507268", ("MT3608", "SOT-23-6"): "C84817", ("TPS61165DBVR", "SOT-23-6"): "C58756",
-    ("USBLC6-2SC6", "SOT-23-6"): "C7519", ("SN74LVC1T45DBVR", "SOT-23-6"): "C7843",
-    ("Boot", "PTS810"): "C116501", ("Reset", "PTS810"): "C116501",
+    ("SRV05-4", "SOT-23-6"): "C7420376", ("SN74LVC1T45DBVR", "SOT-23-6"): "C7843",
+    ("Boot", "TS-1187A"): "C318884", ("Reset", "TS-1187A"): "C318884",
+    ("1.8k", "R_0603"): "C4177", ("5.1", "R_0603"): "C25197", ("MAX98357AETE+T", "TQFN-16"): "C910544",
     ("MAX17048G+T10", "TDFN-8"): "C2682616", ("PCAL6416APWR", "TSSOP-24"): "C2652299",
     ("SN74LVC8T245PWR", "TSSOP-24"): "C27643", ("BQ24074RGTR", "VQFN-16"): "C54313", ("TPS63001DRCR", "DRC0010J"): "C28060",
 }
-HAND = ("PinHeader", "TestPoint", "Waveshare", "Cartridge_Slot", "microSD", "SW_Slide", "B2B-PH-K")
+HAND = ("PinHeader", "TestPoint", "Waveshare", "Cartridge_Slot", "microSD", "SW_Slide", "B2B-PH-K", "SpeakerPads")
 
 b = pcbnew.LoadBoard(os.path.join(PRJ, "pocket_coreboard.kicad_pcb"))
 origin = b.GetDesignSettings().GetAuxOrigin()

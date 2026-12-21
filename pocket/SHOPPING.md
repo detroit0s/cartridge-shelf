@@ -1,44 +1,60 @@
 # Cartridge Pocket mini: shopping list
 
-Prices and stock as seen on 2026-12-20; check before ordering. Nothing here has been ordered.
+Prices and stock as seen on 2026-12-20/21; check before ordering. Nothing here has been ordered.
 
-## Hand-wired prototype (P1): the order plan (5 shops)
+## Hand-wired prototype (P1): the order plan (cheaper version, 2026-12-21)
 
-Prices read from the product pages on 2026-12-20 (incl. VAT, delivered to Germany). Nothing has been ordered: you
-check out each order yourself.
+Nothing has been ordered: you check out each order yourself. Prices are from the product pages on 2026-12-20/21;
+the JLCPCB assembly price is an estimate until the files are uploaded.
 
-| Order | Shop | What | Total | Shipping |
+What changed from the 5-shop plan, with the same features and performance:
+- the speaker amp chip (MAX98357A) is now **on the core board**, so no amp module to buy or wire;
+- 4 parts on the core board swapped for no-fee JLCPCB parts (Reset/Boot buttons, the 1.8k charge resistor,
+  the 5.1 ohm backlight resistor, the USB protection chip): 14 "Extended" part types instead of 17;
+- the **USB-C board and the button perfboard are our own boards**, made in the same JLCPCB order
+  (bare, you solder them: no extra assembly fee);
+- all loose parts come from **LCSC**, shipped in the **same parcel** as the boards.
+
+| Order | Shop | What | Price | Shipping |
 |---|---|---|---|---|
-| 1 | [JLCPCB](https://jlcpcb.com/) | Core board: 5 made, 2 assembled. Upload `coreboard/fab/*` and follow `coreboard/ORDERING.md` | boards US$13.10 + assembly ~US$85–100 (est.) | US$5.50 |
-| 2 | [DigiKey.de](https://www.digikey.de/) | Everything small, in one order: upload `orders/digikey_cart.csv` (see below) | **€91.30** | **free** (from €75) |
+| 1 | [JLCPCB](https://jlcpcb.com/) | Core board (5 made, 2 assembled) + USB-C board (5) + perfboard (5). Follow `coreboard/ORDERING.md` | boards US$13.10 + ~US$2 + ~US$2, assembly ~US$75–90 (est.) | one parcel with order 2 |
+| 2 | [LCSC](https://www.lcsc.com/) | Loose parts: upload `orders/lcsc_cart.csv` (below) | ~US$16 | combined with order 1 |
 | 3 | [Waveshare](https://www.waveshare.com/esp32-p4-module.htm) | ESP32-P4-Module, 16 MB, no IPEX | US$11.49 | at checkout |
 | 4 | [Silent Modding](https://www.silentmodding.com/en/game-boy-classic-cartridge-reader.html) | Cartridge port, Game Boy Classic (DMG-01) | €9.99 | €6.95 |
 | 5 | [Ampul](https://www.ampul.eu/en/battery/4157-li-pol-battery-1500mah-37v-803450) | LiPo 803450 1500 mAh, bare wires | €9.22 | from €5.02 |
+| (screen) | [DigiKey](https://www.digikey.de/) or RS | Newhaven NHD-3.5-640480EF-MSXP | €29.58 | ~€54 delivered either way (2026-12-20) |
 
-**Total: about €225–250**, of which the core board order ~€90–110 (assembly fee shown after upload).
+**Total without the screen: about €155–175** (estimate; the JLCPCB assembly quote and the combined shipping decide).
 
-### DigiKey order (`orders/digikey_cart.csv`)
+### Combining the JLCPCB and LCSC parcels (LCSC's own rule)
 
-| Qty | DigiKey part | What | Price each (incl. VAT) |
+From [LCSC's help page](https://www.lcsc.com/faqs/notice/combine-lcsc-jlcpcb-orders):
+1. On JLCPCB, use **LCSC's Hong Kong warehouse as the delivery address** (with your own name). It can't be changed
+   after checkout. Use the same account and currency on both sites.
+2. Then check out the LCSC cart and choose **combine with the JLCPCB order**.
+3. LCSC ships everything together and recalculates the shipping for the total weight; any difference is billed after.
+   Import VAT is paid on delivery.
+
+### LCSC order (`orders/lcsc_cart.csv`)
+
+| Qty | LCSC | What | Price (2026-12-21) |
 |---|---|---|---|
-| 1 | 757-NHD-3.5-640480EF-MSXP-ND | Newhaven 3.5" screen | €29.58 |
-| 1 | 2223-CMS-2003-058SP-ND | Same Sky 20 mm speaker | €2.64 |
-| 20 | SW400-ND | Omron B3F-1000 push button, 6 × 6 × 4.3 mm (10 + 10 spare) | €0.33 |
-| 2 | SW1049-ND | Omron B3F-3100 right-angle push button (shoulders) | €0.62 |
-| 2 | CKN9565-ND | C&K OS102011MS2QN1 slide switch (power + cartridge type) | €0.93 |
-| 3 | 455-1704-ND | JST B2B-PH-K-S battery socket | €0.13 |
-| 3 | 1528-2617-ND | Adafruit 3814 JST-PH 2-pin cable (solder the battery's bare wires to one: then it plugs in) | — |
-| 1 | 1528-1696-ND | Adafruit 3006 MAX98357A speaker amp | €6.51 |
-| 1 | 1528-2873-ND | Adafruit 4090 USB-C breakout (20.4 × 14.2 mm; replaces the Pololu, checked in the 3D model) | €3.22 |
-| 2 | 4526-PR2H1-ND | BusBoard PR2H1 perfboard 80 × 50 mm (1 + 1 spare; holes paired in 2s, fine for the buttons) | €7.59 |
-| 1 each | 1528-1733-ND, -3164-ND, -1735-ND, -1737-ND | 30 AWG silicone wire, 15 m: red, black, yellow, white | €5.41 |
+| 10 | C93157 | Omron B3F-1000 push button, 6 × 6 × 4.3 mm (9 + 1 spare) | US$0.98 |
+| 20 | C2837541 | Kinghelm right-angle push button, 6 × 6 mm (shoulders; sold in 20s) | US$0.58 |
+| 4 | C221829 | C&K OS102011MS2QN1 slide switch (power + cartridge type, + 2 spare) | ~US$4.22 |
+| 2 | C28642279 | Speaker 20 mm, 8 Ω, 1 W (+1 spare): solder 2 wires to its contacts | ~US$1.62 |
+| 1 | C6544414 | 30 AWG wire-wrap wire, mixed colours | US$6.58 |
+| 2 | C2919653 | Kinghelm USB-C, all through-hole (+1 spare) | ~US$1.60 |
+| 100 | C27834 | 5.1k resistor 0805 (2 needed; sold in 100s) | US$0.27 |
 
-At [digikey.de](https://www.digikey.de/), open the cart, choose **"Upload a list"** (BOM/cart upload), and upload the CSV.
-The spares and the cables/white wire make the order pass €75 for free shipping; if the cart shows you are already above
-€75 without them, you can remove them.
+The spares bring the order over US$15, which avoids LCSC's US$3 small-order fee for about the same money.
+In LCSC's cart use **"BOM tool / Upload BOM"** with the CSV, or add the parts by number.
 
-**No longer needed:** Reichelt, Eckstein, BerryBase (everything moved into the DigiKey order), Pololu, Retromodding
-(button tops: print your own on the A1 mini), Electrokit (doesn't deliver to Germany).
+**The battery:** LCSC has no ready-made JST-PH cable, so the Ampul battery's bare wires are soldered straight to the
+core board's battery pads (J4: + and −). Tape the bare ends while you work: a LiPo must never be shorted.
+
+**No longer needed:** DigiKey (except for the screen), Reichelt, Eckstein, BerryBase, Adafruit amp and USB-C boards,
+Pololu, Retromodding (print the button tops on the A1 mini), Electrokit (doesn't deliver to Germany).
 
 ## Earlier option: dev board for software tests
 

@@ -3,7 +3,7 @@
 The hand-wired prototype (P1) has one ordered board: this one. It carries the Waveshare ESP32-P4-Module and
 everything that cannot be hand-wired (screen connector and its supplies, small QFN chips, level translators),
 plus solder pads for the parts you wire yourself: buttons, cartridge slot ribbon, battery plug, USB-C breakout,
-power switch, speaker-amp module.
+power switch, speaker.
 
 Circuits are the ones checked against datasheets for the final Pocket (../../kicad/tools/gen_schematic.py),
 with the bare ESP32-P4 replaced by the module. Run with KiCad's Python from this folder:
@@ -112,8 +112,8 @@ for v in ("22u", "10u", "100n", "100n"):
     C(mcu, v, "+3V3")
 R(mcu, "10k", "+3V3", "CHIP_PU", "Module enable pull-up (the module has its own RC; CHECK, fit if needed)")
 C(mcu, "1u", "CHIP_PU")
-mcu.add(Part(ref("SW"), "Switch", "SW_Push", "Reset", {1: "CHIP_PU", 2: "GND"}, "Button_Switch_SMD:SW_SPST_PTS810"))
-mcu.add(Part(ref("SW"), "Switch", "SW_Push", "Boot", {1: "BOOT", 2: "GND"}, "Button_Switch_SMD:SW_SPST_PTS810"))
+mcu.add(Part(ref("SW"), "Switch", "SW_Push", "Reset", {1: "CHIP_PU", 2: "GND"}, "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A"))
+mcu.add(Part(ref("SW"), "Switch", "SW_Push", "Boot", {1: "BOOT", 2: "GND"}, "Button_Switch_SMD:SW_Push_1P1T_XKB_TS-1187A"))
 R(mcu, "10k", "+3V3", "BOOT", "GPIO35 strap: high = boot from flash")
 R(mcu, "22", "USB_DP", "P4_USB_DP", "USB serial/JTAG; 0 ohm also fine")
 R(mcu, "22", "USB_DN", "P4_USB_DN")
@@ -143,22 +143,23 @@ mcu.add(Part(ref("U"), "Driver_LED", "TPS61165DBV", "TPS61165DBVR", {1: "SYS", 2
 L(mcu, "10u", "SYS", "BL_SW", "Isat >= 1 A")
 D(mcu, "B5819WS", "BL_SW", "LEDA", "40 V 1 A Schottky")
 C(mcu, "1u", "LEDA", fp=FP_C6, note="50 V"); C(mcu, "220n", "BL_COMP"); C(mcu, "4.7u", "SYS")
-R(mcu, "4.99", "BL_FB", "GND", "40 mA"); R(mcu, "0", "LEDK", "BL_FB")
+R(mcu, "5.1", "BL_FB", "GND", "39 mA (0.2 V / 5.1); 0603 = no-fee part", fp="Resistor_SMD:R_0603_1608Metric"); R(mcu, "0", "LEDK", "BL_FB")
 
 # ------------------------------------------------------------ sheet: power
 pwr = Sheet("power", "power.kicad_sch", "Power - USB pads, charger, 3.3 V, gauge, battery plug, power switch pads")
-PADS(pwr, ["VBUS", "USB_DP", "USB_DN", "GND"], "USB-C breakout (Pololu usb07b): VBUS, D+, D-, GND")
-pwr.add(Part(ref("U"), "Power_Protection", "USBLC6-2SC6", "USBLC6-2SC6", {1: "USB_DP", 2: "GND", 3: "USB_DN", 4: "USB_DN", 5: "VBUS", 6: "USB_DP"}))
+PADS(pwr, ["VBUS", "USB_DP", "USB_DN", "GND"], "USB-C board pads: VBUS, D+, D-, GND")
+pwr.add(Part(ref("U"), "Power_Protection", "USBLC6-2SC6", "SRV05-4", {1: "USB_DP", 2: "GND", 3: "USB_DN", 4: "USB_DN", 5: "VBUS", 6: "USB_DP"},
+             note="SRV05-4 (no-fee): 1 I/O1, 2 GND, 3 I/O2, 4 I/O3, 5 VCC, 6 I/O4 -> same nets as a USBLC6"))
 pwr.add(Part(ref("U"), "Battery_Management", "BQ24074RGT", "BQ24074RGTR", {
     1: "CHG_TS", 2: "BAT", 3: "BAT", 4: "GND", 5: "+3V3", 6: "GND", 7: "CHG_nPGOOD", 8: "GND",
     9: "CHG_nCHG", 10: "SYS", 11: "SYS", 12: "CHG_ILIM", 13: "VBUS", 14: "CHG_TMR", 15: "CHG_ITERM",
     16: "CHG_ISET", 17: "GND"}, note="Charger with power path, EN2=1/EN1=0 (ILIM sets input limit)"))
 C(pwr, "1u", "VBUS"); C(pwr, "10u", "VBUS"); C(pwr, "4.7u", "SYS"); C(pwr, "22u", "SYS"); C(pwr, "4.7u", "BAT")
-R(pwr, "1.78k", "CHG_ISET", "GND", "Fast charge 500 mA (890 / 1.78k) = 0.33 C for the 1500 mAh cell")
+R(pwr, "1.8k", "CHG_ISET", "GND", "Fast charge 494 mA (890 / 1.8k) = 0.33 C for the 1500 mAh cell; 0603 = no-fee part", fp="Resistor_SMD:R_0603_1608Metric")
 R(pwr, "1.2k", "CHG_ILIM", "GND", "Input limit 1.34 A (1610 / 1.2k)")
 R(pwr, "10k", "CHG_TS", "GND", "Battery without NTC: fixed 10k (datasheet)")
 R(pwr, "47k", "CHG_TMR", "GND", "Safety timers")
-R(pwr, "4.7k", "CHG_ITERM", "GND", "Ends at ~10% (0.03 x 4.7k / 1.78k = 79 mA)")
+R(pwr, "4.7k", "CHG_ITERM", "GND", "Ends at ~10% (0.03 x 4.7k / 1.8k = 78 mA)")
 R(pwr, "10k", "+3V3", "CHG_nPGOOD"); LED(pwr, "Charge (red)", "CHG_LED_A", "CHG_nCHG"); R(pwr, "1k", "SYS", "CHG_LED_A")
 pwr.add(Part(ref("J"), "Connector", "Conn_01x02_Socket", "Battery plug (JST-PH 2-pin)", {1: "BAT", 2: "GND"},
              "Connector_JST:JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", "Through-hole, on the back, soldered by you. CHECK the battery's wire order before plugging in"))
@@ -240,8 +241,16 @@ BTN_NETS = ["BTN_UP", "BTN_DOWN", "BTN_LEFT", "BTN_RIGHT", "BTN_A", "BTN_B", "BT
 ctl.add(Part(ref("J"), "Connector_Generic", "Conn_02x06_Odd_Even", "Button pads: 11 buttons + common ground",
              {i + 1: n for i, n in enumerate(BTN_NETS)}, "Connector_PinHeader_2.54mm:PinHeader_2x06_P2.54mm_Vertical",
              "Each push button between its pad and GND (pull-ups inside the expander)"))
-PADS(ctl, ["SYS", "GND", "I2S_BCLK", "I2S_LRCLK", "I2S_DOUT"], "Amp module pads (Adafruit MAX98357A): VIN, GND, BCLK, LRC, DIN",
-     "SD and GAIN left open on the module: (L+R)/2, 9 dB")
+ctl.add(Part(ref("J"), "Connector_Generic", "Conn_01x02", "Speaker pads: +, -", {1: "SPK_P", 2: "SPK_N"},
+             "Core:SpeakerPads_SMD_1x02_P2.5mm", "Wire the 20 mm speaker straight here (bridge-tied output, no ground)"))
+# speaker amp on the board (same chip and circuit as the final Pocket; refs added last so the others don't change)
+ctl.add(Part(ref("U"), "Audio", "MAX98357A", "MAX98357AETE+T", {
+    1: "I2S_DOUT", 2: None, 3: "GND", 4: "AMP_SDMODE", 5: None, 6: None, 7: "SYS", 8: "SYS",
+    9: "SPK_P", 10: "SPK_N", 11: "GND", 12: None, 13: None, 14: "I2S_LRCLK", 15: "GND", 16: "I2S_BCLK", 17: "GND"},
+    "Package_DFN_QFN:TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm",
+    "Mono speaker amp straight from the battery, left channel. GAIN_SLOT open = 9 dB. Always enabled (mutes itself without BCLK)"))
+C(ctl, "10u", "SYS"); C(ctl, "100n", "SYS")
+R(ctl, "100k", "+3V3", "AMP_SDMODE", "With the 100k inside: 1.6 V on SD_MODE (> 1.4 V) = left channel. Firmware sends mono on both")
 
 write_symbol_lib(os.path.join(OUT, SYM_LIB + ".kicad_sym"), SYMS + [slot_sym])
 root_parts = []

@@ -235,31 +235,29 @@ function buildPocket(THREE, opts = {}) {
     box('Switch lever (pokes through the slot: GB / GBA)', 2, 1.6, 2.4, black, sw.x - 1.8, sw.y, wb - .4, 'board');
     box('Printed switch pocket (part of the back shell)', 12, 5.4, 1.2, shell, sw.x, sw.y, wb + 4.8, 'back');
     [-2.54, 0, 2.54].forEach((dx, i) => wire([[sw.x + dx, sw.y + 1.9, wb + 3.5], [sw.x + dx * .8, sw.y + 2.6, (wb + cbk) / 2], [sw.x + dx, sw.y, cbk - .2]], [0xd63a3a, 0xe0b030, 0x222222][i], .22, 'Cartridge-type switch wire ' + (i + 1))); }
-  const padUSB = at('USB-C breakout'), padAmp = at('Amp module pads'), padBtn = at('Button pads'), padPwr = at('Power slide switch'), plug = at('Battery plug');
+  const padUSB = at('USB-C board pads'), padSpk = at('Speaker pads'), padBtn = at('Button pads'), padPwr = at('Power slide switch'), plug = at('Battery plug');
   // cartridge slot soldered onto the core board (as on the final Pocket)
   box('Cartridge slot, original Game Boy style (Silent Modding; size from footprint)', 62, 9, cbk - (CZ - 4), black, 0, 21.5, (cbk + CZ - 4) / 2, 'board');
   { const b = []; for (let i = 0; i < 32; i++) b.push([.6, 9.4, .3, -23.25 + i * 1.5, 21.5, CZ + 1.5]); merged(b, 'Cartridge connector pins', gold, 'board'); }
-  // button perfboard (cut to 74 x 34 mm) with 6 x 6 x 4.3 mm push buttons under the real button tops
+  // button perfboard (74 x 34 mm, ordered with the core board) with 6 x 6 x 4.3 mm push buttons under the real button tops
   const pz = ZF - 9.4;
-  box('Button perfboard 74 x 34 mm (Electrokit FR2, cut)', 74, 34, 1.6, perf, 0, -33, pz, 'board');
+  box('Button perfboard 74 x 34 mm (ordered with the core board)', 74, 34, 1.6, perf, 0, -33, pz, 'board');
   const tact = (x, y, n) => { box(n + ' push button 6 x 6 x 4.3', 6, 6, 3.4, black, x, y, pz + .8 + 1.7, 'board'); const g = new THREE.CylinderGeometry(1.75, 1.75, .9, 16); g.rotateX(Math.PI / 2); mk(n + ' push button stem', g, S('stem', 0x111111), x, y, pz + .8 + 3.85, 'board', inner); };
   [['Up', 0, 8], ['Down', 0, -8], ['Left', -8, 0], ['Right', 8, 0]].forEach(([n, dx, dy]) => tact(DP[0] + dx, DP[1] + dy, n));
   AB.forEach(([x, y, n]) => tact(x, y, n)); SS.forEach(([x, y, n]) => tact(x, y, n)); tact(MENU[0], MENU[1], 'Menu');
-  { const g = new THREE.CylinderGeometry(10, 10, 3, 40); g.rotateX(Math.PI / 2); mk('Speaker Same Sky CMS-2003 (20 mm, 3 mm)', g, black, 22, -44, ZF - 7.0, 'board', inner); }
+  { const g = new THREE.CylinderGeometry(10, 10, 3, 40); g.rotateX(Math.PI / 2); mk('Speaker 20 mm, 8 ohm (Dragonstate HDK-2008AA, LCSC)', g, black, 22, -44, ZF - 7.0, 'board', inner); }
   wire([[-2, -16.5, pz - 1], [-2, -14.6, cbk - 1.6], [padBtn.x, padBtn.y - 3, cbk - 1], [padBtn.x, padBtn.y, cbk - .2]], 0x8d8fa0, .45, 'Button wires (11 + ground) -> button pads');
   // behind the perfboard
-  box('LiPo battery 1500 mAh, 50 x 35 x 8 mm, JST-PH plug (Electrokit)', 50, 35, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -30.5, pz - .8 - 4.1, 'battery');
+  box('LiPo battery 1500 mAh, 50 x 35 x 8 mm (Ampul 803450, bare wires)', 50, 35, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -30.5, pz - .8 - 4.1, 'battery');
   mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -30.5, pz - .8 - 8.15, 'battery').rotation.y = Math.PI;
-  box('Speaker amp Adafruit MAX98357A (19.4 x 17.8 x 3)', 17.8, 19.4, 3, red, 26, -33, pz - .8 - 1.6, 'board'); label('MAX98357A', 14, 3.5, 26, -33, pz - .8 - 3.13);
-  box('USB-C breakout Adafruit 4090 (20.4 x 14.2 x 5)', 20.4, 14.2, 5, S('adafruit', 0x1d2f6b, { roughness: .6 }), 0, -H / 2 + 1.6 + 7.1 - .2, ZF - 12.9, 'board');
-  box('Power slide switch (Electrokit 10 x 6.5 x 2.5)', 2.5, 10, 6.5, blue, -W / 2 + 1.6 + 1.3, 47, ZF - 9, 'board');
-  [-1, 1].forEach(s => box('Shoulder push button, right-angle 6 x 6 x 4.3', 6, 4.3, 6, black, s * 33, H / 2 - 5.5, -ZF + 5, 'board'));
+  box('USB-C board (ordered with the core board, through-hole USB-C, 20.4 x 14.2 x 5)', 20.4, 14.2, 5, S('pcb', 0x1f5a35, { roughness: .6 }), 0, -H / 2 + 1.6 + 7.1 - .2, ZF - 12.9, 'board');
+  box('Power slide switch (C&K OS102011)', 2.5, 10, 6.5, blue, -W / 2 + 1.6 + 1.3, 47, ZF - 9, 'board');
+  [-1, 1].forEach(s => box('Shoulder push button, right-angle 6 x 6 (Kinghelm KH-6X6X5H)', 6, 4.3, 6, black, s * 33, H / 2 - 5.5, -ZF + 5, 'board'));
   // wires (30 AWG) along the edges
-  wire([[-1, -12.3, pz - 4.5], [6, -12.2, ZF - 13], [plug.x - 1, plug.y - 2.4, cbk - 6.6]], 0xd63a3a, .35, 'Battery lead + (to the PH plug)');
-  wire([[-2.5, -12.3, pz - 5.5], [7, -12.2, ZF - 13.8], [plug.x + 1, plug.y - 2.4, cbk - 6.6]], 0x222222, .35, 'Battery lead - (to the PH plug)');
+  wire([[-1, -12.3, pz - 4.5], [6, -12.2, ZF - 13], [plug.x - 1, plug.y - 2.4, cbk - 6.6]], 0xd63a3a, .35, 'Battery lead + (soldered to the battery pads)');
+  wire([[-2.5, -12.3, pz - 5.5], [7, -12.2, ZF - 13.8], [plug.x + 1, plug.y - 2.4, cbk - 6.6]], 0x222222, .35, 'Battery lead - (soldered to the battery pads)');
   wire([[11, -54, ZF - 12.9], [30, -58, ZF - 12.6], [37.4, -48, ZF - 12.6], [37.6, -16, ZF - 12], [padUSB.x, padUSB.y - 2, cbk - .8], [padUSB.x, padUSB.y, cbk - .2]], 0x3b7dd8, .3, 'USB VBUS / D+ / D- / GND -> USB pads');
-  wire([[35.4, -33, pz - 1.6], [37.2, -22, ZF - 11.5], [37, -15.4, ZF - 11], [padAmp.x, padAmp.y - 1.5, cbk - .8], [padAmp.x, padAmp.y, cbk - .2]], 0x2fa36b, .25, 'I2S sound + power: amp pads -> amp module');
-  wire([[31, -44, ZF - 7.5], [36.6, -44, ZF - 8.2], [37.6, -41, pz - 1], [36.2, -38, pz - 2]], 0x222222, .22, 'Speaker wires (round the perfboard edge)');
+  wire([[31, -44, ZF - 7.5], [36.6, -44, ZF - 7.5], [37, -18, ZF - 7], [24, -15, cbf + 1.2], [padSpk.x, padSpk.y - 1.5, cbf + .8], [padSpk.x, padSpk.y, cbf + .2]], 0x222222, .22, 'Speaker wires -> speaker pads (the amp is on the core board)');
   wire([[-W / 2 + 4.2, 44, ZF - 9.6], [-37.3, 20, ZF - 11], [-12, 16, ZF - 9.5], [padPwr.x, padPwr.y, cbk - .2]], 0xe0b030, .25, 'Power switch wires -> power pads');
   [-1, 1].forEach(s => wire([[s * 33, H / 2 - 8.5, -ZF + 5], [s * 37.6, 40, -ZF + 5], [s * 37.6, -6, ZF - 12], [s * 8, -6, ZF - 12], [padBtn.x + s * 4, padBtn.y - 2, cbk - 1], [padBtn.x, padBtn.y, cbk - .2]], 0xe0b030, .22, 'Shoulder wires -> button pads'));
   }
