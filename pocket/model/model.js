@@ -121,17 +121,19 @@ function buildPocket(THREE, opts = {}) {
   mk('Cartridge slot', new THREE.PlaneGeometry(59, 9.2), hole, 0, H / 2 + .02, CZ, 'back').rotation.x = -Math.PI / 2;
   { const s = rr(61.4, 11.4, 2.5); s.holes.push(rr(59, 9.2, 1.5, new THREE.Path())); const g = plate(s, 0, .6); g.rotateX(-Math.PI / 2); mk('Cartridge slot bezel', g, button, 0, H / 2 - .3, CZ, 'back'); }
   [[-1, 'L shoulder button'], [1, 'R shoulder button']].forEach(([s, n]) => {
-    const g = plate(rr(7, 6, 2.6), 0, 3.2, .8); g.rotateX(-Math.PI / 2); mk(n, g, button, s * 35, H / 2 - 2.2, -ZF + 4, 'controls');
+    const g = plate(rr(7, 6, 2.6), 0, 3.2, .8); g.rotateX(-Math.PI / 2); mk(n, g, button, s * (PROTO ? 34 : 35), H / 2 - 2.2, -ZF + 4, 'controls');
     mk(n.split(' ')[0] + ' print', new THREE.PlaneGeometry(4, 2.4), printMat(textCanvas(n[0], 4, 2.4, 'rgba(60,62,68,.8)')), s * 33, H / 2 - 9, -ZF - .02, 'back').rotation.y = Math.PI;
   });
-  { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 47, 0, 'controls'); }
+  if (PROTO) { box('Power switch lever (through a 5 x 2.6 mm slot)', 3.3, 1.3, 2, black, -W / 2 + .2, 46.5, .5, 'controls', root);
+    const g = new THREE.ExtrudeGeometry(rr(2.6, 5, 1), { depth: .3, bevelEnabled: false }); g.rotateY(-Math.PI / 2); mk('Power switch slot', g, hole, -W / 2 - .05, 46.5, .5, 'back'); }
+  else { const g = plate(rr(3.4, 9, 1.4), 0, 2, .5); g.rotateY(-Math.PI / 2); mk('Power button', g, accent, -W / 2 + .4, 47, 0, 'controls'); }
   (PROTO ? [['USB-C (charging + programming)', 0, 9.4, 3.4, 1.6]] : [['USB-C (charging)', 0, 9.4, 3.4, 1.6], ['microSD slot', -17, 12, 1.6, .5]]).forEach(([n, x, w, h, r]) => {
-    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, PROTO ? ZF - 12.9 : ZB + .5, 'back'); });
-  if (PROTO) { const g = new THREE.ExtrudeGeometry(rr(12, 1.6, .5), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 2); mk('microSD slot (right side)', g, hole, W / 2 + .05, 3, ZF - 8.3, 'back'); }
+    const g = new THREE.ExtrudeGeometry(rr(w, h, r), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); mk(n, g, hole, x, -H / 2 - .05, PROTO ? ZF - 12.17 : ZB + .5, 'back'); });
+  if (PROTO) { const g = new THREE.ExtrudeGeometry(rr(16.3, 1.8, .5), { depth: .3, bevelEnabled: false }); g.rotateX(Math.PI / 2); g.rotateZ(Math.PI / 2); mk('microSD slot (right side)', g, hole, W / 2 + .05, 2.95, ZF - 8.3, 'back'); }
   // back: logo, label, screws
   mk('Back logo print', new THREE.PlaneGeometry(40, 6), printMat(textCanvas('CARTRIDGE', 40, 6, 'rgba(70,72,78,.7)', '800')), 0, 10, -ZF - .02, 'back').rotation.y = Math.PI;
   mk('Label print', new THREE.PlaneGeometry(46, 3), printMat(textCanvas(PROTO ? 'POCKET MINI  ·  PROTOTYPE P1  ·  3.7 V 1500 mAh' : 'POCKET MINI  ·  MODEL CP-0  ·  3.7 V 2000 mAh', 46, 3, 'rgba(70,72,78,.65)', '600')), 0, -40, -ZF - .02, 'back').rotation.y = Math.PI;
-  [[-31, 54], [31, 54], [-31, -56], [31, -56]].forEach(([x, y]) => {
+  (PROTO ? [[-36.6, 53.6], [36.6, 53.6], [-31, -57], [31, -57]] : [[-31, 54], [31, 54], [-31, -56], [31, -56]]).forEach(([x, y]) => {
     const g = new THREE.CircleGeometry(1.6, 20); mk('Screw', g, metal, x, y, -ZF - .03, 'back').rotation.y = Math.PI; });
 
   // ---- inside --------------------------------------------------------------------
@@ -227,14 +229,14 @@ function buildPocket(THREE, opts = {}) {
     } }
   const at = v => LAY.find(p => p.value.startsWith(v)) || { x: 0, y: 0 };
   // cartridge-type slide switch mounted on the back shell, lever through a slot, 3 wires to its holes on the board
-  { const sw = at('Cartridge type switch'), wb = -ZF + 1.6;           // inner face of the back wall
+  { const sw0 = at('Cartridge type switch'), sw = { x: sw0.x, y: sw0.y - 1.5 }, wb = -ZF + 1.6;   // inner face of the back wall; pocket clear of the slot
     const g = new THREE.ExtrudeGeometry(rr(6.4, 2.6, 1.2), { depth: .3, bevelEnabled: false });
     mk('Slot in the back shell for the cartridge-type switch', g, hole, sw.x, sw.y, -ZF - .05, 'back').rotation.y = Math.PI;
     mk('Back print: GB 5V / GBA 3.3V', new THREE.PlaneGeometry(14, 2.4), printMat(textCanvas('GB  5V  |  GBA  3.3V', 14, 2.4, 'rgba(60,62,68,.8)')), sw.x, sw.y - 3.4, -ZF - .02, 'back').rotation.y = Math.PI;
-    box('Cartridge-type slide switch (ESP1010, 10 x 6.5 x 2.5), in a pocket on the back shell', 10, 3.4, 4.2, blue, sw.x, sw.y, wb + 2.1, 'board');
-    box('Switch lever (pokes through the slot: GB / GBA)', 2, 1.6, 2.4, black, sw.x - 1.8, sw.y, wb - .4, 'board');
-    box('Printed switch pocket (part of the back shell)', 12, 5.4, 1.2, shell, sw.x, sw.y, wb + 4.8, 'back');
-    [-2.54, 0, 2.54].forEach((dx, i) => wire([[sw.x + dx, sw.y + 1.9, wb + 3.5], [sw.x + dx * .8, sw.y + 2.6, (wb + cbk) / 2], [sw.x + dx, sw.y, cbk - .2]], [0xd63a3a, 0xe0b030, 0x222222][i], .22, 'Cartridge-type switch wire ' + (i + 1))); }
+    box('Cartridge-type slide switch (C&K OS102011, 8.6 x 4.3 x 4.7), in a pocket on the back shell', 8.6, 4.3, 4.7, blue, sw.x, sw.y, wb + 1.5 + 2.35, 'board');
+    box('Switch lever (pokes through the slot: GB / GBA)', 1.3, 2, 4, black, sw.x - 1, sw.y, wb + 1.5 - 2, 'board');
+    { const s = rr(11.3, 7, 1); s.holes.push(rr(8.9, 4.6, .4, new THREE.Path())); mk('Printed switch pocket (part of the back shell)', plate(s, wb, 4.7), shell, sw.x, sw.y, 0, 'back'); }
+    [-2.54, 0, 2.54].forEach((dx, i) => wire([[sw.x + dx, sw.y, wb + 6.3], [sw.x + dx * .8, sw.y + 1.2, (wb + cbk) / 2 + 2], [sw0.x + dx, sw0.y, cbk - .2]], [0xd63a3a, 0xe0b030, 0x222222][i], .22, 'Cartridge-type switch wire ' + (i + 1))); }
   const padUSB = at('USB-C board pads'), padSpk = at('Speaker pads'), padBtn = at('Button pads'), padPwr = at('Power slide switch'), plug = at('Battery plug');
   // cartridge slot soldered onto the core board (as on the final Pocket)
   box('Cartridge slot, original Game Boy style (Silent Modding; size from footprint)', 62, 9, cbk - (CZ - 4), black, 0, 21.5, (cbk + CZ - 4) / 2, 'board');
@@ -248,18 +250,18 @@ function buildPocket(THREE, opts = {}) {
   { const g = new THREE.CylinderGeometry(10, 10, 3, 40); g.rotateX(Math.PI / 2); mk('Speaker 20 mm, 8 ohm (Dragonstate HDK-2008AA, LCSC)', g, black, 22, -44, ZF - 7.0, 'board', inner); }
   wire([[-2, -16.5, pz - 1], [-2, -14.6, cbk - 1.6], [padBtn.x, padBtn.y - 3, cbk - 1], [padBtn.x, padBtn.y, cbk - .2]], 0x8d8fa0, .45, 'Button wires (11 + ground) -> button pads');
   // behind the perfboard
-  box('LiPo battery 1500 mAh, 50 x 35 x 8 mm (Ampul 803450, bare wires)', 50, 35, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -30.5, pz - .8 - 4.1, 'battery');
-  mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -30.5, pz - .8 - 8.15, 'battery').rotation.y = Math.PI;
-  box('USB-C board (ordered with the core board, through-hole USB-C, 20.4 x 14.2 x 5)', 20.4, 14.2, 5, S('pcb', 0x1f5a35, { roughness: .6 }), 0, -H / 2 + 1.6 + 7.1 - .2, ZF - 12.9, 'board');
-  box('Power slide switch (C&K OS102011)', 2.5, 10, 6.5, blue, -W / 2 + 1.6 + 1.3, 47, ZF - 9, 'board');
-  [-1, 1].forEach(s => box('Shoulder push button, right-angle 6 x 6 (Kinghelm KH-6X6X5H)', 6, 4.3, 6, black, s * 33, H / 2 - 5.5, -ZF + 5, 'board'));
+  box('LiPo battery 1500 mAh, 50 x 35 x 8 mm (Ampul 803450, bare wires)', 50, 35, 8, S('battery', 0x9aa0a8, { metalness: .5, roughness: .4 }), -11, -30.1, pz - .8 - 4.45, 'battery');
+  mk('Battery label', new THREE.PlaneGeometry(40, 10), printMat(textCanvas('3.7 V  1500 mAh  LiPo', 40, 10, 'rgba(30,32,36,.8)', '700')), -11, -30.1, pz - .8 - 8.5, 'battery').rotation.y = Math.PI;
+  box('USB-C board (ordered with the core board, through-hole USB-C, 20.4 x 14.2 x 5)', 20.4, 14.2, 5, S('pcb', 0x1f5a35, { roughness: .6 }), 0, -H / 2 + 1.6 + 7.1 + .2, ZF - 12.9, 'board');
+  box('Power slide switch (C&K OS102011, 8.6 x 4.3 x 4.7, lever through the left wall)', 4.7, 8.6, 4.3, blue, -W / 2 + 1.6 + 2.35, 46.5, .5, 'board');
+  [-1, 1].forEach(s => box('Shoulder push button, right-angle 6 x 6 (Kinghelm KH-6X6X5H)', 6, 4.3, 6, black, s * 32, H / 2 - 5.5, -ZF + 5, 'board'));
   // wires (30 AWG) along the edges
   wire([[-1, -12.3, pz - 4.5], [6, -12.2, ZF - 13], [plug.x - 1, plug.y - 2.4, cbk - 6.6]], 0xd63a3a, .35, 'Battery lead + (soldered to the battery pads)');
   wire([[-2.5, -12.3, pz - 5.5], [7, -12.2, ZF - 13.8], [plug.x + 1, plug.y - 2.4, cbk - 6.6]], 0x222222, .35, 'Battery lead - (soldered to the battery pads)');
   wire([[11, -54, ZF - 12.9], [30, -58, ZF - 12.6], [37.4, -48, ZF - 12.6], [37.6, -16, ZF - 12], [padUSB.x, padUSB.y - 2, cbk - .8], [padUSB.x, padUSB.y, cbk - .2]], 0x3b7dd8, .3, 'USB VBUS / D+ / D- / GND -> USB pads');
   wire([[31, -44, ZF - 7.5], [36.6, -44, ZF - 7.5], [37, -18, ZF - 7], [24, -15, cbf + 1.2], [padSpk.x, padSpk.y - 1.5, cbf + .8], [padSpk.x, padSpk.y, cbf + .2]], 0x222222, .22, 'Speaker wires -> speaker pads (the amp is on the core board)');
   wire([[-W / 2 + 4.2, 44, ZF - 9.6], [-37.3, 20, ZF - 11], [-12, 16, ZF - 9.5], [padPwr.x, padPwr.y, cbk - .2]], 0xe0b030, .25, 'Power switch wires -> power pads');
-  [-1, 1].forEach(s => wire([[s * 33, H / 2 - 8.5, -ZF + 5], [s * 37.6, 40, -ZF + 5], [s * 37.6, -6, ZF - 12], [s * 8, -6, ZF - 12], [padBtn.x + s * 4, padBtn.y - 2, cbk - 1], [padBtn.x, padBtn.y, cbk - .2]], 0xe0b030, .22, 'Shoulder wires -> button pads'));
+  [-1, 1].forEach(s => wire([[s * 32, H / 2 - 8.5, -ZF + 5], [s * 37.6, 40, -ZF + 5], [s * 37.6, -6, ZF - 12], [s * 8, -6, ZF - 12], [padBtn.x + s * 4, padBtn.y - 2, cbk - 1], [padBtn.x, padBtn.y, cbk - .2]], 0xe0b030, .22, 'Shoulder wires -> button pads'));
   }
   // ---- example cartridge: Game Boy size, our neutral design ---------------------------
   { const cw = 57, ch = 65, ct = 8, y0 = 21.5 - 3.5;      // inserted down into the connector

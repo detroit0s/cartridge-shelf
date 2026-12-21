@@ -1,0 +1,226 @@
+{
+ "fdm_a1mini": {
+  "front_shell": {
+   "size": [
+    80.5,
+    127.6,
+    12.0
+   ],
+   "volume_cm3": 13.38,
+   "genus": 30,
+   "clashes": []
+  },
+  "back_shell": {
+   "size": [
+    80.5,
+    127.6,
+    10.5
+   ],
+   "volume_cm3": 21.85,
+   "genus": 8,
+   "clashes": []
+  },
+  "lens": {
+   "size": [
+    77.8,
+    67.2,
+    1.0
+   ],
+   "volume_cm3": 5.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_dpad": {
+   "size": [
+    26.2,
+    26.2,
+    9.3
+   ],
+   "volume_cm3": 2.0,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_a": {
+   "size": [
+    12.6,
+    12.6,
+    5.0
+   ],
+   "volume_cm3": 0.51,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_b": {
+   "size": [
+    12.6,
+    12.6,
+    5.0
+   ],
+   "volume_cm3": 0.51,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_select": {
+   "size": [
+    12.0,
+    5.6,
+    4.7
+   ],
+   "volume_cm3": 0.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_start": {
+   "size": [
+    12.0,
+    5.6,
+    4.7
+   ],
+   "volume_cm3": 0.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_menu": {
+   "size": [
+    6.6,
+    6.6,
+    4.7
+   ],
+   "volume_cm3": 0.12,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_shoulder_l": {
+   "size": [
+    7.9,
+    4.2,
+    6.8
+   ],
+   "volume_cm3": 0.13,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_shoulder_r": {
+   "size": [
+    7.9,
+    4.2,
+    6.8
+   ],
+   "volume_cm3": 0.13,
+   "genus": 0,
+   "clashes": []
+  }
+ },
+ "resin": {
+  "front_shell": {
+   "size": [
+    80.5,
+    127.6,
+    12.0
+   ],
+   "volume_cm3": 13.36,
+   "genus": 30,
+   "clashes": []
+  },
+  "back_shell": {
+   "size": [
+    80.5,
+    127.6,
+    10.5
+   ],
+   "volume_cm3": 21.88,
+   "genus": 8,
+   "clashes": []
+  },
+  "lens": {
+   "size": [
+    77.8,
+    67.2,
+    1.0
+   ],
+   "volume_cm3": 5.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_dpad": {
+   "size": [
+    26.2,
+    26.2,
+    9.3
+   ],
+   "volume_cm3": 2.02,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_a": {
+   "size": [
+    12.6,
+    12.6,
+    5.0
+   ],
+   "volume_cm3": 0.52,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_b": {
+   "size": [
+    12.6,
+    12.6,
+    5.0
+   ],
+   "volume_cm3": 0.52,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_select": {
+   "size": [
+    12.0,
+    5.6,
+    4.7
+   ],
+   "volume_cm3": 0.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_start": {
+   "size": [
+    12.0,
+    5.6,
+    4.7
+   ],
+   "volume_cm3": 0.22,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_menu": {
+   "size": [
+    6.6,
+    6.6,
+    4.7
+   ],
+   "volume_cm3": 0.12,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_shoulder_l": {
+   "size": [
+    8.0,
+    4.2,
+    6.9
+   ],
+   "volume_cm3": 0.13,
+   "genus": 0,
+   "clashes": []
+  },
+  "btn_shoulder_r": {
+   "size": [
+    8.0,
+    4.2,
+    6.9
+   ],
+   "volume_cm3": 0.13,
+   "genus": 0,
+   "clashes": []
+  }
+ }
+}
