@@ -1722,6 +1722,11 @@ import { createGfx } from './gfx.js';
       up: b(12) || ay < -0.6, down: b(13) || ay > 0.6,
       a: b(0), b: b(1), x: b(2), y: b(3), lb: b(4), rb: b(5), back: b(8), start: b(9), l3: b(10), r3: b(11),
     };
+    // the handheld's own buttons are labelled the Nintendo way (A right, B bottom, X top, Y left):
+    // confirm with the button marked A, go back with B. Other controllers keep the usual layout.
+    if (gp.id === 'Handheld controls (built in)') {
+      [st.a, st.b, st.x, st.y] = [b(1), b(0), b(3), b(2)];
+    }
     for (const k in st) {
       if (st[k]) {
         if (!pad.held[k]) { pad.held[k] = true; pad.next[k] = t + 380; padPress(k); }

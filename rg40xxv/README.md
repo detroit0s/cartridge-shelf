@@ -42,6 +42,8 @@ Wi-Fi (iwd), Bluetooth, zram swap. Settings and saves live in a writable layer o
 so updating the system (replacing the `SYSTEM` file) never touches them.
 
 Controls: the built-in buttons and stick work as a standard gamepad in the shelf and games (tested with a virtual gamepad).
+In the shelf the buttons follow their labels: A (right) confirms, B (bottom) goes back, X (top) and Y (left)
+as printed; a plugged-in controller keeps its own layout.
 
 Games: Game Boy / Color, NES, Game Boy Advance and DS games open in the native player
 (`player/`, installed as `/opt/cartridge-shelf/cartridge-play`): our own Rust cores running directly on
