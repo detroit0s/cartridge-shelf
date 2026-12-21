@@ -15,9 +15,9 @@ Files (in `fab/`):
 1. Go to [jlcpcb.com](https://jlcpcb.com/), sign in, click **Order now** and upload `pocket_coreboard_gerbers.zip`.
    The site reads the size (77.1 × 57 mm) and 4 layers by itself. Check the preview shows the board outline and holes.
 2. **Board options** (leave the rest at their defaults):
-   - Layers **4**, quantity **5**, thickness **1.6 mm**.
-   - Surface finish: **ENIG** if the price difference is small (flatter pads, easier for soldering the module's edge
-     pads by hand), otherwise HASL lead-free.
+   - Layers **4**, quantity **5**, thickness **1.6 mm**. Min via hole: leave the default **0.3mm/(0.4/0.45mm)** (no extra cost).
+   - Surface finish: **HASL (with lead)**, the default: easy to hand-solder and the cheapest (lead-free added
+     US$11 on 2026-12-21; ENIG more).
    - Layer stack-up: the default one is fine for a prototype.
    - Remove order number: "Specify a location" is free on most orders; leave it otherwise.
 3. **PCB Assembly:** switch it on.

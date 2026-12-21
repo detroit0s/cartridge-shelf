@@ -171,7 +171,7 @@ PADS(pwr, ["SYS", "REG_EN", "GND"], "Power slide switch (wired): SYS / centre / 
 R(pwr, "100k", "REG_EN", "GND", "Off if the switch wire comes loose")
 pwr.add(Part(ref("U"), "Regulator_Switching", "TPS63001", "TPS63001DRCR", {
     1: "+3V3", 2: "BB_L2", 3: "GND", 4: "BB_L1", 5: "SYS", 6: "REG_EN", 7: "SYS", 8: "BB_VINA", 9: "GND",
-    10: "+3V3", 11: "GND"}, note="3.3 V buck-boost, forced PWM"))
+    10: "+3V3", 11: "GND"}, "Package_SON:Texas_DRC0010J", "3.3 V buck-boost, forced PWM (plain footprint: JLCPCB charges extra for its 0.2 mm heat vias)"))
 L(pwr, "1.5u", "BB_L1", "BB_L2", "Isat >= 2 A")
 R(pwr, "100", "SYS", "BB_VINA"); C(pwr, "100n", "BB_VINA")
 C(pwr, "10u", "SYS"); C(pwr, "10u", "SYS"); C(pwr, "22u", "+3V3"); C(pwr, "22u", "+3V3")

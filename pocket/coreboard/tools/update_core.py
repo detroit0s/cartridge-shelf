@@ -24,11 +24,8 @@ mm = pcbnew.FromMM
 
 # new or moved parts: ref -> (x, y, rotation, side), the 3D model's coordinates (see place_core.py)
 MOVES = {
-    "U15": (16.2, 5.4, 0, "F"),       # MAX98357A (the strip where the amp module's pads were is too narrow)
-    "C39": (16.2, 7.6, 0, "F"),       # 10u, next to VDD
-    "C40": (18.3, 5.4, 90, "F"),      # 100n
-    "R41": (14.3, 5.4, 90, "F"),      # 100k SD_MODE
-    "J8": (20.6, -11.4, 90, "F"),     # speaker pads, in the strip
+    # parts added on 2026-12-21 (amp U15 + C39, C40, R41, speaker pads J8) are now placed on the board; list a
+    # ref here only to move it or to place a new part, e.g. "U15": (16.2, 5.4, 0, "F")
 }
 
 
