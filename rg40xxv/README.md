@@ -1,0 +1,45 @@
+# Cartridge Shelf OS for the Anbernic RG40XX V: install
+
+The console turns on straight into the Cartridge Shelf. Nothing on the console itself is changed: the system
+lives on the microSD card in the first slot (TF1); take the card out and the console is as before.
+
+## What you need
+
+- The image: GitHub → Actions → "RG40XX V image" → latest successful run → download
+  `cartridge-shelf-rg40xxv` (a zip holding `cartridge-shelf-rg40xxv.img.xz`, about 300 MB).
+- **Card 1 (system):** a microSD of 4 GB or more (16–32 GB recommended), goes in slot **TF1**.
+- **Card 2 (games):** any microSD formatted FAT32 or exFAT, goes in slot **TF2**. Put your games in any
+  folders on it.
+- [Raspberry Pi Imager](https://www.raspberrypi.com/software/) or [balenaEtcher](https://etcher.balena.io/) on the PC.
+
+## Flash
+
+1. Unzip the download (you get the `.img.xz`; no need to unpack that too).
+2. Raspberry Pi Imager: *Choose Device* → "No filtering", *Choose OS* → "Use custom" → the `.img.xz`,
+   *Choose Storage* → card 1 → *Next* → "No" to customisation → *Yes* to erase.
+   (balenaEtcher: Flash from file → card 1 → Flash.)
+3. Optional, before ejecting: on the card's **CARTRIDGE** drive
+   - Wi-Fi: create `wifi.txt` with two lines: the network name, then the password.
+   - Developer access: put your SSH public key in a file called `authorized_keys` (root login by key only).
+4. Card 1 in TF1, card 2 (games) in TF2, power on.
+
+The first start takes longer: the storage partition grows to fill the card.
+
+## If something goes wrong
+
+- **Factory reset** (keeps the system, forgets settings and saves stored on the console): create an empty
+  file `reset-system` on the CARTRIDGE drive.
+- The console's own system is untouched; remove card 1 to use it as before.
+- Newer screen revision: if the screen stays black but the console lights up, copy
+  `device_trees/sun50i-h700-anbernic-rg40xx-v-v2-panel.dtb` to `dtb.img` on the CARTRIDGE drive
+  (replace the file) and try again.
+
+## What's in it (first version)
+
+ROCKNIX's H700 kernel, U-Boot and drivers; our own Debian trixie system with the Cartridge Shelf backend,
+the shelf in a WPE web view under cage, the Cartridge boot screen and chime, games from the second card,
+Wi-Fi (iwd), Bluetooth, zram swap. Settings and saves live in a writable layer on the STORAGE partition,
+so updating the system (replacing the `SYSTEM` file) never touches them.
+
+Not yet: controller input inside the web view, a Wi-Fi settings screen, native game runner, battery %,
+sleep, brightness and volume keys. See PLAN.md.
