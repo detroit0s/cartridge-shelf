@@ -26,6 +26,17 @@ What changed from the 5-shop plan, with the same features and performance:
 
 **Total without the screen: about €155–175** (estimate; the JLCPCB assembly quote and the combined shipping decide).
 
+### Real quotes in the carts (2026-12-21, delivered to Belgium, nothing ordered yet)
+
+| Order | Items | Shipping | VAT / customs | Total |
+|---|---|---|---|---|
+| JLCPCB | core board 5 + assembly 2 ($93.90), USB-C board ($2.20), perfboard ($4.00) = $100.10 | Global Standard Direct Line $14.66 (10–12 days) | $40.37 (prepaid) | $155.13, about $145 with the $10 new-user coupon |
+| JLCPCB, alternative | same | DHL Express $26.55 (2–4 days) | $26.60 VAT; duty, EU handling fee and DHL fee paid on delivery | $153.25 + fees at the door |
+| LCSC | 7 lines, $16.28 (−$0.43) | Global Direct Standard $18.17 | VAT added at checkout | ~$34 + VAT |
+
+Only one JLCPCB coupon applies per order ($10 shipping or $10 assembly). The JLCPCB order uses 0.3 mm via holes
+(no extra charge) and the rotation-corrected placement file.
+
 ### Combining the JLCPCB and LCSC parcels (LCSC's own rule)
 
 From [LCSC's help page](https://www.lcsc.com/faqs/notice/combine-lcsc-jlcpcb-orders):
