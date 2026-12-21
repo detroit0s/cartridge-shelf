@@ -43,5 +43,19 @@ so updating the system (replacing the `SYSTEM` file) never touches them.
 
 Controls: the built-in buttons and stick work as a standard gamepad in the shelf and games (tested with a virtual gamepad).
 
-Not yet: a Wi-Fi settings screen, native game runner, battery %,
-sleep, brightness and volume keys. See PLAN.md.
+Games: Game Boy / Color, NES, Game Boy Advance and DS games open in the native player
+(`player/`, installed as `/opt/cartridge-shelf/cartridge-play`): our own Rust cores running directly on
+the four CPU cores, full screen through SDL2, paced by the sound card. Battery saves go to
+`data/saves/<game id>.sav` (every 5 seconds when they change, and on quit), the same files the PC uses.
+
+| Button | In a game |
+|---|---|
+| MENU, or SELECT + START held 1 s | save and return to the shelf |
+| R2 (hold) | fast-forward (4x, no sound) |
+
+GB, NES and DS are scaled by whole pixels; GBA is smoothed to fill the screen evenly. Tested in CI with a
+generated Game Boy program, a virtual gamepad and SDL's dummy screen and sound; not yet on the console.
+For a speed check over SSH: `/opt/cartridge-shelf/cartridge-play --rom <game> --bench 600`.
+
+Not yet: a Wi-Fi settings screen, battery %, sleep, brightness and volume keys, save states in the
+native player. See PLAN.md.

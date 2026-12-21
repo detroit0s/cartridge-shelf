@@ -20,9 +20,10 @@ const STATUS = [
   ['done', 'Boots into the shelf with the Cartridge boot screen and chime (built, not yet run on the console)'],
   ['done', 'Built-in buttons and stick work as a standard gamepad (tested with a virtual gamepad)'],
   ['done', 'Games from the second card, Wi-Fi from a file, factory reset'],
+  ['done', 'Native game player: our cores full screen with sound and saves (tested in CI, not yet on the console)'],
   ['now', 'First boot on the real console, as soon as it arrives'],
-  ['', 'Native game runner for our cores (full speed, saves on the card)'],
   ['', 'Wi-Fi settings screen, battery %, sleep, brightness and volume keys'],
+  ['', 'Save states and speed measurements in the native player'],
   ['', 'System updates without reflashing'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
