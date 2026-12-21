@@ -6,7 +6,8 @@
 //! Screen and sound: SDL2. Controls: the console's buttons read from Linux (the same reader as the
 //! shelf), plus a keyboard (arrows, X = A, Z = B, A = Y, S = X, Q/W = L/R, Enter = Start,
 //! Right Shift = Select, Tab = fast-forward, Esc = quit).
-//! Hold R2 (or Tab) to fast-forward. MENU, or SELECT + START held for one second, saves and quits.
+//! Hold R2 (or Tab) to fast-forward. A tap on MENU, or SELECT + START held for one second, saves and
+//! quits; holding MENU does nothing here (MENU + volume keys set the brightness, in the backend).
 //!
 //! Test switches: --frames N (quit after N frames), --bench N (run N frames as fast as possible with
 //! no window or sound and print the speed).
@@ -172,6 +173,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
         let (mut key_ff, mut quit) = (false, false);
         let mut combo: Option<Instant> = None;
         let mut menu_was = true; // ignore a MENU press still held from the shelf
+        let mut menu_down: Option<Instant> = None;
         let mut last_save = Instant::now();
         let mut frame = 0u64;
         let mut ev = [0u64; 8];
@@ -194,7 +196,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                 }
             }
             let (pb, pad_ff, menu, _) = pad_buttons();
-            if menu && !menu_was { quit = true; }
+            if menu && !menu_was { menu_down = Some(Instant::now()); }
+            if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) { quit = true; }
             menu_was = menu;
             let b = pb | keys;
             if b & (btn::SELECT | btn::START) == btn::SELECT | btn::START {

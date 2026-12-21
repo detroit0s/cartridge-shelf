@@ -66,4 +66,13 @@ disconnected or forgotten. It talks to iwd over D-Bus (`busctl`) and connects wi
 `cartridge` may do that through `/etc/dbus-1/system.d/cartridge-iwd.conf`. Tested in the PC console
 simulator with made-up networks; not yet on the console. `wifi.txt` on the card still works too.
 
-Not yet: battery %, sleep, brightness and volume keys, save states in the native player. See PLAN.md.
+Battery, brightness, volume, sleep: the battery level sits in the shelf's top corner (red under 15 %,
+a bolt while charging). The volume rocker sets the volume; with MENU held it sets the brightness instead,
+in the shelf and in games. MENU → Brightness steps through 20-100 %; MENU → Sleep, or a short press of the
+power button, sleeps the console (power button wakes it; 5 s on the power button turns it off). After 2½
+minutes without a press the screen goes dark; any button brings it back. Reads the kernel's usual files
+(`/sys/class/power_supply`, `/sys/class/backlight`) and the sound server (`wpctl`), so tested only with
+made-up values on the PC; the real battery, backlight, keys and sleep are first checked on the console.
+
+Not yet: save states in the native player (the cores need a state format for that; the web player's
+whole-memory snapshots don't apply natively), system updates without reflashing. See PLAN.md.

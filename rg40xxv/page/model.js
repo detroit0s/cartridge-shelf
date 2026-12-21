@@ -22,8 +22,8 @@ const STATUS = [
   ['done', 'Games from the second card, Wi-Fi from a file, factory reset'],
   ['done', 'Native game player: our cores full screen with sound and saves (tested in CI, not yet on the console)'],
   ['done', 'Wi-Fi settings screen with an on-screen keyboard (tested in the PC simulator)'],
+  ['done', 'Battery level, volume keys, brightness (MENU + volume), sleep, screen off when idle'],
   ['now', 'First boot on the real console, as soon as it arrives'],
-  ['', 'Battery %, sleep, brightness and volume keys'],
   ['', 'Save states and speed measurements in the native player'],
   ['', 'System updates without reflashing'],
 ];

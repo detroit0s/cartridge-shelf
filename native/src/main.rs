@@ -29,6 +29,8 @@ use wry::{WebContext, WebViewBuilder};
 /// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
 mod pad;
 mod wifi;
+#[cfg(target_os = "linux")]
+mod hw;
 
 static SIM_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 fn console() -> bool { cfg!(not(windows)) || SIM_ROOT.get().is_some() }
@@ -1102,7 +1104,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 if s(body, "action") != "reboot" { if let Some(p) = proxy { let _ = p.send_event(UserEvent::Quit); } }
                 return Ok(json!({"ok": true, "sim": true}));
             }
-            let what = if s(body, "action") == "reboot" { "reboot" } else { "poweroff" };
+            let what = match s(body, "action").as_str() { "reboot" => "reboot", "suspend" => "suspend", _ => "poweroff" };
             log(&st.paths, &format!("power: {what}"));
             std::process::Command::new("sudo").args(["-n", "/usr/bin/systemctl", what]).spawn().map_err(|e| e.to_string())?;
             Ok(json!({"ok": true}))
@@ -1619,6 +1621,25 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let mut body = String::new();
         let _ = req.as_reader().take(32 * 1024 * 1024).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+        // the handheld's hardware: battery, brightness, volume (hw.rs); made-up values on a PC
+        if name == "hw-status" || name == "hw-set" {
+            #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+            let fake = cfg!(not(target_os = "linux")) || sim().is_some();
+            let r: Result<Value, String> = (|| {
+                #[cfg(target_os = "linux")]
+                if !fake && name == "hw-set" {
+                    if let Some(b) = body.get("brightness").and_then(|v| v.as_i64()) { hw::set_brightness(b as i32)?; }
+                    if let Some(v) = body.get("volume").and_then(|v| v.as_i64()) { hw::set_volume(v as i32)?; }
+                }
+                #[cfg(target_os = "linux")]
+                return Ok(hw::status_json(fake));
+                #[allow(unreachable_code)]
+                Ok(json!({ "available": true, "battery": { "percent": 72, "charging": false }, "brightness": 80, "volume": 60, "fake": true }))
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         // Wi-Fi settings (handhelds): can take seconds, so they run without holding the shelf's state
         if name.starts_with("wifi-") {
             let fake = cfg!(windows) || sim().is_some();
@@ -1754,6 +1775,8 @@ fn window_icon() -> Option<Icon> {
 
 fn main() {
     pad::start();
+    #[cfg(target_os = "linux")]
+    if sim().is_none() { hw::start(|| EMU_RUNNING.load(Ordering::SeqCst)); }
     let root = find_root();
     // `--console-sim`: the Raspberry Pi console, simulated on this PC (its own games, sticks and saves)
     if std::env::args().any(|a| a == "--console-sim") {

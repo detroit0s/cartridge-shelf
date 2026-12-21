@@ -533,6 +533,34 @@ import { createGfx } from './gfx.js';
     e.preventDefault();
   }
 
+  // ------------------------------------------------------------------ battery, brightness, volume (handhelds)
+  let hw = null, hwNoteSeq = 0;
+  function showHw(h) {
+    hw = h;
+    const el = $('#battery');
+    if (!el) return;
+    const p = h?.battery?.percent ?? h?.percent;
+    if (p == null || p < 0) { el.hidden = true; return; }
+    el.hidden = false;
+    const charging = h.battery?.charging ?? h.charging;
+    el.textContent = `${charging ? '⚡' : ''}${p}%`;
+    el.classList.toggle('low', !charging && p <= 15);
+    el.title = charging ? 'Charging' : 'Battery';
+  }
+  addEventListener('hwstate', (e) => {
+    const h = e.detail;
+    showHw(h);
+    if (h.noteSeq && h.noteSeq !== hwNoteSeq) { hwNoteSeq = h.noteSeq; if (h.note) toast(h.note); }
+  });
+  async function hwPoll() {
+    if (!CONSOLE) return;
+    try { showHw(await api('hw-status')); } catch { /* not a handheld */ }
+  }
+  const BRIGHTNESS_STEPS = [20, 40, 60, 80, 100];
+  async function setBrightness(v) {
+    try { showHw(await api('hw-set', { brightness: v })); } catch (e) { toast(e.message, true); }
+  }
+
   // ------------------------------------------------------------------ Wi-Fi (handhelds)
   const BARS = ['▂', '▂▄', '▂▄▆', '▂▄▆█'];
   async function wifiMenu(sel = 0) {
@@ -840,6 +868,12 @@ import { createGfx } from './gfx.js';
         { label: 'Download all art', note: 'for offline', act: downloadAllArt },
         SIM && { label: 'Simulator…', note: 'PC only', act: () => simMenu() },
         (NATIVE.length || SIM) && { label: 'Wi-Fi', note: 'networks', act: () => wifiMenu() },
+        (NATIVE.length || SIM) && hw?.brightness != null && { label: 'Brightness', note: `${hw.brightness}%`, act: async () => {
+            const next = BRIGHTNESS_STEPS.find((x) => x > hw.brightness) ?? BRIGHTNESS_STEPS[0];
+            await setBrightness(next);
+            mainMenu('Brightness');
+          } },
+        (NATIVE.length || SIM) && { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
         { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });
@@ -1422,6 +1456,11 @@ import { createGfx } from './gfx.js';
 
   async function power(action) {
     const off = action === 'poweroff';
+    if (action === 'suspend') {
+      closeMenu();
+      try { await api('power', { action }); toast('Sleeping… press the power button to wake'); } catch (e) { toast(e.message, true); }
+      return;
+    }
     if (!(await askYesNo(off ? 'TURN OFF?' : 'RESTART?', off ? 'Turn the console off? Wait for the light to stop blinking before unplugging it.' : 'Restart the console?'))) return;
     busy = true;
     Sfx.off();
@@ -1779,6 +1818,8 @@ import { createGfx } from './gfx.js';
       const st = await api('library');
       if (bootScreen) await bootScreen;
       setLibrary(st);
+      hwPoll();
+      setInterval(hwPoll, 60000);
       armClean();
       if (st.models?.length) {
         gfx.loadCustomModels(st.models).then((loaded) => {

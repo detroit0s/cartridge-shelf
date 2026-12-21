@@ -14,6 +14,24 @@ use std::time::Duration;
 pub struct Pad { pub seq: u64, pub present: bool, pub buttons: [bool; 17], pub axes: [f32; 4] }
 pub static PAD: Mutex<Pad> = Mutex::new(Pad { seq: 0, present: false, buttons: [false; 17], axes: [0.0; 4] });
 pub static PAD_CHANGED: Condvar = Condvar::new();
+/// Extra JSON fields appended to the long-poll answer (hw.rs: battery, brightness, volume).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub static EXTRA: Mutex<String> = Mutex::new(String::new());
+/// When the user last pressed anything (seconds since the epoch), for the idle screen-off.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub static LAST_INPUT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Wakes the long-poll so the page gets the new EXTRA fields.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn bump() {
+    PAD.lock().unwrap().seq += 1;
+    PAD_CHANGED.notify_all();
+}
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn touched() {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    LAST_INPUT.store(t, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// Waits (up to a second) until the state differs from `since`, then returns it as JSON.
 pub fn wait_json(since: u64) -> String {
@@ -22,8 +40,8 @@ pub fn wait_json(since: u64) -> String {
         p = PAD_CHANGED.wait_timeout_while(p, Duration::from_secs(1), |p| p.seq == since).unwrap().0;
     }
     let b: Vec<u8> = p.buttons.iter().map(|&x| x as u8).collect();
-    format!(r#"{{"seq":{},"present":{},"buttons":{:?},"axes":[{:.3},{:.3},{:.3},{:.3}]}}"#,
-        p.seq, p.present, b, p.axes[0], p.axes[1], p.axes[2], p.axes[3])
+    format!(r#"{{"seq":{},"present":{},"buttons":{:?},"axes":[{:.3},{:.3},{:.3},{:.3}]{}}}"#,
+        p.seq, p.present, b, p.axes[0], p.axes[1], p.axes[2], p.axes[3], EXTRA.lock().unwrap())
 }
 
 #[cfg(target_os = "linux")]
@@ -97,6 +115,6 @@ fn read_device(ev: &str) {
             }
             _ => {}
         }
-        if (p.buttons, p.axes) != before { p.seq += 1; drop(p); PAD_CHANGED.notify_all(); }
+        if (p.buttons, p.axes) != before { p.seq += 1; drop(p); touched(); PAD_CHANGED.notify_all(); }
     }
 }

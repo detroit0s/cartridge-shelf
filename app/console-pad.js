@@ -16,7 +16,7 @@
     const r = realPads();
     return r.length || !pad.connected ? real() : [pad, null, null, null];
   };
-  let since = 0, misses = 0;
+  let since = 0, misses = 0, lastHw = '';
   async function loop() {
     for (;;) {
       const t = token();
@@ -25,6 +25,10 @@
         const res = await fetch(`/padstate/${t}?since=${since}`, { cache: 'no-store' });
         const s = await res.json();
         misses = 0;
+        if (s.hw && JSON.stringify(s.hw) !== lastHw) {
+          lastHw = JSON.stringify(s.hw);
+          try { dispatchEvent(new CustomEvent('hwstate', { detail: s.hw })); } catch {}
+        }
         if (!s.present) { await new Promise((r) => setTimeout(r, 3000)); since = s.seq; continue; }
         since = s.seq;
         s.buttons.forEach((v, i) => { const b = pad.buttons[i]; b.pressed = b.touched = !!v; b.value = v ? 1 : 0; });
