@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartridge Shelf OS on the RG40XX V</title>
+<meta name="claude:search" content="An interactive 3D model of a vertical retro handheld console (Anbernic RG40XX V) running Cartridge Shelf OS, a custom Linux system that boots straight into a cartridge shelf launcher. Drag to turn the console, pick a shell colour, and read its specs, how the OS is built in layers, what works so far and how to install it on a microSD card. Dark page with a glossy 3D render, like a product page.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#121318;--band:#1a1c23;--ink:#eceef3;--dim:#9aa1ae;--line:#2a2d37;--acc:#5dcaa5;--warm:#e8a33d}
+:root[data-theme=light]{color-scheme:light;--bg:#f3f1ec;--band:#e8e5de;--ink:#1b1c21;--dim:#5b606b;--line:#d4d0c7;--acc:#0e8a66;--warm:#b8741a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.08;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3.4vw,34px)}h3{font-size:19px}
+a{color:var(--acc)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding:28px 0 8px}
+header p{color:var(--dim);max-width:70ch;margin:.3em 0 0}
+.hero{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:28px;align-items:center;padding:8px 0 24px}
+#stage{position:relative;height:min(68vh,620px);min-height:380px;border-radius:18px;background:radial-gradient(120% 90% at 50% 20%,#2a2e3a,#0d0e12);overflow:hidden;touch-action:none}
+:root[data-theme=light] #stage{background:radial-gradient(120% 90% at 50% 20%,#ffffff,#d9d5cc)}
+#stage canvas{display:block;width:100%;height:100%}
+#hint{position:absolute;left:14px;bottom:12px;font-size:13px;color:#aab0bd;pointer-events:none}
+#tip{position:absolute;padding:4px 9px;border-radius:8px;background:#000c;color:#fff;font-size:13px;pointer-events:none;display:none;white-space:nowrap}
+.colors{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px}
+.colors button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--band);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
+.colors button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
+.colors i{width:16px;height:16px;border-radius:50%;border:1px solid #fff4}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.facts div{background:var(--band);border-radius:12px;padding:12px 14px}
+.facts b{display:block;font:600 22px Outfit,sans-serif}
+.facts span{color:var(--dim);font-size:14px}
+section{padding:34px 0;border-top:1px solid var(--line)}
+.layers{display:grid;gap:8px;margin-top:14px}
+.layers div{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr);gap:14px;align-items:center;padding:14px 16px;border-radius:12px;background:var(--band)}
+.layers .ours{background:color-mix(in srgb,var(--acc) 18%,var(--band));}
+.layers strong{font-family:Outfit,sans-serif;font-size:17px}
+.layers small{display:block;color:var(--dim);font-size:13px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--dim);font-weight:500;width:38%}
+ul.status{list-style:none;padding:0;margin:0}
+ul.status li{padding:9px 0 9px 30px;border-bottom:1px solid var(--line);position:relative}
+ul.status li::before{content:"";position:absolute;left:4px;top:15px;width:12px;height:12px;border-radius:50%;background:var(--line)}
+ul.status li.done::before{background:var(--acc)}
+ul.status li.now::before{background:var(--warm)}
+ol.steps{padding-left:1.2em;margin:0}
+ol.steps li{padding:6px 0}
+code{background:var(--band);padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.buy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
+.buy a{display:block;padding:14px 16px;border-radius:12px;background:var(--band);color:var(--ink);text-decoration:none;border:1px solid var(--line)}
+.buy a:hover,.buy a:focus-visible{border-color:var(--acc)}
+.buy b{display:block;font:600 20px Outfit,sans-serif}
+.buy span{color:var(--dim);font-size:14px}
+footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
+@media(max-width:860px){.hero,.cols{grid-template-columns:minmax(0,1fr)}.buy{grid-template-columns:minmax(0,1fr)}.layers div{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Cartridge Shelf OS on the RG40XX V</h1>
+  <p>A bought handheld that turns on straight into our own cartridge shelf: our system, our boot screen and chime, our emulators. The console itself is never changed: the whole OS lives on the microSD card.</p>
+</header>
+
+<div class="hero">
+  <div id="stage"><div id="hint">Drag to turn · scroll or pinch to zoom · point at a part</div><div id="tip"></div></div>
+  <div>
+    <h3>Shell colour</h3>
+    <div class="colors" id="colors"></div>
+    <div class="facts">
+      <div><b>4.0"</b><span>640 × 480 IPS, laminated</span></div>
+      <div><b>H700</b><span>4 × Cortex-A53 1.5 GHz, Mali-G31</span></div>
+      <div><b>1 GB</b><span>LPDDR4 RAM</span></div>
+      <div><b>3200 mAh</b><span>about 6 hours</span></div>
+      <div><b>2 × microSD</b><span>slot 1 the OS, slot 2 your games</span></div>
+      <div><b>€84.95</b><span>Gamesellers.nl, 21 Dec 2026</span></div>
+    </div>
+  </div>
+</div>
+
+<section>
+  <h2>Built from tested parts, finished with ours</h2>
+  <p style="color:var(--dim);max-width:72ch">The hard, console-specific layer comes from the ROCKNIX project, which already makes Linux run well on this chip. Everything above it is our own system, built automatically on GitHub into one card image.</p>
+  <div class="layers" id="layers"></div>
+</section>
+
+<section>
+  <div class="cols">
+    <div>
+      <h2>Where it stands</h2>
+      <ul class="status" id="status"></ul>
+    </div>
+    <div>
+      <h2>Install it</h2>
+      <ol class="steps">
+        <li>Download the image: GitHub → Actions → <b>RG40XX V image</b> → latest run → <code>cartridge-shelf-rg40xxv</code> (about 300 MB).</li>
+        <li>Flash it to <b>card 1</b> with Raspberry Pi Imager (Use custom) or balenaEtcher.</li>
+        <li>Optional: on the card's <code>CARTRIDGE</code> drive add <code>wifi.txt</code> (network name, then password).</li>
+        <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT) in <b>TF2</b>, power on.</li>
+        <li>First start takes longer: storage grows to fill the card. A factory reset is an empty file <code>reset-system</code> on <code>CARTRIDGE</code>.</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="cols">
+    <div>
+      <h2>Console specs</h2>
+      <table id="specs"></table>
+    </div>
+    <div>
+      <h2>Games and speed</h2>
+      <p>Our own Rust emulator cores, the same code as on the hand-made Pocket, run natively on the four A53 cores.</p>
+      <div id="speed"></div>
+      <p style="color:var(--dim);font-size:14px">Expected speeds, to be measured on the console.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Where to buy it (Belgium)</h2>
+  <div class="buy">
+    <a href="https://www.gamesellers.nl/products/anbernic-rg40xx-v"><b>Gamesellers.nl · €84.95</b><span>Black and white in stock. Ships the same day if paid before 13:00, 2–3 working days to Belgium. Pick "Geen MicroSD".</span></a>
+    <a href="https://www.mediamarkt.be/nl/product/_anbernic-rg40xx-v-64-gb-177426523.html"><b>MediaMarkt.be · €99.99</b><span>Marketplace seller, free delivery, shown for 24 Dec to Brussels. Comes with a 64 GB card.</span></a>
+    <a href="https://retrogear.be/fr/products/anbernic-rg40xxv"><b>RetroGear · €89.95</b><span>White in stock, free shipping from €100. Choose the no-SD-card option.</span></a>
+  </div>
+  <p style="color:var(--dim);font-size:14px">Prices and stock as read on 21 December 2026.</p>
+</section>
+
+<footer>Cartridge Shelf OS for the RG40XX V. Kernel, bootloader and drivers from the ROCKNIX project; the 3D model is an approximate, unbranded representation of the console.</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
+<script src="model.js"></script>
+</body>
+</html>
