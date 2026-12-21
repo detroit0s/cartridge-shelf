@@ -1,5 +1,6 @@
 ﻿//! NES core: 6502 CPU (incl. common unofficial opcodes), PPU (scanline renderer with loopy
 //! scrolling), controllers and mappers 0/1/2/3/4/7. Sound lives in `nes_apu.rs`.
+use crate::prelude::*;
 
 use crate::nes_apu::Apu;
 use crate::{btn, Core};
@@ -44,7 +45,7 @@ const IZY: u8 = 10;
 const REL: u8 = 11;
 const ACC: u8 = 12;
 
-fn mode_of(op: u8) -> u8 {
+const fn mode_of(op: u8) -> u8 {
     let col = op & 0x1F;
     match col {
         0x00 => match op { 0x20 => ABS, 0x00 | 0x40 | 0x60 => IMP, _ => IMM },
@@ -65,6 +66,14 @@ fn mode_of(op: u8) -> u8 {
         _ => if matches!(op, 0x9E | 0x9F | 0xBE | 0xBF) { ABY } else { ABX },
     }
 }
+
+/// Addressing mode of every opcode, worked out once at compile time.
+const MODE: [u8; 256] = {
+    let mut t = [0u8; 256];
+    let mut i = 0;
+    while i < 256 { t[i] = mode_of(i as u8); i += 1; }
+    t
+};
 
 const FC: u8 = 0x01;
 const FZ: u8 = 0x02;
@@ -560,24 +569,25 @@ impl Nes {
             let mut v = self.v;
             let fine_y = (v >> 12) & 7;
             let base = if self.ctrl & 0x10 != 0 { 0x1000 } else { 0 };
-            for tile in 0..33i32 {
-                let idx = self.ppu_read(0x2000 | (v & 0x0FFF)) as u16;
-                let at = self.ppu_read(0x23C0 | (v & 0x0C00) | ((v >> 4) & 0x38) | ((v >> 2) & 7));
+            // decode 33 whole tiles into a wider line, then take the 256 pixels after the fine scroll
+            let mut wide = [0u8; 33 * 8];
+            for tile in wide.chunks_exact_mut(8) {
+                let idx = self.nt[self.cart.nt_index(0x2000 | (v & 0x0FFF))] as u16;
+                let at = self.nt[self.cart.nt_index(0x23C0 | (v & 0x0C00) | ((v >> 4) & 0x38) | ((v >> 2) & 7))];
                 let shift = ((v >> 4) & 4) | (v & 2);
                 let pal = (at >> shift) & 3;
-                let pa = base + idx * 16 + fine_y;
-                let lo = self.ppu_read(pa);
-                let hi = self.ppu_read(pa + 8);
-                for px in 0..8i32 {
-                    let x = tile * 8 + px - self.fx as i32;
-                    if (0..W as i32).contains(&x) {
-                        let bit = 7 - px;
-                        let ci = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
-                        bg[x as usize] = if ci == 0 { 0 } else { (pal << 2) | ci };
-                    }
+                let pa = base + idx * 16 + fine_y;          // always below 0x2000: pattern tables
+                let lo = self.cart.chr_read(pa);
+                let hi = self.cart.chr_read(pa + 8);
+                for (px, p) in tile.iter_mut().enumerate() {
+                    let bit = 7 - px;
+                    let ci = (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
+                    *p = if ci == 0 { 0 } else { (pal << 2) | ci };
                 }
                 if v & 0x1F == 31 { v = (v & !0x1F) ^ 0x400; } else { v += 1; }
             }
+            let fx = self.fx as usize;
+            bg.copy_from_slice(&wide[fx..fx + W]);
             if self.mask & 0x02 == 0 {
                 for p in bg.iter_mut().take(8) { *p = 0; }
             }
@@ -640,18 +650,16 @@ impl Nes {
 
         let gray = if self.mask & 1 != 0 { 0x30 } else { 0x3F };
         let row = &mut self.fb[y * W * 4..(y + 1) * W * 4];
-        for x in 0..W {
-            let c = PALETTE[(out[x] & gray) as usize];
-            row[x * 4] = (c >> 16) as u8;
-            row[x * 4 + 1] = (c >> 8) as u8;
-            row[x * 4 + 2] = c as u8;
-            row[x * 4 + 3] = 255;
+        for (px, &o) in row.chunks_exact_mut(4).zip(out.iter()) {
+            let c = PALETTE[(o & gray) as usize];
+            px.copy_from_slice(&[(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]);
         }
     }
 
     // ============================================================== CPU
     fn fetch(&mut self) -> u8 {
-        let v = self.read(self.pc);
+        // code almost always runs from cartridge ROM: skip the general memory map for it
+        let v = if self.pc >= 0x8000 { self.cart.prg_read(self.pc) } else { self.read(self.pc) };
         self.pc = self.pc.wrapping_add(1);
         v
     }
@@ -752,7 +760,7 @@ impl Nes {
             return 7;
         }
         let op = self.fetch();
-        let mode = mode_of(op);
+        let mode = MODE[op as usize];
         let mut cyc = CYC[op as usize] as u32;
         let (addr, cross) = self.operand(mode);
         match op {
@@ -882,17 +890,28 @@ impl Nes {
         cyc
     }
 
-    fn clock(&mut self, cycles: u32) {
-        for _ in 0..cycles {
-            self.ppu_tick();
-            self.ppu_tick();
-            self.ppu_tick();
-            self.apu.tick();
-            if let Some(a) = self.apu.dmc_request() {
-                let b = self.cart.prg_read(a.max(0x8000));
-                self.apu.dmc_fill(b);
+    /// Advance the PPU by `n` dots. Only a few dots per line do anything (drawing the line, scroll
+    /// copies, the MMC3 counter, flags, the odd-frame skip and the line wrap); the rest are skipped in
+    /// one step. Same result as calling `ppu_tick` `n` times, without ~89,000 calls per frame.
+    fn ppu_run(&mut self, mut n: u32) {
+        while n > 0 {
+            let next = match self.dot { 0..=1 => 1, 2..=256 => 256, 257 => 257, 258..=260 => 260, 261..=280 => 280, 281..=339 => 339, _ => 340 };
+            if next > self.dot {
+                let k = (next - self.dot).min(n);
+                self.dot += k;
+                n -= k;
+            } else {
+                self.ppu_tick();
+                n -= 1;
             }
         }
+    }
+
+    fn clock(&mut self, cycles: u32) {
+        // The PPU and APU don't affect each other within one instruction, so the PPU can run in one go.
+        self.ppu_run(cycles * 3);
+        let cart = &self.cart;
+        self.apu.run(cycles, |a| cart.prg_read(a));
     }
 }
 
@@ -902,7 +921,7 @@ impl Core for Nes {
         let mut spent = 0u32;
         while !self.frame_done && spent < 40_000 {
             let mut c = self.step();
-            c += std::mem::take(&mut self.stall);
+            c += core::mem::take(&mut self.stall);
             self.clock(c);
             spent += c;
         }

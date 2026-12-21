@@ -1,0 +1,256 @@
+//! cartridge-play: plays a Game Boy / Color, NES, GBA or DS game full screen on a Linux handheld
+//! (the Anbernic RG40XX V running Cartridge Shelf OS) with Cartridge Shelf's own Rust cores.
+//!
+//! The shelf's backend starts it when a game is opened; when it exits the shelf comes back.
+//!   cartridge-play --system gbc --rom game.gbc [--save data/saves/<id>.sav]
+//! Screen and sound: SDL2. Controls: the console's buttons read from Linux (the same reader as the
+//! shelf), plus a keyboard (arrows, X = A, Z = B, A = Y, S = X, Q/W = L/R, Enter = Start,
+//! Right Shift = Select, Tab = fast-forward, Esc = quit).
+//! Hold R2 (or Tab) to fast-forward. MENU, or SELECT + START held for one second, saves and quits.
+//!
+//! Test switches: --frames N (quit after N frames), --bench N (run N frames as fast as possible with
+//! no window or sound and print the speed).
+
+#[path = "../../../native/src/pad.rs"]
+#[allow(dead_code)]
+mod pad;
+mod sdl;
+
+use retro_cores::{btn, Core, SAMPLE_RATE};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, frames: Option<u64>, bench: Option<u64> }
+
+fn args() -> Result<Args, String> {
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, frames: None, bench: None };
+    let mut it = std::env::args().skip(1);
+    while let Some(k) = it.next() {
+        let mut v = || it.next().ok_or(format!("{k} needs a value"));
+        match k.as_str() {
+            "--system" => a.system = v()?,
+            "--rom" => a.rom = v()?.into(),
+            "--save" => a.save = Some(v()?.into()),
+            "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
+            "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
+            _ => return Err(format!("unknown option {k}")),
+        }
+    }
+    if a.rom.as_os_str().is_empty() { return Err("usage: cartridge-play --system <gb|gbc|nes|gba|nds> --rom <file> [--save <file>]".into()); }
+    if a.system.is_empty() {
+        a.system = a.rom.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    }
+    Ok(a)
+}
+
+/// Battery saves: loaded at start, written when they change (checked every few seconds) and at exit.
+struct Saver { path: Option<PathBuf>, last: Vec<u8>, backed_up: bool }
+
+impl Saver {
+    fn load(path: Option<PathBuf>, core: &mut dyn Core) -> Saver {
+        let mut last = Vec::new();
+        if let Some(d) = path.as_ref().and_then(|p| std::fs::read(p).ok()) {
+            core.load_save_ram(&d);
+            last = d;
+        }
+        Saver { path, last, backed_up: false }
+    }
+    fn flush(&mut self, core: &dyn Core) {
+        let Some(p) = &self.path else { return };
+        let data = core.save_ram();
+        if data.is_empty() || data == &self.last[..] { return; }
+        if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+        if !self.backed_up && p.exists() { let _ = std::fs::copy(p, p.with_extension("sav.bak")); }
+        self.backed_up = true;
+        let tmp = p.with_extension("sav.tmp");
+        if std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, p)).is_ok() {
+            self.last = data.to_vec();
+        } else {
+            eprintln!("could not write the save to {}", p.display());
+        }
+    }
+}
+
+/// The console's buttons (standard gamepad layout, see pad.rs) as core buttons.
+/// Returns (buttons, fast-forward held, MENU held, pad present).
+fn pad_buttons() -> (u32, bool, bool, bool) {
+    let p = pad::PAD.lock().unwrap();
+    let b = &p.buttons;
+    let mut m = 0;
+    for (i, bit) in [(1, btn::A), (0, btn::B), (3, btn::X), (2, btn::Y), (4, btn::L), (5, btn::R),
+                     (8, btn::SELECT), (9, btn::START), (12, btn::UP), (13, btn::DOWN), (14, btn::LEFT), (15, btn::RIGHT)] {
+        if b[i] { m |= bit; }
+    }
+    let (x, y) = (p.axes[0], p.axes[1]);
+    if x < -0.5 { m |= btn::LEFT; }
+    if x > 0.5 { m |= btn::RIGHT; }
+    if y < -0.5 { m |= btn::UP; }
+    if y > 0.5 { m |= btn::DOWN; }
+    (m, b[7], b[16], p.present)
+}
+
+fn key_bit(scancode: i32) -> u32 {
+    match scancode {
+        79 => btn::RIGHT, 80 => btn::LEFT, 81 => btn::DOWN, 82 => btn::UP,
+        27 => btn::A, 29 => btn::B, 4 => btn::Y, 22 => btn::X, 20 => btn::L, 26 => btn::R,
+        40 => btn::START, 229 => btn::SELECT,
+        _ => 0,
+    }
+}
+
+fn now_secs_2000() -> f64 {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    t - 946_684_800.0
+}
+
+fn main() {
+    let a = match args() { Ok(a) => a, Err(e) => { eprintln!("{e}"); std::process::exit(2) } };
+    let rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
+    let Some(mut core) = retro_cores::create(&a.system, rom) else {
+        eprintln!("no built-in core can play this {} game", a.system);
+        std::process::exit(3)
+    };
+    core.set_time(now_secs_2000());
+    let mut saver = Saver::load(a.save.clone(), core.as_mut());
+
+    if let Some(n) = a.bench {
+        let t = Instant::now();
+        let mut audio = Vec::new();
+        for _ in 0..n { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+        let s = t.elapsed().as_secs_f64();
+        println!("{n} frames in {s:.2} s = {:.0} fps ({:.0}% of full speed)", n as f64 / s, 100.0 * n as f64 / s / core.fps());
+        return;
+    }
+
+    pad::start();
+    if let Err(e) = play(&a, core.as_mut(), &mut saver) {
+        eprintln!("{e}");
+        saver.flush(core.as_ref());
+        std::process::exit(1);
+    }
+    saver.flush(core.as_ref());
+}
+
+fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> {
+    let sdl = sdl::Sdl::load()?;
+    let title = std::ffi::CString::new(format!("Cartridge Shelf: {}", Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy())).unwrap();
+    unsafe {
+        if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
+        let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
+        // pixel-perfect for GB, NES and DS; GBA (2.67x on 640x480) is smoothed so its pixels stay even
+        let smooth = a.system == "gba";
+        sdl.hint("SDL_RENDER_SCALE_QUALITY", if smooth { "1" } else { "0" });
+        let win = (sdl.CreateWindow)(title.as_ptr(), sdl::POS_UNDEFINED, sdl::POS_UNDEFINED, 640, 480,
+                                     sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN);
+        if win.is_null() { return Err(format!("no window: {}", sdl.error())); }
+        (sdl.ShowCursor)(0);
+        let mut ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_ACCELERATED);
+        if ren.is_null() { ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_SOFTWARE); }
+        if ren.is_null() { return Err(format!("no renderer: {}", sdl.error())); }
+        let (mut w, mut h) = (core.width(), core.height());
+        (sdl.RenderSetLogicalSize)(ren, w as i32, h as i32);
+        if !smooth { (sdl.RenderSetIntegerScale)(ren, 1); }
+        (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
+        let mut tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
+
+        let mut dev = 0;
+        if sound_ok {
+            let want = sdl::AudioSpec { freq: SAMPLE_RATE as i32, format: sdl::AUDIO_F32, channels: 2, silence: 0, samples: 512,
+                                        padding: 0, size: 0, callback: std::ptr::null_mut(), userdata: std::ptr::null_mut() };
+            let mut got = std::mem::zeroed::<sdl::AudioSpec>();
+            dev = (sdl.OpenAudioDevice)(std::ptr::null(), 0, &want, &mut got, 0);
+            if dev == 0 { eprintln!("no sound: {}", sdl.error()); }
+        }
+        // keep about 3 frames of sound queued: that paces the game at exactly the real console's speed
+        let frame_bytes = (SAMPLE_RATE as f64 / core.fps()) as u32 * 8;
+        let target = frame_bytes * 3;
+        let mut audio = Vec::with_capacity(4096);
+        let mut started = false;
+        let frame_time = Duration::from_secs_f64(1.0 / core.fps());
+        let mut deadline = Instant::now();
+        let mut keys = 0u32;
+        let (mut key_ff, mut quit) = (false, false);
+        let mut combo: Option<Instant> = None;
+        let mut menu_was = true; // ignore a MENU press still held from the shelf
+        let mut last_save = Instant::now();
+        let mut frame = 0u64;
+        let mut ev = [0u64; 8];
+
+        while !quit {
+            while (sdl.PollEvent)(ev.as_mut_ptr() as *mut u8) != 0 {
+                let b = std::slice::from_raw_parts(ev.as_ptr() as *const u8, 64);
+                let kind = u32::from_ne_bytes(b[0..4].try_into().unwrap());
+                let scan = i32::from_ne_bytes(b[16..20].try_into().unwrap());
+                match kind {
+                    sdl::EV_QUIT => quit = true,
+                    sdl::EV_KEYDOWN | sdl::EV_KEYUP => {
+                        let down = kind == sdl::EV_KEYDOWN;
+                        if scan == 41 && down { quit = true; }
+                        if scan == 43 { key_ff = down; }
+                        let bit = key_bit(scan);
+                        if down { keys |= bit } else { keys &= !bit }
+                    }
+                    _ => {}
+                }
+            }
+            let (pb, pad_ff, menu, _) = pad_buttons();
+            if menu && !menu_was { quit = true; }
+            menu_was = menu;
+            let b = pb | keys;
+            if b & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
+                if combo.get_or_insert(Instant::now()).elapsed() > Duration::from_secs(1) { quit = true; }
+            } else {
+                combo = None;
+            }
+            core.set_buttons(b);
+            let ff = pad_ff || key_ff;
+
+            for i in 0..if ff { 4 } else { 1 } {
+                core.set_render(!ff || i == 3);
+                core.run_frame();
+                audio.clear();
+                core.take_audio(&mut audio);
+                if dev != 0 && !ff {
+                    (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32);
+                }
+            }
+            frame += 1;
+
+            if (core.width(), core.height()) != (w, h) {
+                (w, h) = (core.width(), core.height());
+                (sdl.DestroyTexture)(tex);
+                tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
+                (sdl.RenderSetLogicalSize)(ren, w as i32, h as i32);
+            }
+            (sdl.UpdateTexture)(tex, std::ptr::null(), core.framebuffer().as_ptr() as *const _, (w * 4) as i32);
+            (sdl.RenderClear)(ren);
+            (sdl.RenderCopy)(ren, tex, std::ptr::null(), std::ptr::null());
+            (sdl.RenderPresent)(ren);
+
+            // pacing: by the sound card when there is one, otherwise by the clock
+            if dev != 0 && !ff {
+                if !started && (sdl.GetQueuedAudioSize)(dev) >= target { (sdl.PauseAudioDevice)(dev, 0); started = true; }
+                let t = Instant::now();
+                while started && (sdl.GetQueuedAudioSize)(dev) > target && t.elapsed() < frame_time * 3 {
+                    std::thread::sleep(Duration::from_micros(500));
+                }
+                deadline = Instant::now();
+            } else if !ff {
+                deadline += frame_time;
+                let now = Instant::now();
+                if deadline > now { std::thread::sleep(deadline - now) } else { deadline = now }
+            }
+            if ff && dev != 0 { (sdl.ClearQueuedAudio)(dev); }
+
+            if last_save.elapsed() > Duration::from_secs(5) {
+                saver.flush(core);
+                last_save = Instant::now();
+            }
+            if a.frames.is_some_and(|n| frame >= n) { quit = true; }
+        }
+        saver.flush(core);
+        (sdl.Quit)();
+        println!("played {frame} frames");
+    }
+    Ok(())
+}

@@ -1,5 +1,6 @@
 //! Game Boy Advance core: ARM7TDMI (cpu.rs), high-level BIOS (bios.rs), PPU (ppu.rs),
 //! saves (save.rs). Everything else (bus, I/O, DMA, timers, sound mixing, frame loop) is here.
+use crate::prelude::*;
 
 mod bios;
 mod cpu;
@@ -9,7 +10,6 @@ mod save;
 use crate::gb_apu::Apu;
 use crate::Core;
 use save::{Kind, Save};
-use std::collections::VecDeque;
 
 pub const W: usize = 240;
 pub const H: usize = 160;
@@ -140,7 +140,7 @@ impl Gba {
             buttons: 0,
             trail: VecDeque::new(),
             steps: 0,
-            tracing: std::env::var_os("EMU_TRACE").is_some(),
+            tracing: crate::env_flag("EMU_TRACE"),
             ring: VecDeque::new(),
             crash: String::new(),
             events: Vec::new(),

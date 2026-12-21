@@ -1,6 +1,7 @@
 //! Game Boy / Game Boy Color core.
 //! CPU (Sharp SM83), memory map + cartridge mappers, timer, PPU (DMG + CGB), joypad.
 //! Sound lives in `gb_apu.rs`.
+use crate::prelude::*;
 
 use crate::gb_apu::Apu;
 use crate::{btn, Core};

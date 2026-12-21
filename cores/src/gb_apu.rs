@@ -1,4 +1,5 @@
 //! Game Boy sound: two square channels (one with sweep), wave channel, noise channel.
+use crate::prelude::*;
 
 use crate::SAMPLE_RATE;
 

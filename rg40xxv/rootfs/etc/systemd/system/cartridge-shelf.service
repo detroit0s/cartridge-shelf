@@ -6,6 +6,8 @@ After=network.target
 User=cartridge
 WorkingDirectory=/opt/cartridge-shelf
 Environment=HOME=/home/cartridge
+# games of the built-in systems open in the native player, on the shelf's screen (cage, /run/user/1000)
+Environment=CARTRIDGE_PLAYER=/opt/cartridge-shelf/cartridge-play XDG_RUNTIME_DIR=/run/user/1000
 ExecStart=/opt/cartridge-shelf/cartridge-shelf
 Restart=always
 RestartSec=1

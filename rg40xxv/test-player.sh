@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Native player test, run as root on the (x86) build runner. A tiny Game Boy program (made here)
+# writes 0x42 to its battery save only while A is held. A virtual gamepad (uinput) holds A, the player
+# runs with SDL's dummy screen and sound, then gets SIGTERM like the shelf sends; the save file must
+# hold 0x42. That covers the core, the controls, SDL, quitting and saving.
+#   sudo ./rg40xxv/test-player.sh rg40xxv/player/target/release/cartridge-play
+set -euo pipefail
+BIN="$(realpath "$1")"
+T=$(mktemp -d); cd "$T"
+modprobe uinput || true
+
+python3 - <<'PY'
+rom = bytearray(0x8000)
+rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])            # nop; jp 0x150
+rom[0x134:0x13D] = b"PADTEST"
+rom[0x147], rom[0x148], rom[0x149] = 0x03, 0x00, 0x02          # MBC1 + RAM + battery, 32 KB, 8 KB RAM
+rom[0x150:0x168] = bytes([
+    0x3E, 0x0A, 0xEA, 0x00, 0x00,       # ld a,0x0A ; ld (0x0000),a   enable cartridge RAM
+    0x3E, 0x10, 0xE0, 0x00,             # loop: ld a,0x10 ; ldh (0x00),a   select action buttons
+    0xF0, 0x00, 0xF0, 0x00,             # ldh a,(0x00) twice
+    0xCB, 0x47, 0x20, 0xF4,             # bit 0,a ; jr nz,loop          A not pressed
+    0x3E, 0x42, 0xEA, 0x00, 0xA0,       # ld a,0x42 ; ld (0xA000),a
+    0x18, 0xED])                        # jr loop
+rom[0x14D] = (-sum(rom[0x134:0x14D]) - 25) & 0xFF
+open("padtest.gb", "wb").write(rom)
+PY
+
+"$BIN" --system gb --rom padtest.gb --bench 600
+
+python3 - <<'PY' &
+import time
+from evdev import UInput, AbsInfo, ecodes as e
+ui = UInput({e.EV_KEY: [e.BTN_SOUTH, e.BTN_EAST, e.BTN_NORTH, e.BTN_WEST, e.BTN_START, e.BTN_SELECT, e.BTN_MODE],
+             e.EV_ABS: [(e.ABS_X, AbsInfo(0, -1800, 1800, 0, 0, 0))]}, name='virtual handheld pad')
+time.sleep(3)
+ui.write(e.EV_KEY, e.BTN_EAST, 1); ui.syn()     # A (right face button) held
+time.sleep(8)
+ui.close()
+PY
+PADPID=$!
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --system gb --rom padtest.gb --save saves/padtest.sav > play.log 2>&1 &
+PLAYER=$!
+trap 'kill $PADPID $PLAYER 2>/dev/null || true' EXIT
+sleep 8
+kill -TERM $PLAYER
+for i in $(seq 1 50); do kill -0 $PLAYER 2>/dev/null || break; sleep 0.1; done
+wait $PLAYER && code=0 || code=$?
+cat play.log
+echo "player exit code $code"
+test "$code" = 0
+test -f saves/padtest.sav
+first=$(head -c 1 saves/padtest.sav | od -An -tx1 | tr -d ' ')
+echo "save starts with $first ($(stat -c %s saves/padtest.sav) bytes)"
+test "$first" = 42
+echo "native player test passed"

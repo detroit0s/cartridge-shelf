@@ -563,6 +563,13 @@ const ROM_SYSTEMS: &[RomSys] = &[
 
 // systems that are played in an external emulator (too big / heavy for the built-in one)
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu"];
+/// Systems the native player (cartridge-play, Linux handhelds) runs with our own cores.
+const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds"];
+
+/// The native game player, when this is a handheld image that has one (set in cartridge-shelf.service).
+fn native_player() -> Option<PathBuf> {
+    std::env::var_os("CARTRIDGE_PLAYER").map(PathBuf::from).filter(|p| p.exists())
+}
 
 // which emulator program runs each external system (names to look for in Start-menu / desktop shortcuts)
 const EMU_NAMES: &[(&str, &[&str])] = &[
@@ -697,6 +704,56 @@ mod win {
         }
         false
     }
+}
+
+/// Starts the native player (Linux handhelds). It shows itself on top of the shelf in the same
+/// compositor; "external-status" reports when it has quit, "external-stop" asks it to save and quit.
+#[cfg(not(windows))]
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) {
+        return Err("A game is already running.".into());
+    }
+    let mut cmd = std::process::Command::new(player);
+    cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save);
+    // the screen is the cage compositor of the shelf's session: find its Wayland socket
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        if let Some(sock) = fs::read_dir(&run).ok().and_then(|d| {
+            d.flatten().map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()
+        }) {
+            cmd.env("WAYLAND_DISPLAY", sock).env("SDL_VIDEODRIVER", "wayland");
+        }
+    }
+    cmd.env("XDG_RUNTIME_DIR", &run);
+    let child = cmd.spawn().map_err(|e| format!("Could not start the game player: {}", e))?;
+    let pid = child.id();
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let mut asked = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let mut c = EMU_CHILD.lock().unwrap();
+            let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+            if done {
+                *c = None;
+                EMU_RUNNING.store(false, Ordering::SeqCst);
+                return;
+            }
+            if EMU_STOP.load(Ordering::SeqCst) && !asked {
+                // SIGTERM: the player saves and quits
+                let _ = std::process::Command::new("kill").arg("-TERM").arg(pid.to_string()).status();
+                asked = true;
+            }
+        }
+    });
+    Ok(())
+}
+#[cfg(windows)]
+fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path) -> Res<()> {
+    Err("The native player is for Linux handhelds.".into())
 }
 
 #[cfg(not(windows))]
@@ -964,6 +1021,7 @@ fn state_json(st: &State) -> Value {
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
         "console": console(),
+        "nativePlayer": if native_player().is_some() { json!(NATIVE) } else { json!([]) },
         "sim": sim().is_some(),
         "simSticks": sim_sticks().iter().map(|p| { let n = p.file_name().unwrap().to_string_lossy().to_string(); json!({"name": n, "plugged": sim_plugged(&config(&st.paths)).contains(&n)}) }).collect::<Vec<_>>(),
         "usbDrives": usb_drives().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
@@ -1346,7 +1404,10 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             match s(g, "type").as_str() {
                 "rom" => {
                     let sys = s(g, "system");
-                    if EXTERNAL.contains(&sys.as_str()) {
+                    if let Some(player) = native_player().filter(|_| NATIVE.contains(&sys.as_str())) {
+                        let save = save_path(&st.paths, &id)?;
+                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save)?;
+                    } else if EXTERNAL.contains(&sys.as_str()) {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
                             return Err(format!("NO_EMULATOR:{}", sys));

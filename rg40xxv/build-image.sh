@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Builds the Cartridge Shelf OS card image for the Anbernic RG40XX V. Runs as root on an Ubuntu
 # (x86-64) GitHub Actions runner; see .github/workflows/rg40xxv-image.yml.
-#   sudo ./rg40xxv/build-image.sh <cartridge-shelf aarch64 binary> <output .img>
+#   sudo ./rg40xxv/build-image.sh <cartridge-shelf aarch64 binary> <output .img> [cartridge-play aarch64 binary]
 # Takes from the ROCKNIX H700 (DDR4) release image: U-Boot, the kernel (with its initramfs), device
 # trees, kernel modules and firmware. Everything above the kernel is our own Debian trixie system.
 set -euxo pipefail
 
-BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"
+BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
 ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
 DTB="sun50i-h700-anbernic-rg40xx-v.dtb"
@@ -29,7 +29,7 @@ echo "kernel $KVER"; test -n "$KVER"
 PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl ca-certificates
       iwd bluez avahi-daemon openssh-server zram-tools
       cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
-      cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core
+      cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
       pipewire pipewire-alsa wireplumber alsa-utils plymouth)
 rm -rf "$ROOT"
 mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
@@ -63,6 +63,8 @@ chmod 755 "$ROOT"/usr/local/bin/*
 chmod 440 "$ROOT/etc/sudoers.d/cartridge-shelf"
 mkdir -p "$ROOT/opt/cartridge-shelf/models"
 install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
+# the native game player (our cores full screen); the backend uses it when it is there
+[ -n "$PLAYER" ] && install -m 755 "$PLAYER" "$ROOT/opt/cartridge-shelf/cartridge-play"
 cp -r "$REPO/app" "$ROOT/opt/cartridge-shelf/"
 cp "$REPO/models/README.txt" "$ROOT/opt/cartridge-shelf/models/" 2>/dev/null || true
 chroot "$ROOT" useradd -m -u 1000 -s /bin/bash -G input,video,render,audio cartridge

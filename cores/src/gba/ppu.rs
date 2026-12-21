@@ -58,7 +58,7 @@ impl Gba {
         }
 
         // composition
-        let bg_prio: [u8; 4] = std::array::from_fn(|n| (self.io16(0x08 + n * 2) & 3) as u8);
+        let bg_prio: [u8; 4] = core::array::from_fn(|n| (self.io16(0x08 + n * 2) & 3) as u8);
         let win_any = dispcnt & 0xE000 != 0;
         let winin = self.io16(0x48);
         let winout = self.io16(0x4A);

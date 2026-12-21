@@ -43,6 +43,7 @@ import { createGfx } from './gfx.js';
   // the Raspberry Pi console build (the backend says so; ?console=1 also lowers the 3D quality)
   let CONSOLE = new URLSearchParams(location.search).has('console');
   let SIM = new URLSearchParams(location.search).has('sim'); // the console simulator on a PC
+  let NATIVE = []; // systems a native player runs on this console (Linux handhelds), instead of play.html
   let simSticks = [];
   let usbDrives = [];
   let emuOpen = false;
@@ -166,6 +167,7 @@ import { createGfx } from './gfx.js';
     backupFolder = state.backupFolder || '';
     pocketFolder = state.pocketFolder || '';
     if (state.console) CONSOLE = true;
+    if (state.nativePlayer) NATIVE = state.nativePlayer;
     if (state.usbDrives) usbDrives = state.usbDrives;
     if (state.sim) SIM = true;
     simSticks = state.simSticks || simSticks;
@@ -1003,7 +1005,7 @@ import { createGfx } from './gfx.js';
   async function playRom(g) {
     const sys = SYSTEMS[g.system];
     if (!sys || (!sys.core && !sys.external)) { toast('No emulator for this console', true); return; }
-    if (sys.external) { playExternal(g, sys); return; }
+    if (sys.external || NATIVE.includes(g.system)) { playExternal(g, sys); return; }
     busy = true;
     Sfx.select();
     document.body.classList.add('playing');
@@ -1085,7 +1087,9 @@ import { createGfx } from './gfx.js';
     // the emulator now plays inside this window; when it closes (F10, SELECT+START, or quitting
     // the game) the cartridge comes back out
     externalCtx = { g, start: Date.now() };
-    $('#scene-name').textContent = `${g.name} · starting ${SYSTEMS[g.system]?.emu?.split(' ')[0] || 'the emulator'}… this can take a minute  (F10 to eject)`;
+    $('#scene-name').textContent = NATIVE.includes(g.system)
+      ? `${g.name} · press MENU to come back`
+      : `${g.name} · starting ${SYSTEMS[g.system]?.emu?.split(' ')[0] || 'the emulator'}… this can take a minute  (F10 to eject)`;
     (async function watch() {
       while (externalCtx && externalCtx.g === g) {
         await sleep(1000);

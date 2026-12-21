@@ -1,7 +1,9 @@
 ﻿//! High-level emulation of the GBA BIOS software interrupts, so no BIOS file is needed.
+use crate::prelude::*;
 
 use super::Gba;
-use std::f64::consts::PI;
+use core::f64::consts::PI;
+use crate::fmath;
 
 impl Gba {
     pub(super) fn swi(&mut self, n: u32, pc: u32) {
@@ -21,13 +23,11 @@ impl Gba {
             0x05 => { self.r[0] = 1; self.r[1] = 1; self.intr_wait(true, 1, pc); }
             0x06 => self.div(self.r[0] as i32, self.r[1] as i32),
             0x07 => self.div(self.r[1] as i32, self.r[0] as i32),
-            0x08 => self.r[0] = (self.r[0] as f64).sqrt() as u32,
+            0x08 => self.r[0] = self.r[0].isqrt(),
             0x09 => self.r[0] = Self::arctan(self.r[0] as i16 as i32) as u32,
             0x0A => {
-                let (x, y) = (self.r[0] as i16 as f64, self.r[1] as i16 as f64);
-                let mut a = y.atan2(x);
-                if a < 0.0 { a += 2.0 * PI; }
-                self.r[0] = ((a / (2.0 * PI) * 65536.0) as u32) & 0xFFFF;
+                // the BIOS's own integer ArcTan2
+                self.r[0] = fmath::bios_arctan2(self.r[0] as i16 as i32, self.r[1] as i16 as i32);
             }
             0x0B => self.cpu_set(false),
             0x0C => self.cpu_set(true),
@@ -46,7 +46,7 @@ impl Gba {
             0x1F => {
                 let freq = self.read32(self.r[0].wrapping_add(4)) as f64;
                 let key = self.r[1] as f64 + self.r[2] as f64 / 256.0;
-                self.r[0] = (freq / 2f64.powf((180.0 - key) / 12.0)) as u32;
+                self.r[0] = (freq / fmath::exp2((180.0 - key) / 12.0)) as u32;
             }
             _ => {}
         }
@@ -130,8 +130,8 @@ impl Gba {
 
     fn rot_scale(&self, sx: i32, sy: i32, angle: u16) -> [i32; 4] {
         let t = (angle >> 8) as f64 * 2.0 * PI / 256.0;
-        let (s, c) = t.sin_cos();
-        let f = |v: f64| (v * 256.0).round() as i32;
+        let (s, c) = fmath::sin_cos(t);
+        let f = |v: f64| fmath::round_i32(v * 256.0);
         let (cs, sn) = (f(c), f(s));
         [(sx * cs) >> 8, -((sx * sn) >> 8), (sy * sn) >> 8, (sy * cs) >> 8]
     }

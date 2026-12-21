@@ -2,13 +2,35 @@
 //! Every core implements [`Core`]; the WebAssembly exports at the bottom let the launcher
 //! drive whichever core matches the loaded game.
 
+#![cfg_attr(not(feature = "std"), no_std)]
+
+extern crate alloc;
+
+/// What the cores use from `alloc`, so they build with or without the standard library
+/// (`--no-default-features` for the ESP32-P4 handheld, which has no operating system).
+pub(crate) mod prelude {
+    pub use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec, vec::Vec};
+}
+use prelude::*;
+
+/// A developer switch from an environment variable; always off without the standard library.
+#[allow(unused_variables)]
+pub(crate) fn env_flag(name: &str) -> bool {
+    #[cfg(feature = "std")]
+    return std::env::var_os(name).is_some();
+    #[cfg(not(feature = "std"))]
+    return false;
+}
+
 pub mod arm;
+pub mod fmath;
 pub mod gb;
 pub mod gb_apu;
 pub mod gba;
 pub mod nes;
 pub mod nes_apu;
-pub mod nds;
+#[cfg(feature = "std")]
+pub mod nds;   // DS stays PC/web only
 
 /// Buttons, as a bit mask shared by every core.
 pub mod btn {
@@ -64,6 +86,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
     match system {
         "gb" | "gbc" => Some(Box::new(gb::Gb::new(rom))),
         "gba" => Some(Box::new(gba::Gba::new(rom))),
+        #[cfg(feature = "std")]
         "nds" => nds::Nds::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
         _ => None,
@@ -73,7 +96,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
 // ---------------------------------------------------------------------------------------------
 // WebAssembly interface (no bindings generator: plain exported functions + linear memory)
 // ---------------------------------------------------------------------------------------------
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "std"))]
 mod wasm {
     use super::*;
     use std::cell::RefCell;
