@@ -44,11 +44,14 @@ for fw in rsys/usr/lib/kernel-overlays/base/lib/firmware rsys/usr/lib/firmware r
 done
 chroot "$ROOT" depmod -a "$KVER"
 # the drivers this console can't do without: stop here if one is missing
-for m in panfrost rocknix-singleadc-joypad rocknix_singleadc_joypad; do
-  find "$ROOT/usr/lib/modules/$KVER" -name "$m.ko*" | grep -q . && echo "module ok: $m" || echo "module missing: $m"
-done
-find "$ROOT/usr/lib/modules/$KVER" -name 'panfrost.ko*' | grep -q .
-find "$ROOT/usr/lib/modules/$KVER" -name 'rocknix*joypad*.ko*' | grep -q .
+# the drivers this console can't do without: stop here if one is missing (built into the kernel counts)
+ls rsys/usr/lib/kernel-overlays/
+has() { find "$ROOT/usr/lib/modules/$KVER" -name "$1.ko*" | grep -q . || grep -q "/$1.ko" "$ROOT/usr/lib/modules/$KVER/modules.builtin"; }
+echo "GPU drivers in ROCKNIX:"; find rsys \( -iname '*panfrost*' -o -iname '*mali*' -o -iname '*kbase*' \) | head -20
+grep -i -E "panfrost|mali|kbase" "$ROOT/usr/lib/modules/$KVER/modules.builtin" || true
+has panfrost && echo "GPU driver ok (panfrost)"
+has rocknix-singleadc-joypad && echo "joypad driver ok"
+has panfrost && has rocknix-singleadc-joypad
 ls "$ROOT/usr/lib/firmware/panels/" | grep -i rg40xx
 du -sh "$ROOT/usr/lib/modules/$KVER" "$ROOT/usr/lib/firmware"
 printf '#!/bin/sh\nexit 0\n' > "$ROOT/usr/sbin/kernel-overlays-setup"; chmod 755 "$ROOT/usr/sbin/kernel-overlays-setup"
