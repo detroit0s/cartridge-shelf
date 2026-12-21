@@ -41,5 +41,7 @@ the shelf in a WPE web view under cage, the Cartridge boot screen and chime, gam
 Wi-Fi (iwd), Bluetooth, zram swap. Settings and saves live in a writable layer on the STORAGE partition,
 so updating the system (replacing the `SYSTEM` file) never touches them.
 
-Not yet: controller input inside the web view, a Wi-Fi settings screen, native game runner, battery %,
+Controls: the built-in buttons and stick work as a standard gamepad in the shelf and games (tested with a virtual gamepad).
+
+Not yet: a Wi-Fi settings screen, native game runner, battery %,
 sleep, brightness and volume keys. See PLAN.md.
