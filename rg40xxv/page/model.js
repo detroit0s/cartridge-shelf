@@ -24,7 +24,8 @@ const STATUS = [
   ['done', 'Wi-Fi settings screen with an on-screen keyboard (tested in the PC simulator)'],
   ['done', 'Battery level, volume keys, brightness (MENU + volume), sleep, screen off when idle'],
   ['now', 'First boot on the real console, as soon as it arrives'],
-  ['', 'Save states and speed measurements in the native player'],
+  ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
+  ['', 'Speed measurements on the console'],
   ['', 'System updates without reflashing'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');

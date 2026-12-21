@@ -23,6 +23,9 @@ pub struct AudioSpec {
     pub userdata: P,
 }
 
+#[repr(C)]
+pub struct Rect { pub x: c_int, pub y: c_int, pub w: c_int, pub h: c_int }
+
 pub const INIT_VIDEO: u32 = 0x20;
 pub const INIT_AUDIO: u32 = 0x10;
 pub const WINDOW_FULLSCREEN_DESKTOP: u32 = 0x1001;
@@ -76,6 +79,7 @@ api! {
     RenderClear: fn(P) -> c_int;
     RenderCopy: fn(P, P, *const c_void, *const c_void) -> c_int;
     RenderPresent: fn(P);
+    RenderFillRect: fn(P, *const Rect) -> c_int;
     PollEvent: fn(*mut u8) -> c_int;
     OpenAudioDevice: fn(*const c_char, c_int, *const AudioSpec, *mut AudioSpec, c_int) -> u32;
     PauseAudioDevice: fn(u32, c_int);

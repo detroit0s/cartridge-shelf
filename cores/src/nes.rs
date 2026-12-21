@@ -84,6 +84,7 @@ const FN: u8 = 0x80;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mirror { H, V, S0, S1, Four }
+crate::snap_enum!(Mirror { H, V, S0, S1, Four });
 
 struct Cart {
     prg: Vec<u8>,
@@ -109,6 +110,21 @@ struct Cart {
     irq_enable: bool,
     irq: bool,
     ram_on: bool,
+}
+
+// the PRG ROM is left out; CHR only when it is RAM
+impl crate::state::Snap for Cart {
+    fn save(&self, out: &mut Vec<u8>) {
+        if self.chr_ram { self.chr.save(out); }
+        crate::snap_fields!(save self, out: ram, battery, mapper, mirror, four, prg_map, chr_map, regs, shift, shift_n, control,
+            select, irq_latch, irq_counter, irq_reload, irq_enable, irq, ram_on);
+    }
+    fn load(&mut self, inp: &mut crate::state::Reader) -> Result<(), ()> {
+        if self.chr_ram { self.chr.load(inp)?; }
+        crate::snap_fields!(load self, inp: ram, battery, mapper, mirror, four, prg_map, chr_map, regs, shift, shift_n, control,
+            select, irq_latch, irq_counter, irq_reload, irq_enable, irq, ram_on);
+        Ok(())
+    }
 }
 
 impl Cart {
@@ -915,7 +931,21 @@ impl Nes {
     }
 }
 
+crate::snap_struct!(Nes {
+    a, x, y, s, p, pc, ram, nmi_pending, stall,
+    ctrl, mask, status, oam_addr, oam, v, t, fx, w, rbuf, latch, nt, pal, dot, line, odd, frame_done, fb,
+    buttons, pad, pad2, strobe, cart, apu,
+});
+const STATE_VERSION: u16 = 1;
+
 impl Core for Nes {
+    fn save_state(&self) -> Vec<u8> { crate::state::save_all("NES", STATE_VERSION, self) }
+    fn load_state(&mut self, data: &[u8]) -> bool {
+        let keep = self.save_state();
+        if crate::state::load_all("NES", STATE_VERSION, self, data).is_ok() { return true; }
+        let _ = crate::state::load_all("NES", STATE_VERSION, self, &keep);
+        false
+    }
     fn run_frame(&mut self) {
         self.frame_done = false;
         let mut spent = 0u32;

@@ -37,6 +37,7 @@ fn bank(mode: u32) -> usize {
     }
 }
 
+crate::snap_struct!(Arm { r, cpsr, bank_sp, bank_lr, bank_spsr, fiq_r, usr_r, v5, halted, extra });
 #[derive(Clone)]
 pub struct Arm {
     pub r: [u32; 16],

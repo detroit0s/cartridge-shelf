@@ -25,6 +25,8 @@ struct Chan {
     hdr: bool,
 }
 
+crate::snap_struct!(Chan { on, pos, step, sample, adpcm_val, adpcm_idx, loop_val, loop_idx, lfsr, hdr });
+crate::snap_struct!(Spu { regs, ch, acc, out, hp, hp_prev });
 #[derive(Default)]
 pub struct Spu {
     regs: Vec<u8>,

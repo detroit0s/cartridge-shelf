@@ -29,6 +29,18 @@ pub struct Dma { pub src: u32, pub dst: u32, pub count: u32, pub on: bool }
 #[derive(Clone, Copy, Default)]
 pub struct Timer { pub counter: u32, pub reload: u16, pub ctl: u8, pub acc: u32 }
 
+crate::snap_struct!(Dma { src, dst, count, on });
+crate::snap_struct!(Timer { counter, reload, ctl, acc });
+crate::snap_struct!(Side { ie, if_, ime, dma, timers, dispstat, ipcsync, fifocnt, send, last_recv, halt, swi_wait, io });
+// the two BIOS images and the diagnostics (log, trace, counters) are left out
+crate::snap_struct!(Mem {
+    main, swram, wramcnt, wram7, itcm, dtcm, cp15_ctrl, dtcm_reg, itcm_reg, dtcm_base, dtcm_size, itcm_size,
+    pal, oam, vram, s9, s7, buttons, touch, lid_closed, mic, powcnt1, exmemcnt, card, spi, rtc, gpu, gx, spu,
+    vcount, halt9_req, fb, time, snd_acc, wifi_last, wifi,
+});
+crate::snap_struct!(Nds { cpu9, cpu7, m, frames, n9, n7 });
+const STATE_VERSION: u16 = 1;
+
 /// Per-CPU interrupt, DMA, timer and IPC state.
 pub struct Side {
     pub ie: u32,
@@ -556,6 +568,13 @@ impl Nds {
 }
 
 impl Core for Nds {
+    fn save_state(&self) -> Vec<u8> { crate::state::save_all("NDS", STATE_VERSION, self) }
+    fn load_state(&mut self, data: &[u8]) -> bool {
+        let keep = self.save_state();
+        if crate::state::load_all("NDS", STATE_VERSION, self, data).is_ok() { return true; }
+        let _ = crate::state::load_all("NDS", STATE_VERSION, self, &keep);
+        false
+    }
     fn run_frame(&mut self) {
         for _ in 0..LINES {
             self.line();

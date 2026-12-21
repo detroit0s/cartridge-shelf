@@ -29,6 +29,9 @@ jobs:
           (cd native && cargo build --release)
           sudo bash rg40xxv/test-pad.sh native/target/release/cartridge-shelf
 
+      - name: Save states round-trip (all four cores)
+        run: cd cores && cargo test --release --test states
+
       - name: Native player test (virtual gamepad, dummy screen and sound, x86 build)
         run: |
           sudo apt-get install -y libsdl2-2.0-0

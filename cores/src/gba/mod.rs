@@ -26,6 +26,7 @@ const BIOS_IRQ: [u32; 6] = [
     0xE25EF004, // subs  pc, lr, #4
 ];
 
+crate::snap_struct!(Dma { src, dst, count, on });
 #[derive(Default, Clone, Copy)]
 struct Dma {
     src: u32,
@@ -675,7 +676,23 @@ impl Gba {
     }
 }
 
+// the BIOS, the ROM and the diagnostics (trail, ring, crash, events) are left out
+crate::snap_struct!(Gba {
+    r, cpsr, bank_sp, bank_lr, bank_spsr, fiq_r, usr_r, halted, swi_wait, wait,
+    ewram, iwram, io, pal, vram, oam, save,
+    line_cycle, vcount, hblank_done, frame_done, dma, tm_counter, tm_reload, tm_acc, fb, bg_ref,
+    apu, fifo, fifo_cur, apu_acc, snd_acc, audio, hp, hp_prev, buttons,
+});
+const STATE_VERSION: u16 = 1;
+
 impl Core for Gba {
+    fn save_state(&self) -> Vec<u8> { crate::state::save_all("GBA", STATE_VERSION, self) }
+    fn load_state(&mut self, data: &[u8]) -> bool {
+        let keep = self.save_state();
+        if crate::state::load_all("GBA", STATE_VERSION, self, data).is_ok() { return true; }
+        let _ = crate::state::load_all("GBA", STATE_VERSION, self, &keep);
+        false
+    }
     fn run_frame(&mut self) {
         self.frame_done = false;
         let mut spent = 0u32;

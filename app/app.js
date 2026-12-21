@@ -640,10 +640,10 @@ import { createGfx } from './gfx.js';
     }
   }
 
-  async function play() {
+  async function play(opts = {}) {
     const g = view[target];
     if (!g || busy) return;
-    if (g.type === 'rom') { playRom(g); return; }
+    if (g.type === 'rom') { playRom(g, opts); return; }
     busy = true;
     document.body.classList.add('playing');
     $('#scene-name').textContent = g.name;
@@ -779,17 +779,21 @@ import { createGfx } from './gfx.js';
     return wrap;
   }
 
-  function cartMenu() {
+  async function cartMenu() {
     const g = view[target];
     if (!g || busy) return;
     Sfx.open();
+    if (NATIVE.includes(g.system)) {
+      try { g.__auto = !!(await api('native-state', { id: g.id })).auto; } catch { g.__auto = false; }
+    }
     openMenu({
       title: g.name.toUpperCase(),
       side: true,
       wide: true,
       content: detailsContent(g),
       items: [
-        { label: '▶ Play', play: true, act: () => { closeMenu(); play(); } },
+        { label: NATIVE.includes(g.system) && g.__auto ? '▶ Continue' : '▶ Play', play: true, act: () => { closeMenu(); play(); } },
+        NATIVE.includes(g.system) && g.__auto && { label: 'Start over', note: 'from the title', act: () => { closeMenu(); play({ fresh: true }); } },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
@@ -1213,10 +1217,10 @@ import { createGfx } from './gfx.js';
   const fade = (to, ms) => $('#scene-fade').animate([{ opacity: +getComputedStyle($('#scene-fade')).opacity }, { opacity: to }],
     { duration: ms, easing: 'ease-in-out', fill: 'forwards' }).finished;
 
-  async function playRom(g) {
+  async function playRom(g, opts = {}) {
     const sys = SYSTEMS[g.system];
     if (!sys || (!sys.core && !sys.external)) { toast('No emulator for this console', true); return; }
-    if (sys.external || NATIVE.includes(g.system)) { playExternal(g, sys); return; }
+    if (sys.external || NATIVE.includes(g.system)) { playExternal(g, sys, opts); return; }
     busy = true;
     Sfx.select();
     document.body.classList.add('playing');
@@ -1278,7 +1282,7 @@ import { createGfx } from './gfx.js';
     });
   }
 
-  async function playExternal(g, sys) {
+  async function playExternal(g, sys, opts = {}) {
     busy = true;
     Sfx.select();
     document.body.classList.add('playing');
@@ -1286,7 +1290,7 @@ import { createGfx } from './gfx.js';
     try {
       await gfx.playOpen(target, Sfx);
       await gfx.playInsert(g.system, g.name, Sfx, { dive: false });
-      await api('launch', { id: g.id }).then((st) => { lib = st.library; });
+      await api('launch', { id: g.id, fresh: !!opts.fresh }).then((st) => { lib = st.library; });
     } catch (e) {
       await gfx.playEject(Sfx).catch(() => {});
       document.body.classList.remove('playing');

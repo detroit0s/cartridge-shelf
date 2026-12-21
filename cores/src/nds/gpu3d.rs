@@ -49,7 +49,9 @@ struct Vtx {
     s: f32, t: f32,                  // texels
 }
 
-#[derive(Clone)]
+crate::snap_struct!(Vtx { x, y, z, w, r, g, b, s, t });
+crate::snap_struct!(Poly { v, attr, tex, pal, translucent, ymin, ymax });
+#[derive(Clone, Default)]
 struct Poly {
     v: Vec<Vtx>,
     attr: u32,
@@ -60,6 +62,13 @@ struct Poly {
     ymax: f32,
 }
 
+// tex_flat / pal_flat are rebuilt from VRAM each frame; prof_3d is a timing
+crate::snap_struct!(Gpu3d {
+    regs, pending, fparams, port_cmd, pparams, mode, proj, pos, vec, tex, clip, proj_stack, pos_stack, vec_stack, tex_stack,
+    sp, proj_sp, stack_err, color, texcoord, cur_st, last, attr_next, attr, teximage, pltt, prim, strip, vcount, viewport,
+    diffuse, ambient, specular, emission, shininess, use_shine, lights, polys, render_list, swap_pending, wbuffer, manual_sort,
+    box_result, irq_mode, color_buf, frame_ready, skip_raster,
+});
 pub struct Gpu3d {
     regs: Vec<u8>,
     // command FIFO state

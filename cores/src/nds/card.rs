@@ -1,6 +1,8 @@
 //! DS Game Card: ROM reads (KEY2 "B7" data commands, chip ID) and the SPI save chip
 //! (EEPROM 512 B, EEPROM 8/64 KB or Flash), whose type is detected from how the game uses it.
 
+// the ROM and the log are left out
+crate::snap_struct!(Card { chip_id, romctrl, auxspicnt, spi_out, buf, pos, cmd, save });
 pub struct Card {
     pub rom: Vec<u8>,
     pub chip_id: u32,
@@ -79,6 +81,8 @@ impl Card {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { Unknown, Eeprom512, Eeprom, Flash }
+crate::snap_enum!(Kind { Unknown, Eeprom512, Eeprom, Flash });
+crate::snap_struct!(Save { kind, data, tx, cmd, addr, wel });
 
 pub struct Save {
     pub kind: Kind,

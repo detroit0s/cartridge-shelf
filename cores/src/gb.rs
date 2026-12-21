@@ -20,6 +20,7 @@ const FC: u8 = 0x10;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Mbc { None, Mbc1, Mbc2, Mbc3, Mbc5 }
+crate::snap_enum!(Mbc { None, Mbc1, Mbc2, Mbc3, Mbc5 });
 
 pub struct Gb {
     // ---- cpu
@@ -859,7 +860,25 @@ impl Gb {
     }
 }
 
+// everything but the ROM
+crate::snap_struct!(Gb {
+    a, f, b, c, d, e, h, l, sp, pc, ime, ime_pending, halted, halt_bug,
+    ram, mbc, battery, rom_bank, ram_bank, ram_on, mbc1_mode, mbc1_hi,
+    vram, wram, oam, hram, io, ie, iflag,
+    cgb, vram_bank, wram_bank, double_speed, key1, bg_pal, obj_pal, bcps, ocps,
+    hdma_src, hdma_dst, hdma_left, hdma_active, div,
+    dot, ly, mode, win_line, stat_line, frame_done, fb, buttons, apu,
+});
+const STATE_VERSION: u16 = 1;
+
 impl Core for Gb {
+    fn save_state(&self) -> Vec<u8> { crate::state::save_all("GB", STATE_VERSION, self) }
+    fn load_state(&mut self, data: &[u8]) -> bool {
+        let keep = self.save_state();
+        if crate::state::load_all("GB", STATE_VERSION, self, data).is_ok() { return true; }
+        let _ = crate::state::load_all("GB", STATE_VERSION, self, &keep);
+        false
+    }
     fn run_frame(&mut self) {
         self.frame_done = false;
         let budget = CYCLES_PER_FRAME * if self.double_speed { 2 } else { 1 } + 1000;

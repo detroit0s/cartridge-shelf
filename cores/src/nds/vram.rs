@@ -12,6 +12,8 @@ const REGION_PAGES: [usize; 11] = [32, 16, 8, 8, 16, 32, 8, 2, 1, 2, 1];
 #[derive(Clone, Copy, Default)]
 struct Map { n: u8, bank: [u8; 4], off: [u32; 4] }
 
+crate::snap_struct!(Map { n, bank, off });
+crate::snap_struct!(Vram { banks, cnt, maps });
 pub struct Vram {
     pub banks: Vec<Vec<u8>>,
     pub cnt: [u8; 9],

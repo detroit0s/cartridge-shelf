@@ -52,8 +52,15 @@ the four CPU cores, full screen through SDL2, paced by the sound card. Battery s
 
 | Button | In a game |
 |---|---|
-| MENU, or SELECT + START held 1 s | save and return to the shelf |
+| MENU (tap), or SELECT + START held 1 s | save and return to the shelf |
 | R2 (hold) | fast-forward (4x, no sound) |
+| MENU held + R1 | save a state (green flash) |
+| MENU held + L1 | load that state (blue flash; red = nothing to load) |
+
+Save states hold the whole console: leaving a game keeps an "auto" state, and the cartridge menu then
+offers **Continue** (where you left off) or **Start over**. States are in `data/states/<game id>.*.state`,
+one format for all four cores (`cores/src/state.rs`); each core's state round-trips bit for bit in
+`cargo test --test states`.
 
 GB, NES and DS are scaled by whole pixels; GBA is smoothed to fill the screen evenly. Tested in CI with a
 generated Game Boy program, a virtual gamepad and SDL's dummy screen and sound; not yet on the console.
@@ -74,5 +81,4 @@ minutes without a press the screen goes dark; any button brings it back. Reads t
 (`/sys/class/power_supply`, `/sys/class/backlight`) and the sound server (`wpctl`), so tested only with
 made-up values on the PC; the real battery, backlight, keys and sleep are first checked on the console.
 
-Not yet: save states in the native player (the cores need a state format for that; the web player's
-whole-memory snapshots don't apply natively), system updates without reflashing. See PLAN.md.
+Not yet: system updates without reflashing. See PLAN.md.

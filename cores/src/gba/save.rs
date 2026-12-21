@@ -3,6 +3,8 @@ use crate::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Kind { None, Sram, Flash64, Flash128, Eeprom }
+crate::snap_enum!(Kind { None, Sram, Flash64, Flash128, Eeprom });
+crate::snap_struct!(Save { kind, data, step, id_mode, erase_ready, write_next, bank_next, bank, ee_bits, ee_in, ee_out, ee_out_n });
 
 pub struct Save {
     pub kind: Kind,

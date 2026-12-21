@@ -14,6 +14,7 @@ const OBJ_SIZES: [[(i32, i32); 4]; 3] = [
 #[derive(Clone, Copy, PartialEq)]
 enum Kind { Text, Affine, Ext, Large, ThreeD, Off }
 
+crate::snap_struct!(Gpu2d { refs });
 pub struct Gpu2d {
     refs: [[[i32; 2]; 2]; 2], // [engine][BG2/BG3][x/y]
 }

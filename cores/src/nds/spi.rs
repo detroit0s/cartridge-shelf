@@ -51,6 +51,7 @@ fn firmware() -> Vec<u8> {
     f
 }
 
+crate::snap_struct!(Spi { cnt, out, touch, mic, active, pos, cmd, addr, fw, pm, tsc, tsc_step, mic_phase, fw_wel });
 pub struct Spi {
     pub cnt: u16,
     pub out: u8,
@@ -181,6 +182,7 @@ impl Spi {
 }
 
 // ---------------------------------------------------------------------- RTC (Seiko S-35180)
+crate::snap_struct!(Rtc { reg, bits_in, nbits, cmd, out, out_bit, data_out, status1, base, elapsed });
 pub struct Rtc {
     reg: u8,
     bits_in: u8,

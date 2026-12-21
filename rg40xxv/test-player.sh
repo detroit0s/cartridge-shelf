@@ -27,6 +27,15 @@ PY
 
 "$BIN" --system gb --rom padtest.gb --bench 600
 
+# save states: a short run leaves an auto state; the next run resumes from it (no mismatch message)
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --system gb --rom padtest.gb --states states/padtest --frames 120
+test -s states/padtest.auto.state
+echo "auto state: $(stat -c %s states/padtest.auto.state) bytes"
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --system gb --rom padtest.gb --states states/padtest --resume --frames 30 > resume.log 2>&1
+cat resume.log
+! grep -q "did not match" resume.log
+echo "resume ok"
+
 python3 - <<'PY' &
 import time
 from evdev import UInput, AbsInfo, ecodes as e

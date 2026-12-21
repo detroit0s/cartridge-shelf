@@ -120,6 +120,11 @@ impl Noise {
     }
 }
 
+crate::snap_struct!(Square { on, dac, duty, pos, freq, timer, length, len_en, vol, env_add, env_period, env_timer, sw_period, sw_neg, sw_shift, sw_timer, sw_on, sw_shadow });
+crate::snap_struct!(Wave { on, dac, freq, timer, pos, length, len_en, shift, sample });
+crate::snap_struct!(Noise { on, dac, timer, lfsr, narrow, divisor, clock_shift, length, len_en, vol, env_add, env_period, env_timer });
+crate::snap_struct!(Apu { regs, wave_ram, power, sq1, sq2, wave, noise, seq_timer, seq_step, sample_acc, out, hp_l, hp_r, external });
+
 pub struct Apu {
     regs: [u8; 0x30],
     wave_ram: [u8; 16],

@@ -712,12 +712,13 @@ mod win {
 /// Starts the native player (Linux handhelds). It shows itself on top of the shelf in the same
 /// compositor; "external-status" reports when it has quit, "external-stop" asks it to save and quit.
 #[cfg(not(windows))]
-fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path) -> Res<()> {
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) {
         return Err("A game is already running.".into());
     }
     let mut cmd = std::process::Command::new(player);
-    cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save);
+    cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
+    if resume { cmd.arg("--resume"); }
     // the screen is the cage compositor of the shelf's session: find its Wayland socket
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
@@ -755,7 +756,7 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path) -> Res<()> {
     Ok(())
 }
 #[cfg(windows)]
-fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path) -> Res<()> {
+fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path, _states: &Path, _resume: bool) -> Res<()> {
     Err("The native player is for Linux handhelds.".into())
 }
 
@@ -1409,7 +1410,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                     let sys = s(g, "system");
                     if let Some(player) = native_player().filter(|_| NATIVE.contains(&sys.as_str())) {
                         let save = save_path(&st.paths, &id)?;
-                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save)?;
+                        let states = st.paths.data.join("states").join(&id);
+                        let fresh = body.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
+                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save, &states, !fresh)?;
                     } else if EXTERNAL.contains(&sys.as_str()) {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
@@ -1452,6 +1455,13 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 sgdb(&k, "/search/autocomplete/portal").map_err(|e| format!("SteamGridDB rejected that key ({})", e))?;
             }
             Ok(state_json(st))
+        }
+        // native player (handhelds): is there an auto state to continue from, and a quick state?
+        "native-state" => {
+            let _ = save_path(&st.paths, &id)?;   // checks the id
+            let p = st.paths.data.join("states").join(&id);
+            let has = |w: &str| { let mut f = p.as_os_str().to_owned(); f.push(format!(".{w}.state")); Path::new(&f).exists() };
+            Ok(json!({ "auto": has("auto"), "quick": has("q") }))
         }
         "external-status" => Ok(json!({"running": EMU_RUNNING.load(Ordering::SeqCst), "embedded": EMU_HWND.load(Ordering::SeqCst) != 0})),
         "external-stop" => {

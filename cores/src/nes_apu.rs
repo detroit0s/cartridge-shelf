@@ -119,6 +119,14 @@ struct Dmc {
     buffer: Option<u8>, shift: u8, bits: u8, silent: bool,
 }
 
+crate::snap_struct!(Envelope { start, div, decay, period, constant, looped });
+crate::snap_struct!(Pulse { enabled, duty, seq, timer, period, length, env, sw_en, sw_period, sw_neg, sw_shift, sw_reload, sw_div, first });
+crate::snap_struct!(Triangle { enabled, control, reload_val, reload, linear, timer, period, seq, length });
+crate::snap_struct!(Noise { enabled, mode, timer, period, shift, length, env });
+crate::snap_struct!(Dmc { irq_en, looped, rate, timer, output, start_addr, start_len, addr, left, buffer, shift, bits, silent });
+// the two mixing tables are constants
+crate::snap_struct!(Apu { p1, p2, tri, noise, dmc, mode5, irq_inhibit, frame_irq, dmc_irq, frame_cycle, odd, acc, sum, sum_n, mix, dirty, hp, hp_prev, out });
+
 pub struct Apu {
     p1: Pulse,
     p2: Pulse,

@@ -7,7 +7,9 @@
 //! shelf), plus a keyboard (arrows, X = A, Z = B, A = Y, S = X, Q/W = L/R, Enter = Start,
 //! Right Shift = Select, Tab = fast-forward, Esc = quit).
 //! Hold R2 (or Tab) to fast-forward. A tap on MENU, or SELECT + START held for one second, saves and
-//! quits; holding MENU does nothing here (MENU + volume keys set the brightness, in the backend).
+//! quits. With MENU held: R1 saves a state, L1 loads it (F5 / F7 on a keyboard); MENU + volume keys
+//! set the brightness (in the backend). On quit the whole game is kept in an "auto" state and
+//! `--resume` continues from it next time. States live in `<--states prefix>.q.state` / `.auto.state`.
 //!
 //! Test switches: --frames N (quit after N frames), --bench N (run N frames as fast as possible with
 //! no window or sound and print the speed).
@@ -21,10 +23,10 @@ use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, frames: Option<u64>, bench: Option<u64> }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64> }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, frames: None, bench: None };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -32,6 +34,8 @@ fn args() -> Result<Args, String> {
             "--system" => a.system = v()?,
             "--rom" => a.rom = v()?.into(),
             "--save" => a.save = Some(v()?.into()),
+            "--states" => a.states = Some(v()?.into()),
+            "--resume" => a.resume = true,
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
@@ -74,6 +78,31 @@ impl Saver {
 
 /// The console's buttons (standard gamepad layout, see pad.rs) as core buttons.
 /// Returns (buttons, fast-forward held, MENU held, pad present).
+fn state_file(prefix: &Path, which: &str) -> PathBuf {
+    let mut p = prefix.as_os_str().to_owned();
+    p.push(format!(".{which}.state"));
+    PathBuf::from(p)
+}
+fn write_state(prefix: &Path, which: &str, data: &[u8]) -> bool {
+    if data.is_empty() { return false; }
+    let p = state_file(prefix, which);
+    if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+    let tmp = p.with_extension("tmp");
+    std::fs::write(&tmp, data).and_then(|_| std::fs::rename(&tmp, &p)).is_ok()
+}
+
+/// Quick save / load; returns the flash to show (frames, colour).
+fn state_save(a: &Args, core: &mut dyn Core, which: &str) -> (u32, [u8; 3]) {
+    match &a.states {
+        Some(p) if write_state(p, which, &core.save_state()) => (18, [40, 220, 90]),
+        _ => (18, [230, 50, 50]),
+    }
+}
+fn state_load(a: &Args, core: &mut dyn Core, which: &str) -> (u32, [u8; 3]) {
+    let ok = a.states.as_ref().and_then(|p| std::fs::read(state_file(p, which)).ok()).is_some_and(|d| core.load_state(&d));
+    if ok { (18, [60, 130, 255]) } else { (18, [230, 50, 50]) }
+}
+
 fn pad_buttons() -> (u32, bool, bool, bool) {
     let p = pad::PAD.lock().unwrap();
     let b = &p.buttons;
@@ -113,6 +142,11 @@ fn main() {
     };
     core.set_time(now_secs_2000());
     let mut saver = Saver::load(a.save.clone(), core.as_mut());
+    if a.resume {
+        if let Some(d) = a.states.as_ref().and_then(|p| std::fs::read(state_file(p, "auto")).ok()) {
+            if !core.load_state(&d) { eprintln!("the auto state did not match this game; starting fresh"); }
+        }
+    }
 
     if let Some(n) = a.bench {
         let t = Instant::now();
@@ -174,6 +208,9 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
         let mut combo: Option<Instant> = None;
         let mut menu_was = true; // ignore a MENU press still held from the shelf
         let mut menu_down: Option<Instant> = None;
+        let mut menu_combo = false;
+        let (mut l1_was, mut r1_was) = (false, false);
+        let mut flash: (u32, [u8; 3]) = (0, [0; 3]);
         let mut last_save = Instant::now();
         let mut frame = 0u64;
         let mut ev = [0u64; 8];
@@ -189,6 +226,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                         let down = kind == sdl::EV_KEYDOWN;
                         if scan == 41 && down { quit = true; }
                         if scan == 43 { key_ff = down; }
+                        if scan == 62 && down { flash = state_save(a, core, "q"); }     // F5
+                        if scan == 64 && down { flash = state_load(a, core, "q"); }     // F7
                         let bit = key_bit(scan);
                         if down { keys |= bit } else { keys &= !bit }
                     }
@@ -196,8 +235,13 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                 }
             }
             let (pb, pad_ff, menu, _) = pad_buttons();
-            if menu && !menu_was { menu_down = Some(Instant::now()); }
-            if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) { quit = true; }
+            if menu && !menu_was { menu_down = Some(Instant::now()); menu_combo = false; }
+            if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) && !menu_combo { quit = true; }
+            // MENU held: R1 saves a state, L1 loads it
+            let (l1, r1) = (pb & btn::L != 0, pb & btn::R != 0);
+            if menu && r1 && !r1_was { menu_combo = true; flash = state_save(a, core, "q"); }
+            if menu && l1 && !l1_was { menu_combo = true; flash = state_load(a, core, "q"); }
+            (l1_was, r1_was) = (l1, r1);
             menu_was = menu;
             let b = pb | keys;
             if b & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
@@ -205,7 +249,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             } else {
                 combo = None;
             }
-            core.set_buttons(b);
+            core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
             let ff = pad_ff || key_ff;
 
             for i in 0..if ff { 4 } else { 1 } {
@@ -228,6 +272,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             (sdl.UpdateTexture)(tex, std::ptr::null(), core.framebuffer().as_ptr() as *const _, (w * 4) as i32);
             (sdl.RenderClear)(ren);
             (sdl.RenderCopy)(ren, tex, std::ptr::null(), std::ptr::null());
+            if flash.0 > 0 {
+                // a coloured frame around the picture for a moment: green = state saved, blue = loaded, red = failed
+                flash.0 -= 1;
+                let [r, g, bl] = flash.1;
+                (sdl.SetRenderDrawColor)(ren, r, g, bl, 255);
+                let (w, h, t) = (w as i32, h as i32, (h / 48).max(2) as i32);
+                for rc in [sdl::Rect { x: 0, y: 0, w, h: t }, sdl::Rect { x: 0, y: h - t, w, h: t }, sdl::Rect { x: 0, y: 0, w: t, h }, sdl::Rect { x: w - t, y: 0, w: t, h }] {
+                    (sdl.RenderFillRect)(ren, &rc);
+                }
+                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
+            }
             (sdl.RenderPresent)(ren);
 
             // pacing: by the sound card when there is one, otherwise by the clock
@@ -252,6 +307,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             if a.frames.is_some_and(|n| frame >= n) { quit = true; }
         }
         saver.flush(core);
+        if let Some(p) = &a.states { write_state(p, "auto", &core.save_state()); }
         (sdl.Quit)();
         println!("played {frame} frames");
     }

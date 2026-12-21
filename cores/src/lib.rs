@@ -29,6 +29,7 @@ pub mod gb_apu;
 pub mod gba;
 pub mod nes;
 pub mod nes_apu;
+pub mod state;
 #[cfg(feature = "std")]
 pub mod nds;   // DS stays PC/web only
 
@@ -79,6 +80,10 @@ pub trait Core {
     fn rom_region(&self) -> (usize, usize) { (0, 0) }
     /// Skip drawing (test harness fast-forward). Emulation itself is unaffected.
     fn set_render(&mut self, _on: bool) {}
+    /// The whole state of the core as bytes (see state.rs); empty when the core has no save states.
+    fn save_state(&self) -> Vec<u8> { Vec::new() }
+    /// Puts back a state from `save_state` of the same game. On a mismatch nothing changes.
+    fn load_state(&mut self, _data: &[u8]) -> bool { false }
 }
 
 /// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.
