@@ -5,7 +5,7 @@ switches, battery socket) and plain pads are left out. LCSC numbers were checked
 on 2026-12-20/21 (stock changes: JLCPCB's order page shows current stock).
 Run with KiCad's Python from pocket/coreboard.
 """
-import csv, os
+import csv, math, os
 from collections import defaultdict
 import pcbnew
 
@@ -31,6 +31,20 @@ LCSC = {
     ("MAX17048G+T10", "TDFN-8"): "C2682616", ("PCAL6416APWR", "TSSOP-24"): "C2652299",
     ("SN74LVC8T245PWR", "TSSOP-24"): "C27643", ("BQ24074RGTR", "VQFN-16"): "C54313", ("TPS63001DRCR", "DRC0010J"): "C28060",
 }
+# JLCPCB places each part with its own (EasyEDA) footprint, whose zero rotation can differ from KiCad's.
+# Correction in degrees, added to the KiCad rotation, per LCSC part; worked out on 2026-12-21 by comparing
+# pin 1 and pin 2 of the KiCad footprint with the part's EasyEDA footprint (TSSOP 270 also seen in JLCPCB's preview).
+ROT_FIX = {
+    "C27643": 270, "C2652299": 270,                 # TSSOP-24 translators, button expander
+    "C2682616": 270, "C910544": 270,                # TDFN-8 gauge, TQFN-16 amp
+    "C7420376": 270, "C84817": 270,                 # SOT-23-6 drawn sideways by EasyEDA: SRV05-4, MT3608
+    "C58756": 180, "C7843": 180, "C507268": 180,    # SOT-23-6 / SOT-23-5: TPS61165, SN74LVC1T45, TLV75530
+    "C8545": 180, "C10487": 180,                    # SOT-23: 2N7002, Si2301
+    "C202114": 180,                                 # FH12 screen connector
+    "C2286": 180,                                   # 0603 LED (EasyEDA pad 1 on the other side)
+}
+# centre offset (mm, footprint coordinates, y down) where JLCPCB's footprint origin is not KiCad's
+POS_FIX = {"C202114": (0.0, -0.225)}             # FH12: KiCad origin is not halfway between the rows
 HAND = ("PinHeader", "TestPoint", "Waveshare", "Cartridge_Slot", "microSD", "SW_Slide", "B2B-PH-K", "SpeakerPads")
 
 b = pcbnew.LoadBoard(os.path.join(PRJ, "pocket_coreboard.kicad_pcb"))
@@ -45,8 +59,14 @@ for fp in b.GetFootprints():
         missing.append((fp.GetReference(), fp.GetValue(), name)); continue
     groups[(fp.GetValue(), name, LCSC[key])].append(fp.GetReference())
     pos = fp.GetPosition()
+    part = LCSC[key]
+    if part in POS_FIX:
+        ox, oy = POS_FIX[part]; r = math.radians(fp.GetOrientationDegrees())
+        pos = pcbnew.VECTOR2I(pos.x + pcbnew.FromMM(ox * math.cos(r) + oy * math.sin(r)),
+                              pos.y + pcbnew.FromMM(-ox * math.sin(r) + oy * math.cos(r)))
+    rot = (fp.GetOrientationDegrees() + ROT_FIX.get(part, 0)) % 360
     cpl.append([fp.GetReference(), f"{pcbnew.ToMM(pos.x - origin.x):.3f}mm", f"{-pcbnew.ToMM(pos.y - origin.y):.3f}mm",
-                "Top", f"{fp.GetOrientationDegrees() % 360:.0f}"])
+                "Top", f"{rot:.0f}"])
 assert not missing, f"no LCSC part for {missing}"
 os.makedirs(FAB, exist_ok=True)
 nat = lambda r: (r.rstrip("0123456789"), int(r[len(r.rstrip("0123456789")):] or 0))
