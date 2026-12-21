@@ -43,6 +43,14 @@ for fw in rsys/usr/lib/kernel-overlays/base/lib/firmware rsys/usr/lib/firmware r
   [ -d "$fw" ] && cp -an "$fw/." "$ROOT/usr/lib/firmware/" || true
 done
 chroot "$ROOT" depmod -a "$KVER"
+# the drivers this console can't do without: stop here if one is missing
+for m in panfrost rocknix-singleadc-joypad rocknix_singleadc_joypad; do
+  find "$ROOT/usr/lib/modules/$KVER" -name "$m.ko*" | grep -q . && echo "module ok: $m" || echo "module missing: $m"
+done
+find "$ROOT/usr/lib/modules/$KVER" -name 'panfrost.ko*' | grep -q .
+find "$ROOT/usr/lib/modules/$KVER" -name 'rocknix*joypad*.ko*' | grep -q .
+ls "$ROOT/usr/lib/firmware/panels/" | grep -i rg40xx
+du -sh "$ROOT/usr/lib/modules/$KVER" "$ROOT/usr/lib/firmware"
 printf '#!/bin/sh\nexit 0\n' > "$ROOT/usr/sbin/kernel-overlays-setup"; chmod 755 "$ROOT/usr/sbin/kernel-overlays-setup"
 mkdir -p "$ROOT/flash" "$ROOT/storage"
 
@@ -84,8 +92,12 @@ ls -la SYSTEM
 # ---- 4. the card image: ROCKNIX's layout (U-Boot at 8 KiB, FAT p1, ext4 p2) with our SYSTEM
 cp rocknix.img "$OUT"
 O=$(losetup -P --show -f "$OUT")
+# a fresh, zeroed FAT partition (ROCKNIX's old SYSTEM left in free space would bloat the download)
+rm -rf flashfiles && mkdir flashfiles && cp -a rflash/. flashfiles/ && rm -f flashfiles/SYSTEM flashfiles/SYSTEM.md5
+dd if=/dev/zero of="${O}p1" bs=4M status=none || true
+mkfs.vfat -F 32 -n CARTRIDGE "${O}p1"
 mkdir -p oflash && mount "${O}p1" oflash
-rm -f oflash/SYSTEM oflash/SYSTEM.md5
+cp -a flashfiles/. oflash/
 cp SYSTEM oflash/SYSTEM && (cd oflash && md5sum SYSTEM > SYSTEM.md5)
 cp "oflash/device_trees/$DTB" oflash/dtb.img
 install -m 644 "$HERE/flash/mount-storage.sh" oflash/mount-storage.sh
@@ -98,8 +110,9 @@ Cartridge Shelf OS for the Anbernic RG40XX V
 - Wi-Fi: create wifi.txt here with two lines: network name, password. It is read once at start.
 - Factory reset: create an empty file named reset-system here.
 EOF
+ls -la oflash
 umount oflash
-fatlabel "${O}p1" CARTRIDGE
+dd if=/dev/zero of="${O}p2" bs=4M status=none || true
 mkfs.ext4 -F -L STORAGE -m 0 "${O}p2"         # fresh, empty storage (grown on first boot)
 losetup -d "$O"
 ls -la "$OUT"
