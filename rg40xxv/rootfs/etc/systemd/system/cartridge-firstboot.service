@@ -1,0 +1,12 @@
+[Unit]
+Description=Cartridge Shelf OS: grow storage, Wi-Fi and SSH keys from the card
+DefaultDependencies=no
+After=local-fs.target
+Before=iwd.service ssh.service cartridge-shelf.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cartridge-firstboot
+
+[Install]
+WantedBy=multi-user.target

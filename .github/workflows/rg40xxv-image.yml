@@ -1,0 +1,47 @@
+# Builds the Cartridge Shelf OS card image for the Anbernic RG40XX V.
+# The result is a download on the workflow run page: cartridge-shelf-rg40xxv (a .img.xz to flash).
+name: RG40XX V image
+
+on:
+  push:
+    branches: [rg40xxv-os]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          rustup update stable
+          rustup target add aarch64-unknown-linux-gnu
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu mmdebstrap qemu-user-static binfmt-support \
+            squashfs-tools dosfstools e2fsprogs xz-utils debian-archive-keyring
+          df -h / /mnt
+
+      - name: Cartridge Shelf backend (arm64)
+        working-directory: native
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+          CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+        run: |
+          cargo build --release --target aarch64-unknown-linux-gnu
+          file target/aarch64-unknown-linux-gnu/release/cartridge-shelf
+
+      - name: Card image
+        run: |
+          sudo WORK=/mnt/cartridge-work bash rg40xxv/build-image.sh \
+            native/target/aarch64-unknown-linux-gnu/release/cartridge-shelf /mnt/cartridge-shelf-rg40xxv.img
+          sudo xz -T0 -6 /mnt/cartridge-shelf-rg40xxv.img
+          sudo chown "$USER" /mnt/cartridge-shelf-rg40xxv.img.xz
+          ls -la /mnt/cartridge-shelf-rg40xxv.img.xz
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartridge-shelf-rg40xxv
+          path: /mnt/cartridge-shelf-rg40xxv.img.xz
+          compression-level: 0

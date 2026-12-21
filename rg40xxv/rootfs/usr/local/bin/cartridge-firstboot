@@ -1,0 +1,32 @@
+#!/bin/sh
+# Runs at every boot (cheap when there is nothing to do):
+#  - first boot: grow the STORAGE partition to the end of the card;
+#  - Wi-Fi from the card: a file wifi.txt on the CARTRIDGE (FAT) partition with two lines, the network
+#    name and its password, becomes an iwd network (then the file is removed);
+#  - SSH for development: authorized_keys on the CARTRIDGE partition enables key login as root.
+set -u
+STORAGE_DEV="$(findmnt -no SOURCE /storage)"
+if [ -n "$STORAGE_DEV" ] && [ ! -f /storage/.grown ]; then
+  DISK="/dev/$(lsblk -no PKNAME "$STORAGE_DEV")"
+  PART="$(cat /sys/class/block/$(basename "$STORAGE_DEV")/partition)"
+  growpart "$DISK" "$PART" && resize2fs "$STORAGE_DEV"
+  touch /storage/.grown
+fi
+
+if [ -f /flash/wifi.txt ]; then
+  SSID="$(sed -n 1p /flash/wifi.txt | tr -d '\r')"
+  PSK="$(sed -n 2p /flash/wifi.txt | tr -d '\r')"
+  if [ -n "$SSID" ]; then
+    mkdir -p /var/lib/iwd
+    printf '[Security]\nPassphrase=%s\n' "$PSK" > "/var/lib/iwd/$SSID.psk"
+    chmod 600 "/var/lib/iwd/$SSID.psk"
+  fi
+  mount -o remount,rw /flash && rm -f /flash/wifi.txt && mount -o remount,ro /flash
+fi
+
+if [ -f /flash/authorized_keys ]; then
+  mkdir -p /root/.ssh && cp /flash/authorized_keys /root/.ssh/authorized_keys
+  chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys
+  systemctl start ssh.service
+fi
+exit 0

@@ -1,0 +1,5 @@
+# login session for the kiosk screen (lets it use the GPU, sound and controllers)
+auth     required pam_unix.so nullok
+account  required pam_unix.so
+session  required pam_unix.so
+session  required pam_systemd.so

@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Builds the Cartridge Shelf OS card image for the Anbernic RG40XX V. Runs as root on an Ubuntu
+# (x86-64) GitHub Actions runner; see .github/workflows/rg40xxv-image.yml.
+#   sudo ./rg40xxv/build-image.sh <cartridge-shelf aarch64 binary> <output .img>
+# Takes from the ROCKNIX H700 (DDR4) release image: U-Boot, the kernel (with its initramfs), device
+# trees, kernel modules and firmware. Everything above the kernel is our own Debian trixie system.
+set -euxo pipefail
+
+BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
+ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
+DTB="sun50i-h700-anbernic-rg40xx-v.dtb"
+WORK="${WORK:-/mnt/cartridge-work}"; mkdir -p "$WORK"; cd "$WORK"
+ROOT="$WORK/root"
+cleanup() { set +e; umount -R "$WORK/rflash" "$WORK/oflash" "$WORK/ostorage" 2>/dev/null; losetup -D; }
+trap cleanup EXIT
+
+# ---- 1. ROCKNIX image: boot files, kernel modules, firmware
+[ -f rocknix.img ] || { curl -fL --retry 3 -o rocknix.img.gz "$ROCKNIX_URL"; gunzip rocknix.img.gz; }
+L=$(losetup -P --show -f rocknix.img)
+mkdir -p rflash && mount -o ro "${L}p1" rflash
+ls -la rflash rflash/device_trees | head -40
+test -f "rflash/device_trees/$DTB"
+rm -rf rsys && unsquashfs -no-xattrs -d rsys rflash/SYSTEM usr/lib/kernel-overlays usr/lib/modules usr/lib/firmware lib/firmware 2>/dev/null || true
+KVER=$(ls rsys/usr/lib/kernel-overlays/base/lib/modules | head -1)
+echo "kernel $KVER"; test -n "$KVER"
+
+# ---- 2. our Debian root filesystem
+PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl ca-certificates
+      iwd bluez avahi-daemon openssh-server zram-tools
+      cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
+      cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core
+      pipewire pipewire-alsa wireplumber alsa-utils plymouth)
+rm -rf "$ROOT"
+mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
+  --components=main,non-free-firmware trixie "$ROOT" http://deb.debian.org/debian
+
+# kernel modules and firmware from ROCKNIX, where ROCKNIX's initramfs and Debian's kmod both look
+mkdir -p "$ROOT/usr/lib/modules" "$ROOT/usr/lib/kernel-overlays/base/lib/modules" "$ROOT/usr/lib/firmware"
+cp -a "rsys/usr/lib/kernel-overlays/base/lib/modules/$KVER" "$ROOT/usr/lib/modules/"
+ln -s "/usr/lib/modules/$KVER" "$ROOT/usr/lib/kernel-overlays/base/lib/modules/$KVER"
+for fw in rsys/usr/lib/kernel-overlays/base/lib/firmware rsys/usr/lib/firmware rsys/lib/firmware; do
+  [ -d "$fw" ] && cp -an "$fw/." "$ROOT/usr/lib/firmware/" || true
+done
+chroot "$ROOT" depmod -a "$KVER"
+printf '#!/bin/sh\nexit 0\n' > "$ROOT/usr/sbin/kernel-overlays-setup"; chmod 755 "$ROOT/usr/sbin/kernel-overlays-setup"
+mkdir -p "$ROOT/flash" "$ROOT/storage"
+
+# our files, the program and the console user
+cp -a "$HERE/rootfs/." "$ROOT/"
+chmod 755 "$ROOT"/usr/local/bin/*
+chmod 440 "$ROOT/etc/sudoers.d/cartridge-shelf"
+mkdir -p "$ROOT/opt/cartridge-shelf/models"
+install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
+cp -r "$REPO/app" "$ROOT/opt/cartridge-shelf/"
+cp "$REPO/models/README.txt" "$ROOT/opt/cartridge-shelf/models/" 2>/dev/null || true
+chroot "$ROOT" useradd -m -u 1000 -s /bin/bash -G input,video,render,audio cartridge
+mkdir -p "$ROOT/home/cartridge/data" "$ROOT/home/cartridge/roms"
+ln -s /home/cartridge/data "$ROOT/opt/cartridge-shelf/data"
+chroot "$ROOT" chown -R cartridge:cartridge /home/cartridge
+# boot screen and chime (same as the Pi console)
+mkdir -p "$ROOT/usr/share/plymouth/themes/cartridge"
+cp "$REPO"/pi/files/plymouth/* "$ROOT/usr/share/plymouth/themes/cartridge/"
+chroot "$ROOT" plymouth-set-default-theme cartridge
+echo "cartridge" > "$ROOT/etc/hostname"
+printf '127.0.0.1 localhost\n127.0.1.1 cartridge\n' > "$ROOT/etc/hosts"
+: > "$ROOT/etc/machine-id"      # generated on first boot (kept in the writable overlay)
+chroot "$ROOT" systemctl enable cartridge-shelf cartridge-kiosk cartridge-chime cartridge-firstboot iwd zramswap
+chroot "$ROOT" systemctl disable ssh getty@tty1 2>/dev/null || true
+chroot "$ROOT" systemctl set-default graphical.target
+cat > "$ROOT/etc/os-release" <<EOF
+PRETTY_NAME="Cartridge Shelf OS (RG40XX V)"
+NAME="Cartridge Shelf OS"
+ID=cartridge
+ID_LIKE=debian
+VERSION_ID="$(date +%Y%m%d)"
+EOF
+rm -rf "$ROOT/var/cache/apt/archives/"*.deb "$ROOT/var/lib/apt/lists/"*
+
+# ---- 3. SYSTEM squashfs
+rm -f SYSTEM && mksquashfs "$ROOT" SYSTEM -comp zstd -Xcompression-level 15 -noappend -no-xattrs -quiet
+ls -la SYSTEM
+
+# ---- 4. the card image: ROCKNIX's layout (U-Boot at 8 KiB, FAT p1, ext4 p2) with our SYSTEM
+cp rocknix.img "$OUT"
+O=$(losetup -P --show -f "$OUT")
+mkdir -p oflash && mount "${O}p1" oflash
+rm -f oflash/SYSTEM oflash/SYSTEM.md5
+cp SYSTEM oflash/SYSTEM && (cd oflash && md5sum SYSTEM > SYSTEM.md5)
+cp "oflash/device_trees/$DTB" oflash/dtb.img
+install -m 644 "$HERE/flash/mount-storage.sh" oflash/mount-storage.sh
+sed -i -e 's/LABEL ROCKNIX/LABEL CARTRIDGE/' -e 's/boot=LABEL=ROCKNIX/boot=LABEL=CARTRIDGE/' \
+  -e 's/ quiet/ quiet splash loglevel=3 vt.global_cursor_default=0/' oflash/extlinux/extlinux.conf
+cat oflash/extlinux/extlinux.conf
+cat > oflash/README.txt <<'EOF'
+Cartridge Shelf OS for the Anbernic RG40XX V
+- Games: put them on a second microSD card (FAT32 or exFAT) in the other slot, any folders.
+- Wi-Fi: create wifi.txt here with two lines: network name, password. It is read once at start.
+- Factory reset: create an empty file named reset-system here.
+EOF
+umount oflash
+fatlabel "${O}p1" CARTRIDGE
+mkfs.ext4 -F -L STORAGE -m 0 "${O}p2"         # fresh, empty storage (grown on first boot)
+losetup -d "$O"
+ls -la "$OUT"
