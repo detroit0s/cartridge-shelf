@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str) }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -259,6 +259,12 @@ impl App {
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
+            Then::KeySet => {
+                let ok = v["sgdb"].as_bool() == Some(true);
+                self.finish(Then::Library(None), v);
+                if ok { self.toast("SteamGridDB connected: art downloads by itself when online", false); } else { self.toast("That key was not accepted", true); }
+                self.menu = Some(self.main_menu("SteamGridDB"));
+            }
             Then::Launch => { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); }
             Then::Plain => {
                 if self.playing.is_some() {
@@ -427,6 +433,19 @@ impl App {
             Act::Sleep => { self.menu = None; self.call("power", json!({ "action": "suspend" }), Then::Plain, None); self.toast("Sleeping… press the power button to wake", false); }
             Act::Power(what) => { self.menu = None; self.call("power", json!({ "action": what }), Then::Plain, Some(if what == "reboot" { "Restarting" } else { "Turning off" })); }
             Act::Update => self.call("update-check", json!({}), Then::Update, Some("Looking for updates")),
+            Act::Sgdb => {
+                self.menu = None;
+                let text = if self.lib.sgdb { "Connected. Covers and backgrounds download by themselves when the console is online.".to_string() } else { "Free, nicer cover art and backgrounds for every game:\n1. Log in at steamgriddb.com\n2. Preferences > API > Generate a key\n3. Type it here (or put it in sgdb.txt on the card)".to_string() };
+                let mut items = vec![item(if self.lib.sgdb { "Change the key" } else { "Enter the key" }, Act::SgdbKey(String::new()))];
+                items.push(item("Back", Act::MainMenu(0)));
+                self.menu = Some(Menu::new("STEAMGRIDDB", items).text(&text).cancel(Act::MainMenu(0)));
+            }
+            Act::SgdbKey(k) if k.is_empty() => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "STEAMGRIDDB API KEY".into(), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 8,
+                    then: Box::new(|v| match v { Some(k) => Act::SgdbKey(k), None => Act::Sgdb }) });
+            }
+            Act::SgdbKey(k) => self.call("set-key", json!({ "key": k }), Then::KeySet, Some("Checking the key")),
             Act::UpdateApply(path) => self.call("update-apply", json!({ "path": path }), Then::UpdateApplied, Some("Copying the update to the system card")),
             Act::Remove => { if let Some(g) = self.game() { self.menu = None; self.call("remove", json!({ "id": g.id }), Then::Library(None), Some("Removing")); } }
             Act::Ask(title, text, then) => {
@@ -466,6 +485,8 @@ impl App {
         if !bright.is_empty() { items.push(noted("Brightness", &bright, Act::Brightness)); }
         items.push(noted("Sleep", "power button wakes", Act::Sleep));
         items.push(noted("System update", "from a card", Act::Update));
+        let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
+        items.push(noted("SteamGridDB", &art, Act::Sgdb));
         items.push(item("Restart console", Act::Ask("RESTART?".into(), "Restart the console?".into(), Box::new(Act::Power("reboot")))));
         items.push(item("Turn off console", Act::Ask("TURN OFF?".into(), "Turn the console off? Wait for the light to stop blinking before unplugging it.".into(), Box::new(Act::Power("poweroff")))));
         Menu::new("MENU", items).sel_at(i)

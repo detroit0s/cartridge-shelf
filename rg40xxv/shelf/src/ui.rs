@@ -16,6 +16,7 @@ pub enum Act {
     Close, Nop, MainMenu(usize), CartMenu, Play { fresh: bool }, Rescan, Setting(&'static str), Theme, Sort, Filter,
     Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
+    Sgdb, SgdbKey(String),
 }
 
 #[derive(Clone)]

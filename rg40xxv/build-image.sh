@@ -132,6 +132,8 @@ Cartridge Shelf OS for the Anbernic RG40XX V
 - Games: put them on a second microSD card (FAT32 or exFAT) in the other slot, any folders.
 - Wi-Fi: create wifi.txt here with two lines: network name, password. It is read once at start.
 - Factory reset: create an empty file named reset-system here.
+- Covers and backgrounds: put your SteamGridDB API key in a file sgdb.txt here (one line); the console
+  then fetches art for its games by itself whenever it is online. Or type it in: MENU -> SteamGridDB.
 - System update: put the new SYSTEM, SYSTEM.md5 and VERSION in a folder named "update" here, then start the console.
 EOF
 ls -la oflash

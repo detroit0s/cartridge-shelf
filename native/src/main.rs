@@ -115,6 +115,7 @@ enum UserEvent {
     ToggleFullscreen,
 }
 
+#[derive(Clone)]
 struct Paths {
     app: PathBuf,
     models: PathBuf,
@@ -218,6 +219,7 @@ fn config(paths: &Paths) -> Value {
 fn sgdb_key(paths: &Paths) -> Option<String> {
     let k = s(&config(paths), "steamGridDbApiKey");
     let k = if k.trim().is_empty() { std::env::var("STEAMGRIDDB_API_KEY").unwrap_or_default() } else { k };
+    let k = if k.trim().is_empty() { fs::read_to_string(paths.data.join("sgdb-key.txt")).unwrap_or_default() } else { k };
     let k = k.trim().to_string();
     if k.is_empty() { None } else { Some(k) }
 }
@@ -1021,6 +1023,7 @@ fn state_json(st: &State) -> Value {
     json!({
         "library": st.lib,
         "sgdb": sgdb_key(&st.paths).is_some(),
+        "artMissing": games_missing_art(&st.lib),
         "firstRun": st.first_run,
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
@@ -1446,6 +1449,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "set-key" => {
+            ART_RETRY.store(true, Ordering::SeqCst);
+            ART_KICK.store(true, Ordering::SeqCst);
             let mut cfg = config(&st.paths);
             let k = s(body, "key").trim().to_string();
             cfg["steamGridDbApiKey"] = json!(k);
@@ -1503,6 +1508,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(with_state(st, json!({"result": r})))
         }
         "scan-roms" => {
+            ART_KICK.store(true, Ordering::SeqCst);
             let r = import_roms(st);
             Ok(with_state(st, json!({"result": r})))
         }
@@ -1599,8 +1605,59 @@ fn url_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
+/// On the console the art comes by itself: whenever a SteamGridDB key is set and there is a network,
+/// games without a cover or background get them a few at a time, without holding the shelf up.
+/// Nudged by a Wi-Fi connection, a new key, or a scan; otherwise every two minutes.
+static ART_KICK: AtomicBool = AtomicBool::new(true);
+/// A new key or a new network: games already tried get another go.
+static ART_RETRY: AtomicBool = AtomicBool::new(false);
+
+fn games_missing_art(lib: &Value) -> usize {
+    lib["games"].as_array().into_iter().flatten().filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty())).count()
+}
+
+fn auto_art(state: Arc<Mutex<State>>) {
+    std::thread::spawn(move || {
+        let mut cache: HashMap<String, Vec<String>> = HashMap::new();
+        let mut tried: std::collections::HashSet<String> = Default::default();
+        let mut waited = 0u32;
+        loop {
+            std::thread::sleep(Duration::from_secs(1));
+            waited += 1;
+            if !ART_KICK.swap(false, Ordering::SeqCst) && waited < 120 { continue; }
+            waited = 0;
+            // pick a game that still lacks art (and was not tried in this round)
+            let (paths, todo) = {
+                let mut st = state.lock().unwrap();
+                if sgdb_key(&st.paths).is_none() { continue; }
+                if ART_RETRY.swap(false, Ordering::SeqCst) { tried.clear(); }
+                let todo: Vec<Value> = st.lib["games"].as_array().into_iter().flatten()
+                    .filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty()) && !tried.contains(&s(g, "id")))
+                    .take(8).cloned().collect();
+                (st.paths.clone(), todo)
+            };
+            if todo.is_empty() { tried.clear(); continue; }
+            for mut g in todo {
+                let id = s(&g, "id");
+                tried.insert(id.clone());
+                complete_art(&paths, &mut cache, &mut g);   // network calls happen here, with the shelf free
+                let mut st = state.lock().unwrap();
+                if let Some(target) = games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id) {
+                    let mut changed = false;
+                    for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && target[f] != g[f] { target[f] = g[f].clone(); changed = true; } }
+                    if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); }
+                    target["artTried"] = json!(true);
+                    write_json(&st.paths.lib, &st.lib);
+                }
+            }
+            ART_KICK.store(true, Ordering::SeqCst);   // straight on to the next few
+        }
+    });
+}
+
 fn serve(server: tiny_http::Server, port: u16, token: String, state: Arc<Mutex<State>>, proxy: Option<EventLoopProxy<UserEvent>>) {
     let host_ok = format!("127.0.0.1:{}", port);
+    if console() { auto_art(state.clone()); }
     // folders never change while running; read them once so file requests never wait on the library lock
     let dirs = {
         let st = state.lock().unwrap();
@@ -1691,7 +1748,7 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             let pass = s(&body, "passphrase");
             let r = match name {
                 "wifi-list" => wifi::list(fake),
-                "wifi-connect" => wifi::connect(fake, &s(&body, "name"), Some(pass.as_str()).filter(|p| !p.is_empty())),
+                "wifi-connect" => { let r = wifi::connect(fake, &s(&body, "name"), Some(pass.as_str()).filter(|p| !p.is_empty())); if r.is_ok() { ART_RETRY.store(true, Ordering::SeqCst); ART_KICK.store(true, Ordering::SeqCst); } r }
                 "wifi-disconnect" => wifi::disconnect(fake),
                 "wifi-forget" => wifi::forget(fake, &s(&body, "name")),
                 _ => Err("unknown Wi-Fi action".to_string()),

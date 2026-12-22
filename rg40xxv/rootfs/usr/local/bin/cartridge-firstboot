@@ -24,6 +24,16 @@ if [ -f /flash/wifi.txt ]; then
   mount -o remount,rw /flash && rm -f /flash/wifi.txt && mount -o remount,ro /flash
 fi
 
+# SteamGridDB key from the card: a file sgdb.txt with the key on one line (then removed from the card);
+# with it the console fetches covers and backgrounds for its games by itself when it is online
+if [ -f /flash/sgdb.txt ]; then
+  mkdir -p /home/cartridge/data
+  tr -d '\r\n ' < /flash/sgdb.txt > /home/cartridge/data/sgdb-key.txt
+  chown -R 1000:1000 /home/cartridge/data
+  chmod 600 /home/cartridge/data/sgdb-key.txt
+  mount -o remount,rw /flash && rm -f /flash/sgdb.txt && mount -o remount,ro /flash
+fi
+
 if [ -f /flash/authorized_keys ]; then
   mkdir -p /root/.ssh && cp /flash/authorized_keys /root/.ssh/authorized_keys
   chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys

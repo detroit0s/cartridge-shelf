@@ -107,7 +107,12 @@ consoles row below (D-pad down, pick a console to show only its games), the game
 as the background, the four room floors (neon grid, wood, arcade carpet, night), the pixel-font header
 and key-cap hints, the panels in the terminal font, the insert animation (the cartridge flies into its
 console) and chip-style sounds. Menus, Wi-Fi with the on-screen keyboard, brightness, sleep, updates and
-Continue / Start over all talk to the same backend. Fonts: Press Start 2P and VT323 (SIL OFL, `shelf/fonts`). `cartridge-kiosk` starts it when it is installed;
+Continue / Start over all talk to the same backend. Fonts: Press Start 2P and VT323 (SIL OFL, `shelf/fonts`).
+
+Art by itself: with a SteamGridDB key the console fetches covers and backgrounds for games that lack
+them whenever it is online, a few at a time in the background (nudged by a scan, a new key or a Wi-Fi
+connection, otherwise every two minutes), so the shelf fills in on its own. The key goes in as a file
+`sgdb.txt` on the CARTRIDGE drive (read once at start, then removed) or by typing it in MENU → SteamGridDB. `cartridge-kiosk` starts it when it is installed;
 an empty file `/storage/.web-shelf` brings the web shelf back. On a PC: `rg40xxv\shelf\win\SDL2.dll`
 next to the exe, the backend started as `cartridge-shelf.exe --console-sim --serve 47912`, then
 `cartridge-shelf-ui.exe --window` with `CARTRIDGE_BACKEND=http://127.0.0.1:47912` (keys: arrows, X = A,
