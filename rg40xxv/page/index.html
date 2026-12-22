@@ -50,6 +50,11 @@ ul.status li.now::before{background:var(--warm)}
 ol.steps{padding-left:1.2em;margin:0}
 ol.steps li{padding:6px 0}
 code{background:var(--band);padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:14px}
+.feats div{background:var(--band);border-radius:12px;padding:14px 16px}
+.feats b{display:block;font:600 18px Outfit,sans-serif;margin-bottom:4px}
+.feats span{color:var(--dim);font-size:14px;line-height:1.45}
+@media(max-width:860px){.feats{grid-template-columns:minmax(0,1fr)}}
 .buy{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}
 .buy a{display:block;padding:14px 16px;border-radius:12px;background:var(--band);color:var(--ink);text-decoration:none;border:1px solid var(--line)}
 .buy a:hover,.buy a:focus-visible{border-color:var(--acc)}
@@ -90,6 +95,25 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
 </section>
 
 <section>
+  <h2>What it does</h2>
+  <p style="color:var(--dim);max-width:72ch">Everything below is built, tested on the PC and in the cloud build, and in the card image. The console itself hasn't booted it yet.</p>
+  <div class="feats" id="feats"></div>
+</section>
+
+<section>
+  <div class="cols">
+    <div>
+      <h2>Buttons on the shelf</h2>
+      <table id="keys-shelf"></table>
+    </div>
+    <div>
+      <h2>Buttons in a game</h2>
+      <table id="keys-game"></table>
+    </div>
+  </div>
+</section>
+
+<section>
   <div class="cols">
     <div>
       <h2>Where it stands</h2>
@@ -100,9 +124,10 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
       <ol class="steps">
         <li>Download the image: GitHub → Actions → <b>RG40XX V image</b> → latest run → <code>cartridge-shelf-rg40xxv</code> (about 300 MB).</li>
         <li>Flash it to <b>card 1</b> with Raspberry Pi Imager (Use custom) or balenaEtcher.</li>
-        <li>Optional: on the card's <code>CARTRIDGE</code> drive add <code>wifi.txt</code> (network name, then password).</li>
-        <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT) in <b>TF2</b>, power on.</li>
+        <li>Optional, on the card's <code>CARTRIDGE</code> drive: <code>wifi.txt</code> (network name, then password) and <code>sgdb.txt</code> (your SteamGridDB key, for covers and backgrounds). Both are read once and removed.</li>
+        <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT, any folders) in <b>TF2</b>, power on.</li>
         <li>First start takes longer: storage grows to fill the card. A factory reset is an empty file <code>reset-system</code> on <code>CARTRIDGE</code>.</li>
+        <li>Later versions: copy the <code>cartridge-update</code> folder of a new build to the games card and pick MENU → System update. No reflash; the old system is kept.</li>
       </ol>
     </div>
   </div>
@@ -116,7 +141,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
     </div>
     <div>
       <h2>Games and speed</h2>
-      <p>Our own Rust emulator cores, the same code as on the hand-made Pocket, run natively on the four A53 cores in the full-screen game player. MENU saves and returns to the shelf; hold R2 to fast-forward.</p>
+      <p>Our own Rust emulator cores, the same code as on the hand-made Pocket, run natively on the four A53 cores in the full-screen game player, with save states, a pause menu, online play and RetroAchievements.</p>
       <div id="speed"></div>
       <p style="color:var(--dim);font-size:14px">Expected speeds, to be measured on the console.</p>
     </div>

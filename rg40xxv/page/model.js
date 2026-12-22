@@ -14,6 +14,27 @@ const LAYERS = [
 $('layers').innerHTML = LAYERS.map(([t, d, ours]) =>
   `<div class="${ours ? 'ours' : ''}"><strong>${esc(t)}</strong><span>${esc(d)}<small>${ours ? 'ours' : 'reused, tested on this console'}</small></span></div>`).join('');
 
+const FEATS = [
+  ['Native 3D shelf', 'The same room as the PC, drawn with SDL2 + OpenGL ES, no browser: game cases with the cover on the lid (the selected one opens on its cartridge), the consoles row to filter by system, the game\'s artwork behind, four room themes, pixel fonts, the insert animation when a game starts, chip-style sounds.'],
+  ['Our emulators, native', 'Game Boy, Game Boy Color, NES, Game Boy Advance and DS on our own Rust cores, full screen, paced by the sound card. Pixel-perfect, fit or stretched; sharp or smooth; scanlines or LCD grid; all per game. Fast-forward on R2.'],
+  ['Save states', 'Quick save and load in the pause menu; leaving a game keeps an auto state, so the shelf offers Continue or Start over. Battery saves use the same files as the PC app.'],
+  ['Art by itself', 'With a SteamGridDB key (a file on the card, or typed in), covers and backgrounds for games without them download in the background whenever the console is online.'],
+  ['Wi-Fi and Bluetooth', 'Wi-Fi networks with an on-screen keyboard for the password. Bluetooth: pair controllers (they work on the shelf and in games) and headphones or speakers.'],
+  ['Copy games over Wi-Fi', 'MENU → Copy games shows an address and a 4-digit code; drop ROM files on that page from any phone or PC and they appear on the shelf by themselves. A second microSD card works too.'],
+  ['Online play nearby', 'Play online in a game\'s menu hosts it; Join a game nearby on another console (or a PC running the player) lists it. The game comes from the host; both run in lockstep. NES: the guest is controller 2.'],
+  ['RetroAchievements', 'Log in on the console; GB, GBC, NES and GBA games are looked up by ROM hash and their achievements checked every frame, with a banner on each unlock. Softcore, since save states are allowed.'],
+  ['The console\'s own things', 'Battery in the corner, volume rocker, MENU + volume for brightness, sleep on the power button, screen off when idle, mini-HDMI from the kernel, CPU and GPU kept at full clock.'],
+  ['Updates from a card', 'Every build also makes an update folder: copy it to the games card, pick System update, restart. Checksums first; the previous system stays on the card for a rollback.'],
+  ['PC game ports', 'A launch script in a ports folder shows up as a PC port and runs on the console\'s screen (ports built for arm64 Linux with SDL2; no gl4es / box86 layer).'],
+  ['Also', 'Stats & achievements of the shelf itself, factory reset from a file, SSH for development, a PC simulator with the console\'s buttons, and the web shelf kept as a fallback.'],
+];
+$('feats').innerHTML = FEATS.map(([t, d]) => `<div><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
+
+const KEYS_SHELF = [['◀ ▶', 'slide along the shelf'], ['L1 / R1', 'jump five games'], ['A', 'open the cartridge: Play / Continue, Start over, Play online, Remove'], ['▼', 'the consoles row: pick one to show only its games'], ['START or MENU', 'the main menu'], ['B', 'back'], ['Volume keys', 'volume; with MENU held, brightness'], ['Power', 'short press: sleep; 5 s: off']];
+const KEYS_GAME = [['D-pad, A, B, X, Y, L1, R1, Start, Select', 'the game (A confirms, B cancels, as printed)'], ['MENU (tap)', 'pause menu: resume, save / load state, scaling, filter, overlay, quit'], ['MENU held + R1 / L1', 'quick save / quick load'], ['R2 (hold)', 'fast-forward, 4×'], ['SELECT + START held 1 s', 'back to the shelf'], ['Volume keys', 'volume; with MENU held, brightness']];
+$('keys-shelf').innerHTML = KEYS_SHELF.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+$('keys-game').innerHTML = KEYS_GAME.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
+
 const STATUS = [
   ['done', 'Card image builds automatically on GitHub (about 300 MB)'],
   ['done', 'GPU, joypad and screen drivers checked in every build'],
@@ -23,7 +44,6 @@ const STATUS = [
   ['done', 'Native game player: our cores full screen with sound and saves (tested in CI, not yet on the console)'],
   ['done', 'Wi-Fi settings screen with an on-screen keyboard (tested in the PC simulator)'],
   ['done', 'Battery level, volume keys, brightness (MENU + volume), sleep, screen off when idle'],
-  ['now', 'First boot on the real console, as soon as it arrives'],
   ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
   ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
   ['done', 'Native shelf: the same room as the PC (cases with opening lids, consoles row, artwork background, insert animation, pixel fonts), drawn with SDL2 + OpenGL ES, no browser'],
@@ -33,7 +53,9 @@ const STATUS = [
   ['done', 'Online play on the local network: host from a game, join from the menu, lockstep with checksums'],
   ['done', 'RetroAchievements: log in on the console, achievements checked every frame in GB / GBC / NES / GBA games, unlock banners'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
-  ['', 'Speed measurements on the console'],
+  ['done', 'Final image 20261222-61381a2 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded'],
+  ['now', 'First boot on the real console, as soon as it arrives'],
+  ['', 'Speed measurements and HDMI out on the console'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
 
