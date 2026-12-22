@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -261,6 +261,8 @@ impl App {
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
+            Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
+            Then::Joined => { if v["fake"].as_bool() == Some(true) { self.toast("Joining works on the console (the game comes from the host)", false); } else { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); } }
             Then::BtList(sel) => { self.bt_cache = v.clone(); self.menu = Some(self.bt_menu(&v, sel)); }
             Then::BtDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Bluetooth); }
             Then::UploadStatus => {
@@ -445,6 +447,19 @@ impl App {
             Act::Sleep => { self.menu = None; self.call("power", json!({ "action": "suspend" }), Then::Plain, None); self.toast("Sleeping… press the power button to wake", false); }
             Act::Power(what) => { self.menu = None; self.call("power", json!({ "action": what }), Then::Plain, Some(if what == "reboot" { "Restarting" } else { "Turning off" })); }
             Act::Update => self.call("update-check", json!({}), Then::Update, Some("Looking for updates")),
+            Act::Host => {
+                self.menu = None;
+                if let Some(g) = self.game() {
+                    let i = self.sel();
+                    self.lib.settings["__fresh"] = json!(false);
+                    self.lib.settings["__host"] = json!(true);
+                    self.sfx_q.push("launch");
+                    self.toast(&format!("Hosting {}: a friend can join from their shelf", g.name), false);
+                    self.launching = Some(i);
+                }
+            }
+            Act::LanHosts => self.call("lan-hosts", json!({}), Then::LanHosts, Some("Looking for games nearby")),
+            Act::LanJoin(addr) => { self.menu = None; self.call("lan-join", json!({ "address": addr }), Then::Joined, Some("Joining")); }
             Act::Bluetooth => self.call("bt-list", json!({}), Then::BtList(0), Some("Looking for Bluetooth devices")),
             Act::BtPick(i) => { let v = self.bt_cache.clone(); self.menu = Some(self.bt_device_menu(&v, i)); }
             Act::BtConnect(mac) => self.call("bt-connect", json!({ "mac": mac }), Then::BtDone, Some("Pairing and connecting")),
@@ -477,8 +492,10 @@ impl App {
     fn launch(&mut self, i: usize) {
         let Some(g) = self.view().get(i).cloned() else { return };
         let fresh = self.lib.settings["__fresh"].as_bool().unwrap_or(false);
+        let host = self.lib.settings["__host"].as_bool().unwrap_or(false);
+        self.lib.settings["__host"] = json!(false);
         if self.native(&g) {
-            self.call("launch", json!({ "id": g.id, "fresh": fresh }), Then::Launch, None);
+            self.call("launch", json!({ "id": g.id, "fresh": fresh, "host": host }), Then::Launch, None);
         } else {
             // a PC (the simulator): the web player is not here; just count the play
             self.call("launch", json!({ "id": g.id }), Then::Library(None), None);
@@ -507,6 +524,7 @@ impl App {
         items.push(noted("System update", "from a card", Act::Update));
         let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
         items.push(noted("SteamGridDB", &art, Act::Sgdb));
+        items.push(noted("Join a game nearby", "online play", Act::LanHosts));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
         let (have, all) = self.achievements();
@@ -522,6 +540,7 @@ impl App {
         let native = self.native(g);
         let mut items = vec![item(if native && self.has_auto { "Continue" } else { "Play" }, Act::Play { fresh: false })];
         if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
+        if native && g.system != "ports" { items.push(noted("Play online", "host, friends join nearby", Act::Host)); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
         let text = format!("{}\n{} · played {} · {}", system_name(&g.system), match g.plays { 0 => "never launched".to_string(), 1 => "launched once".to_string(), n => format!("launched {n} times") },
             fmt_time(g.playtime), g.last_played.as_deref().map(ago).unwrap_or_else(|| "never".into()));
@@ -567,6 +586,15 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn lan_menu(&self, st: &Value) -> Menu {
+        let hosts: Vec<&Value> = st["hosts"].as_array().into_iter().flatten().collect();
+        let mut items: Vec<Item> = hosts.iter().map(|h| noted(&format!("{} on {}", h["game"].as_str().unwrap_or("?"), h["name"].as_str().unwrap_or("?")), system_name(h["system"].as_str().unwrap_or("")), Act::LanJoin(h["address"].as_str().unwrap_or("").to_string()))).collect();
+        items.push(item("Search again", Act::LanHosts));
+        items.push(item("Back", Act::MainMenu(0)));
+        let text = if hosts.is_empty() { "No game is being hosted nearby. On the other console, open a game's menu and pick Play online." } else { "Games friends are hosting on this network. You get the game from them; NES: you are controller 2." };
+        Menu::new("JOIN A GAME NEARBY", items).text(text).cancel(Act::MainMenu(0))
     }
 
     fn bt_menu(&self, st: &Value, sel: usize) -> Menu {

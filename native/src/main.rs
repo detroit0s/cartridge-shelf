@@ -715,16 +715,70 @@ mod win {
     }
 }
 
+/// Hosts announcing a game on the local network right now (the player's UDP hello on 47903).
+fn lan_discover(wait: Duration) -> Vec<(String, String, String, String)> {
+    let mut out: Vec<(String, String, String, String)> = vec![];
+    let Ok(u) = std::net::UdpSocket::bind(("0.0.0.0", 47903)) else { return out };
+    let _ = u.set_read_timeout(Some(Duration::from_millis(300)));
+    let t = std::time::Instant::now();
+    let mut buf = [0u8; 512];
+    while t.elapsed() < wait {
+        if let Ok((n, from)) = u.recv_from(&mut buf) {
+            let s = String::from_utf8_lossy(&buf[..n]).to_string();
+            let f: Vec<&str> = s.split('\t').collect();
+            if f.len() >= 5 && f[0] == "CSHELF-HOST" {
+                let addr = format!("{}:{}", from.ip(), f[4]);
+                if !out.iter().any(|o| o.3 == addr) { out.push((f[1].into(), f[2].into(), f[3].into(), addr)); }
+            }
+        }
+    }
+    out
+}
+
+/// Joins a game another console hosts: the player with --join; the game comes over the link.
+#[cfg(not(windows))]
+fn launch_join(player: &Path, addr: &str) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
+    let mut cmd = std::process::Command::new(player);
+    cmd.arg("--join").arg(addr);
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        if let Some(sock) = fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()) {
+            cmd.env("WAYLAND_DISPLAY", sock).env("SDL_VIDEODRIVER", "wayland");
+        }
+    }
+    cmd.env("XDG_RUNTIME_DIR", &run);
+    let child = cmd.spawn().map_err(|e| format!("Could not start the player: {}", e))?;
+    let pid = child.id();
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let mut asked = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let mut c = EMU_CHILD.lock().unwrap();
+            let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+            if done { *c = None; EMU_RUNNING.store(false, Ordering::SeqCst); return; }
+            if EMU_STOP.load(Ordering::SeqCst) && !asked { let _ = std::process::Command::new("kill").arg("-TERM").arg(pid.to_string()).status(); asked = true; }
+        }
+    });
+    Ok(())
+}
+#[cfg(windows)]
+fn launch_join(_player: &Path, _addr: &str) -> Res<()> { Err("Joining runs on the console.".into()) }
+
 /// Starts the native player (Linux handhelds). It shows itself on top of the shelf in the same
 /// compositor; "external-status" reports when it has quit, "external-stop" asks it to save and quit.
 #[cfg(not(windows))]
-fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool) -> Res<()> {
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) {
         return Err("A game is already running.".into());
     }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
     if resume { cmd.arg("--resume"); }
+    if host { cmd.arg("--host"); }
     // the screen is the cage compositor of the shelf's session: find its Wayland socket
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
@@ -762,7 +816,7 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     Ok(())
 }
 #[cfg(windows)]
-fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path, _states: &Path, _resume: bool) -> Res<()> {
+fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path, _states: &Path, _resume: bool, _host: bool) -> Res<()> {
     Err("The native player is for Linux handhelds.".into())
 }
 
@@ -1460,7 +1514,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                         let save = save_path(&st.paths, &id)?;
                         let states = st.paths.data.join("states").join(&id);
                         let fresh = body.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
-                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save, &states, !fresh)?;
+                        let host = body.get("host").and_then(|v| v.as_bool()).unwrap_or(false);
+                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save, &states, !fresh && !host, host)?;
                     } else if EXTERNAL.contains(&sys.as_str()) {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
@@ -1507,6 +1562,19 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         // native player (handhelds): is there an auto state to continue from, and a quick state?
+        // online play on the LAN: hosts nearby, and joining one (the player gets the game from the host)
+        "lan-hosts" => {
+            let hosts = lan_discover(Duration::from_millis(2500));
+            Ok(json!({ "hosts": hosts.iter().map(|(n, g, sys, a)| json!({ "name": n, "game": g, "system": sys, "address": a })).collect::<Vec<_>>() }))
+        }
+        "lan-join" => {
+            let addr = s(body, "address");
+            if addr.is_empty() { return Err("no address".into()); }
+            if cfg!(windows) || sim().is_some() { return Ok(json!({ "ok": true, "fake": true })); }
+            let player = native_player().ok_or("no native player")?;
+            launch_join(&player, &addr)?;
+            Ok(json!({ "ok": true }))
+        }
         "native-state" => {
             let _ = save_path(&st.paths, &id)?;   // checks the id
             let p = st.paths.data.join("states").join(&id);

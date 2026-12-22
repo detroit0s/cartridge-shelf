@@ -140,8 +140,15 @@ More, all in the native shelf's menu:
   with SDL2 run as they are, no gl4es / box86 layer yet).
 - Video settings are kept per game next to its save states (`<game id>.video`).
 
-Not on the console: online play (the PC uses WebRTC with pasted invite codes; a native version would need a
-different, LAN-based link) and RetroAchievements (needs memory maps in the cores and the RA protocol).
+- **Online play on the local network**: in a game's menu, Play online hosts it; on the other console
+  (or a PC running the player) MENU → Join a game nearby lists the hosts found on the Wi-Fi and joins one.
+  The host sends the game and its state over the link, then both run the same core in lockstep, swapping
+  buttons 3 frames ahead (checksums every 2 s; the host puts the guest right if they drift). NES: the
+  guest is controller 2; other consoles share the controls. Not compatible with the PC app's WebRTC
+  online play (that one pastes invite codes between PCs); this is console ↔ console or console ↔ PC player.
+  CI runs a host and a guest in lockstep for 300 frames.
+
+Not on the console: RetroAchievements (needs memory maps in the cores and the RA protocol).
 
 Everything in PLAN.md is built; what is left is the first boot on the real console (and measuring how
 smooth the shelf is there: if WPE on the G31 is still not smooth, a flat 2D shelf mode is the next step).

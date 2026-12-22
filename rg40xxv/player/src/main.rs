@@ -18,16 +18,17 @@
 #[allow(dead_code)]
 mod pad;
 mod menu;
+mod net;
 mod sdl;
 
 use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64> }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String> }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -37,12 +38,14 @@ fn args() -> Result<Args, String> {
             "--save" => a.save = Some(v()?.into()),
             "--states" => a.states = Some(v()?.into()),
             "--resume" => a.resume = true,
+            "--host" => a.host = true,
+            "--join" => a.join = Some(v()?),
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
         }
     }
-    if a.rom.as_os_str().is_empty() { return Err("usage: cartridge-play --system <gb|gbc|nes|gba|nds> --rom <file> [--save <file>]".into()); }
+    if a.rom.as_os_str().is_empty() && a.join.is_none() { return Err("usage: cartridge-play --system <gb|gbc|nes|gba|nds> --rom <file> [--save <file>] [--host | --join <address>]".into()); }
     if a.system.is_empty() {
         a.system = a.rom.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     }
@@ -135,15 +138,42 @@ fn now_secs_2000() -> f64 {
 }
 
 fn main() {
-    let a = match args() { Ok(a) => a, Err(e) => { eprintln!("{e}"); std::process::exit(2) } };
-    let rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
-    let Some(mut core) = retro_cores::create(&a.system, rom) else {
-        eprintln!("no built-in core can play this {} game", a.system);
-        std::process::exit(3)
+    let mut a = match args() { Ok(a) => a, Err(e) => { eprintln!("{e}"); std::process::exit(2) } };
+    let mut link: Option<net::Link> = None;
+    let mut start_frame = 0u64;
+    let (mut core, mut saver) = if let Some(addr) = a.join.clone() {
+        // a guest: the host sends the game and where it is
+        let l = net::Link::join(&addr).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(4) });
+        eprintln!("joined {}, waiting for the game…", l.peer);
+        let (system, name, rom, state, frame) = match l.rx.recv_timeout(Duration::from_secs(60)) {
+            Ok(net::Msg::Hello { system, name, rom, state, frame }) => (system, name, rom, state, frame),
+            _ => { eprintln!("the host did not send the game"); std::process::exit(4) }
+        };
+        a.system = system; a.rom = PathBuf::from(format!("{name}")); a.save = None; a.states = None; a.resume = false;
+        let Some(mut core) = retro_cores::create(&a.system, rom) else { eprintln!("no core for the host's {} game", a.system); std::process::exit(3) };
+        if !state.is_empty() && !core.load_state(&state) { eprintln!("the host's state did not load"); }
+        start_frame = frame;
+        link = Some(l);
+        (core, Saver::load(None, core_dummy()))
+    } else {
+        let rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
+        let Some(mut core) = retro_cores::create(&a.system, rom.clone()) else {
+            eprintln!("no built-in core can play this {} game", a.system);
+            std::process::exit(3)
+        };
+        core.set_time(now_secs_2000());
+        let saver = Saver::load(a.save.clone(), core.as_mut());
+        if a.host {
+            let name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
+            eprintln!("hosting {name}: waiting for a friend to join…");
+            let mut l = net::Link::host(&name, &a.system, Duration::from_secs(180)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(4) });
+            l.send(&net::Msg::Hello { system: a.system.clone(), name, rom, state: core.save_state(), frame: 0 });
+            link = Some(l);
+        }
+        (core, saver)
     };
-    core.set_time(now_secs_2000());
-    let mut saver = Saver::load(a.save.clone(), core.as_mut());
-    if a.resume {
+    let a = a;
+    if a.resume && link.is_none() {
         if let Some(d) = a.states.as_ref().and_then(|p| std::fs::read(state_file(p, "auto")).ok()) {
             if !core.load_state(&d) { eprintln!("the auto state did not match this game; starting fresh"); }
         }
@@ -159,7 +189,7 @@ fn main() {
     }
 
     pad::start();
-    if let Err(e) = play(&a, core.as_mut(), &mut saver) {
+    if let Err(e) = play(&a, core.as_mut(), &mut saver, link, start_frame) {
         eprintln!("{e}");
         saver.flush(core.as_ref());
         std::process::exit(1);
@@ -167,8 +197,31 @@ fn main() {
     saver.flush(core.as_ref());
 }
 
-fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> {
+/// A stand-in core for `Saver::load` when there is nothing to load (a guest has no save of its own).
+fn core_dummy() -> &'static mut dyn Core {
+    struct Nothing;
+    impl Core for Nothing {
+        fn run_frame(&mut self) {} fn framebuffer(&self) -> &[u8] { &[] } fn width(&self) -> usize { 0 } fn height(&self) -> usize { 0 }
+        fn set_buttons(&mut self, _: u32) {} fn take_audio(&mut self, _: &mut Vec<f32>) {} fn save_ram(&self) -> &[u8] { &[] } fn load_save_ram(&mut self, _: &[u8]) {} fn fps(&self) -> f64 { 60.0 }
+    }
+    Box::leak(Box::new(Nothing))
+}
+
+fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::Link>, start_frame: u64) -> Result<(), String> {
     use menu::{Item, Overlay, Scaling};
+    // online play: inputs for frames ahead, from both sides
+    let mut net_local: std::collections::HashMap<u64, u32> = Default::default();
+    let mut net_remote: std::collections::HashMap<u64, u32> = Default::default();
+    let mut net_f = start_frame;              // the frame both sides run next
+    let mut net_sent = start_frame;           // the next frame whose buttons we send
+    let mut my_hashes: std::collections::HashMap<u64, u64> = Default::default();
+    let mut their_hashes: std::collections::HashMap<u64, u64> = Default::default();
+    let mut remote_paused = false;
+    let mut wait_since: Option<Instant> = None;
+    let nes2p = a.system == "nes";
+    let is_host = link.as_ref().map(|l| l.host).unwrap_or(true);
+    for k in start_frame..start_frame + net::DELAY { net_local.insert(k, 0); net_remote.insert(k, 0); }
+    net_sent = start_frame + net::DELAY;
     let sdl = sdl::Sdl::load()?;
     let name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let title = std::ffi::CString::new(format!("Cartridge Shelf: {name}")).unwrap();
@@ -270,6 +323,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             }
 
             if paused {
+                if let Some(l) = link.as_mut() { if pad_prev & 0x8000_0000 == 0 { l.send(&net::Msg::Pause(true)); pad_prev |= 0x8000_0000; } }
                 // ---- the pause menu: new presses only
                 let pressed = b & !pad_prev;
                 let n = menu::ITEMS.len();
@@ -291,6 +345,54 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                 pad_prev = b;
                 if let Some(p) = &a.states { video.save(p); }
                 if dev != 0 { (sdl.ClearQueuedAudio)(dev); started = false; }
+            } else if let Some(l) = link.as_mut() {
+                pad_prev = b;
+                // ---- online: take what the friend sent, send ours a few frames ahead, run when both are known
+                let mut dropped = false;
+                while let Ok(m) = l.rx.try_recv() {
+                    match m {
+                        net::Msg::Input { frame, buttons } => { net_remote.insert(frame, buttons); }
+                        net::Msg::Hash { frame, hash } => { their_hashes.insert(frame, hash); }
+                        net::Msg::State { frame, state } => { if core.load_state(&state) { net_f = frame; net_sent = frame + net::DELAY; net_local.clear(); net_remote.clear(); for k in frame..frame + net::DELAY { net_local.insert(k, 0); net_remote.insert(k, 0); } flash = (18, [60, 130, 255]); } }
+                        net::Msg::Pause(on) => remote_paused = on,
+                        net::Msg::Bye => dropped = true,
+                        net::Msg::Hello { .. } => {}
+                    }
+                }
+                if dropped { eprintln!("the friend left"); quit = true; }
+                let mine = if menu { b & !(btn::L | btn::R) } else { b };
+                while net_sent <= net_f + net::DELAY { net_local.insert(net_sent, mine); l.send(&net::Msg::Input { frame: net_sent, buttons: mine }); net_sent += 1; }
+                if let Some(&theirs) = net_remote.get(&net_f) {
+                    let ours = *net_local.get(&net_f).unwrap_or(&0);
+                    let (p1, p2) = if is_host { (ours, theirs) } else { (theirs, ours) };
+                    // NES: the friend is controller 2. Other consoles: both control the game together.
+                    core.set_buttons(if nes2p { (p1 & 0xFFFF) | ((p2 & 0xFFFF) << 16) } else { p1 | p2 });
+                    core.set_render(true);
+                    core.run_frame();
+                    audio.clear();
+                    core.take_audio(&mut audio);
+                    if dev != 0 { (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32); }
+                    net_local.remove(&net_f); net_remote.remove(&net_f);
+                    if net_f % 120 == 0 {
+                        let h = net::hash(&core.save_state());
+                        my_hashes.insert(net_f, h);
+                        l.send(&net::Msg::Hash { frame: net_f, hash: h });
+                    }
+                    // compare checksums once both sides have them; the host puts things right
+                    let both: Vec<u64> = my_hashes.keys().filter(|k| their_hashes.contains_key(k)).copied().collect();
+                    for k in both {
+                        let same = my_hashes.remove(&k) == their_hashes.remove(&k);
+                        if !same && is_host { let st = core.save_state(); l.send(&net::Msg::State { frame: net_f + 1, state: st }); }
+                    }
+                    my_hashes.retain(|k, _| *k + 1200 > net_f); their_hashes.retain(|k, _| *k + 1200 > net_f);
+                    net_f += 1;
+                    frame += 1;
+                    wait_since = None;
+                } else {
+                    if wait_since.is_none() { wait_since = Some(Instant::now()); }
+                    if dev != 0 { (sdl.ClearQueuedAudio)(dev); started = false; }
+                    std::thread::sleep(Duration::from_millis(2));
+                }
             } else {
                 pad_prev = b;
                 core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
@@ -348,6 +450,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                 }
                 (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
             }
+            if !paused { if let Some(l) = link.as_mut() { if pad_prev & 0x8000_0000 != 0 { l.send(&net::Msg::Pause(false)); pad_prev &= !0x8000_0000; } } }
+            if link.is_some() && !paused && wait_since.map(|t| t.elapsed() > Duration::from_millis(400)).unwrap_or(false) {
+                let text = if remote_paused { "Your friend opened their menu…" } else { "Waiting for your friend…" };
+                let img = menu::banner(out_w as usize, 36, &pause, text);
+                let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
+                (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
+                (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
+                let dst = sdl::Rect { x: 0, y: 0, w: out_w, h: 36 };
+                (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+                (sdl.DestroyTexture)(bt);
+            }
             if paused {
                 if menu_dirty {
                     let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
@@ -360,7 +473,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             (sdl.RenderPresent)(ren);
 
             // pacing: by the sound card when there is one, otherwise by the clock
-            let ff = pad_ff || key_ff;
+            let ff = (pad_ff || key_ff) && link.is_none();
             if paused {
                 std::thread::sleep(Duration::from_millis(16));
                 deadline = Instant::now();
@@ -384,6 +497,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             if a.frames.is_some_and(|n| frame >= n) { quit = true; }
         }
         saver.flush(core);
+        if let Some(l) = link.as_mut() { l.send(&net::Msg::Bye); }
         if let Some(p) = &a.states { write_state(p, "auto", &core.save_state()); }
         (sdl.Quit)();
         println!("played {frame} frames");

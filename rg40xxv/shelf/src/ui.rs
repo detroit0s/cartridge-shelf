@@ -18,6 +18,7 @@ pub enum Act {
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
     Sgdb, SgdbKey(String),
     Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, Stats,
+    Host, LanHosts, LanJoin(String),
 }
 
 #[derive(Clone)]

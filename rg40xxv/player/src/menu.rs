@@ -146,6 +146,15 @@ fn draw_text(px: &mut [u8], w: usize, h: usize, f: &fontdue::Font, s: &str, x: u
     }
 }
 
+/// A one-line banner across the top (online play: waiting for the other side).
+pub fn banner(w: usize, h: usize, m: &Menu, text: &str) -> Vec<u8> {
+    let mut px = vec![0u8; w * h * 4];
+    fill(&mut px, w, 0, 0, w, h, [21, 19, 42, 220]);
+    fill(&mut px, w, 0, h - 3, w, 3, [255, 204, 51, 255]);
+    if let Some(f) = &m.font { let tw = text_width(f, text, 22.0) as usize; draw_text(&mut px, w, h, f, text, (w.saturating_sub(tw)) / 2, 6, 22.0, [243, 241, 255]); }
+    px
+}
+
 /// Overlay images at the game's resolution scaled up `s` times: dark lines over the picture.
 pub fn overlay_image(kind: Overlay, w: usize, h: usize, s: usize) -> Vec<u8> {
     let (ow, oh) = (w * s, h * s);

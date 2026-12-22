@@ -30,7 +30,8 @@ const STATUS = [
   ['done', 'Covers and backgrounds from SteamGridDB download by themselves when the console is online'],
   ['done', 'Pause menu in games: save/load state, scaling, filter, scanlines / LCD grid, per game'],
   ['done', 'Bluetooth controllers and headphones; copy games over Wi-Fi from any browser; PC game ports folder; stats & achievements'],
-  ['', 'Online play on the console (LAN link) and RetroAchievements'],
+  ['done', 'Online play on the local network: host from a game, join from the menu, lockstep with checksums'],
+  ['', 'RetroAchievements'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];

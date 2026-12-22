@@ -27,6 +27,17 @@ PY
 
 "$BIN" --system gb --rom padtest.gb --bench 600
 
+# online play over the network: a host and a guest on this machine run 300 frames in lockstep
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --system gb --rom padtest.gb --host --frames 300 > host.log 2>&1 &
+HOST=$!
+sleep 2
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --join 127.0.0.1 --frames 300 > guest.log 2>&1
+wait $HOST || true
+cat host.log guest.log
+grep -q "played 300 frames" guest.log
+grep -qE "played (29[0-9]|300) frames" host.log
+echo "online play ok"
+
 # save states: a short run leaves an auto state; the next run resumes from it (no mismatch message)
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$BIN" --system gb --rom padtest.gb --states states/padtest --frames 120
 test -s states/padtest.auto.state
