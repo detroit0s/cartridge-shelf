@@ -61,8 +61,8 @@ const STATUS = [
   ['done', 'Simulator for a phone or a PC drawn as the RG35XX Pro (two draggable sticks), plus offline HTML copies of the simulator and this page in the repository'],
   ['done', 'Image 20261222-904298e built, tested in the cloud (cores, save states, cheat codes, controls, player, online play, achievements engine, shelf render): everything above is in it'],
   ['done', 'The console: an RG35XX Pro (same chip and screen resolution as the RG40XX V, ordered for 24 Dec after the V was cancelled). The image is built for it; the RG40XX V stays a build option'],
-  ['done', 'RG35XX Pro image 20261222-b78cfac built on CI with the Pro\'s device tree (sun50i-h700-anbernic-rg35xx-pro, already in the ROCKNIX base), checksums verified, downloaded and ready to flash'],
   ['done', 'This page and the simulator redrawn as the RG35XX Pro from product photos: body, screen, two sticks, side-by-side shoulders, three shell colours'],
+  ['done', 'Final image 20261222-1d11969 for the RG35XX Pro built on CI with the Pro\'s device tree (sun50i-h700-anbernic-rg35xx-pro, already in the ROCKNIX base), checksums verified, downloaded and ready to flash'],
   ['now', 'The console is on its way: ordered 22 Dec at JustinGames (PostNL, address correction requested; PostNL warns of delays until 23 Dec). First boot as soon as it arrives'],
   ['', 'Speed measurements, HDMI out and the stick calibration (stock firmware snaps the sticks to the axes) on the console'],
 ];
