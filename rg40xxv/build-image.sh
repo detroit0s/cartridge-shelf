@@ -18,7 +18,10 @@ trap cleanup EXIT
 
 # ---- 1. ROCKNIX image: boot files, kernel modules, firmware
 [ -f rocknix.img ] || { curl -fL --retry 3 -o rocknix.img.gz "$ROCKNIX_URL"; gunzip rocknix.img.gz; }
+# the partition nodes of a loop device can take a moment to appear on a busy runner
+loop_parts() { for i in $(seq 1 40); do [ -b "${1}p1" ] && return 0; partprobe "$1" 2>/dev/null || true; udevadm settle 2>/dev/null || true; sleep 0.5; done; echo "no partitions on $1"; ls -la /dev/loop* ; return 1; }
 L=$(losetup -P --show -f rocknix.img)
+loop_parts "$L"
 mkdir -p rflash && mount -o ro "${L}p1" rflash
 ls -la rflash rflash/device_trees | head -40
 test -f "rflash/device_trees/$DTB"
@@ -115,6 +118,7 @@ EOF
 # ---- 4. the card image: ROCKNIX's layout (U-Boot at 8 KiB, FAT p1, ext4 p2) with our SYSTEM
 cp rocknix.img "$OUT"
 O=$(losetup -P --show -f "$OUT")
+loop_parts "$O"
 # a fresh, zeroed FAT partition (ROCKNIX's old SYSTEM left in free space would bloat the download)
 rm -rf flashfiles && mkdir flashfiles && cp -a rflash/. flashfiles/ && rm -f flashfiles/SYSTEM flashfiles/SYSTEM.md5
 dd if=/dev/zero of="${O}p1" bs=4M status=none || true
