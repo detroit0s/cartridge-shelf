@@ -192,7 +192,7 @@ fn main() {
     }
 
     // RetroAchievements: a file with {"user", "token"} (the backend writes it after a login)
-    let ra_session = a.ra.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    let ra_session = a.ra.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')).ok())
         .and_then(|v| Some((v["user"].as_str()?.to_string(), v["token"].as_str()?.to_string())))
         .and_then(|(user, token)| { let rom = RA_ROM.get()?; if core.ra_console() == 0 { return None; } Some(RaSession::start(user, token, &a.system, rom, core.as_ref())) }).flatten();
     pad::start();
