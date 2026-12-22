@@ -1,4 +1,5 @@
-# Builds the Cartridge Shelf OS card image for the Anbernic RG40XX V.
+# Builds the Cartridge Shelf OS card image for an Anbernic H700 handheld: the RG35XX Pro by default,
+# or the RG40XX V when started by hand with device = rg40xx-v.
 # The result is a download on the workflow run page: cartridge-shelf-rg40xxv (a .img.xz to flash).
 name: RG40XX V image
 
@@ -6,6 +7,10 @@ on:
   push:
     branches: [rg40xxv-os]
   workflow_dispatch:
+    inputs:
+      device:
+        description: "rg35xx-pro or rg40xx-v"
+        default: rg35xx-pro
 
 jobs:
   build:
@@ -76,7 +81,8 @@ jobs:
       - name: Card image
         run: |
           export IMAGE_VERSION="$(date +%Y%m%d)-${GITHUB_SHA::7}"
-          sudo IMAGE_VERSION="$IMAGE_VERSION" WORK=/mnt/cartridge-work bash rg40xxv/build-image.sh \
+          export DEVICE="${{ github.event.inputs.device || 'rg35xx-pro' }}"
+          sudo DEVICE="$DEVICE" IMAGE_VERSION="$IMAGE_VERSION" WORK=/mnt/cartridge-work bash rg40xxv/build-image.sh \
             native/target/aarch64-unknown-linux-gnu/release/cartridge-shelf /mnt/cartridge-shelf-rg40xxv.img \
             rg40xxv/player/target/aarch64-unknown-linux-gnu/release/cartridge-play \
             rg40xxv/shelf/target/aarch64-unknown-linux-gnu/release/cartridge-shelf-ui

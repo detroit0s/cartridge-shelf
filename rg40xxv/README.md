@@ -1,4 +1,10 @@
-# Cartridge Shelf OS for the Anbernic RG40XX V: install
+# Cartridge Shelf OS for the Anbernic RG35XX Pro / RG40XX V: install
+
+Both consoles are the same Allwinner H700 board behind a 640×480 screen (3.5" on the Pro, 4" on the V),
+so one system runs on both; only the device tree the bootloader hands the kernel differs. The build makes
+the RG35XX Pro image by default; start the workflow by hand with device `rg40xx-v` (or run
+`DEVICE=rg40xx-v rg40xxv/build-image.sh …`) for the RG40XX V. Both trees are on the CARTRIDGE drive
+under `device_trees/`, so an image can also be switched by copying the other one over `dtb.img`.
 
 The console turns on straight into the Cartridge Shelf. Nothing on the console itself is changed: the system
 lives on the microSD card in the first slot (TF1); take the card out and the console is as before.
@@ -88,9 +94,11 @@ Offline copies, committed in `rg40xxv/offline/` (`python rg40xxv/tools/build_off
 - **Factory reset** (keeps the system, forgets settings and saves stored on the console): create an empty
   file `reset-system` on the CARTRIDGE drive.
 - The console's own system is untouched; remove card 1 to use it as before.
-- Newer screen revision: if the screen stays black but the console lights up, copy
+- Newer screen revision (RG40XX V only): if the screen stays black but the console lights up, copy
   `device_trees/sun50i-h700-anbernic-rg40xx-v-v2-panel.dtb` to `dtb.img` on the CARTRIDGE drive
-  (replace the file) and try again.
+  (replace the file) and try again. The RG35XX Pro has a single tree, `sun50i-h700-anbernic-rg35xx-pro.dtb`.
+- Stick light on the RG35XX Pro: its device tree has no RGB LED, so MENU → Stick light has nothing to
+  drive there; the menu stays harmless.
 
 ## What's in it (first version)
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds the Cartridge Shelf OS card image for the Anbernic RG40XX V. Runs as root on an Ubuntu
-# (x86-64) GitHub Actions runner; see .github/workflows/rg40xxv-image.yml.
-#   sudo ./rg40xxv/build-image.sh <cartridge-shelf aarch64 binary> <output .img> [cartridge-play aarch64 binary]
+# Builds the Cartridge Shelf OS card image for an Anbernic H700 handheld: the RG35XX Pro (default) or
+# the RG40XX V (DEVICE=rg40xx-v). Runs as root on an Ubuntu (x86-64) GitHub Actions runner; see
+# .github/workflows/rg40xxv-image.yml.
+#   sudo [DEVICE=rg35xx-pro|rg40xx-v] ./rg40xxv/build-image.sh <cartridge-shelf aarch64 binary> <output .img> [cartridge-play aarch64 binary]
 # Takes from the ROCKNIX H700 (DDR4) release image: U-Boot, the kernel (with its initramfs), device
 # trees, kernel modules and firmware. Everything above the kernel is our own Debian trixie system.
 set -euxo pipefail
@@ -10,7 +11,14 @@ BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")
 VERSION="${IMAGE_VERSION:-$(date +%Y%m%d)-local}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
 ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
-DTB="sun50i-h700-anbernic-rg40xx-v.dtb"
+# which handheld: the same kernel and system boot both, only the device tree U-Boot hands the
+# kernel differs (ROCKNIX ships one per model; the Pro's is the RG35XX Plus tree with four stick axes)
+DEVICE="${DEVICE:-rg35xx-pro}"
+case "$DEVICE" in
+  rg35xx-pro) DTB="sun50i-h700-anbernic-rg35xx-pro.dtb"; DEVICE_NAME="RG35XX Pro" ;;
+  rg40xx-v)   DTB="sun50i-h700-anbernic-rg40xx-v.dtb";   DEVICE_NAME="RG40XX V" ;;
+  *) echo "unknown DEVICE '$DEVICE' (rg35xx-pro or rg40xx-v)"; exit 1 ;;
+esac
 WORK="${WORK:-/mnt/cartridge-work}"; mkdir -p "$WORK"; cd "$WORK"
 ROOT="$WORK/root"
 cleanup() { set +e; umount -R "$WORK/rflash" "$WORK/oflash" "$WORK/ostorage" 2>/dev/null; losetup -D; }
@@ -56,7 +64,7 @@ grep -i -E "panfrost|mali|kbase" "$ROOT/usr/lib/modules/$KVER/modules.builtin" |
 has panfrost && echo "GPU driver ok (panfrost)"
 has rocknix-singleadc-joypad && echo "joypad driver ok"
 has panfrost && has rocknix-singleadc-joypad
-ls "$ROOT/usr/lib/firmware/panels/" | grep -i rg40xx
+ls "$ROOT/usr/lib/firmware/panels/" | grep -i anbernic   # the panel timings the device trees name
 du -sh "$ROOT/usr/lib/modules/$KVER" "$ROOT/usr/lib/firmware"
 printf '#!/bin/sh\nexit 0\n' > "$ROOT/usr/sbin/kernel-overlays-setup"; chmod 755 "$ROOT/usr/sbin/kernel-overlays-setup"
 mkdir -p "$ROOT/flash" "$ROOT/storage"
@@ -91,7 +99,7 @@ chroot "$ROOT" systemctl enable cartridge-shelf cartridge-kiosk cartridge-chime 
 chroot "$ROOT" systemctl disable ssh getty@tty1 2>/dev/null || true
 chroot "$ROOT" systemctl set-default graphical.target
 cat > "$ROOT/etc/os-release" <<EOF
-PRETTY_NAME="Cartridge Shelf OS (RG40XX V)"
+PRETTY_NAME="Cartridge Shelf OS ($DEVICE_NAME)"
 NAME="Cartridge Shelf OS"
 ID=cartridge
 ID_LIKE=debian
@@ -109,7 +117,7 @@ UPD="$OUT.update"; rm -rf "$UPD" && mkdir -p "$UPD"
 cp SYSTEM "$UPD/SYSTEM" && (cd "$UPD" && md5sum SYSTEM > SYSTEM.md5)
 echo "$VERSION" > "$UPD/VERSION"
 cat > "$UPD/README.txt" <<EOF
-Cartridge Shelf OS update $VERSION for the RG40XX V.
+Cartridge Shelf OS update $VERSION for the $DEVICE_NAME.
 Copy this whole folder to the root of the games card (slot TF2) under the name "cartridge-update",
 put the card in the console and pick MENU -> System update. Or, with the system card in a PC, copy
 SYSTEM, SYSTEM.md5 and VERSION into a folder named "update" on the CARTRIDGE drive and start the console.
@@ -133,8 +141,8 @@ echo "$VERSION" > oflash/VERSION
 sed -i -e 's/LABEL ROCKNIX/LABEL CARTRIDGE/' -e 's/boot=LABEL=ROCKNIX/boot=LABEL=CARTRIDGE/' \
   -e 's/ quiet/ quiet splash loglevel=3 vt.global_cursor_default=0/' oflash/extlinux/extlinux.conf
 cat oflash/extlinux/extlinux.conf
-cat > oflash/README.txt <<'EOF'
-Cartridge Shelf OS for the Anbernic RG40XX V
+cat > oflash/README.txt <<EOF
+Cartridge Shelf OS for the Anbernic $DEVICE_NAME ($VERSION)
 - Games: put them on a second microSD card (FAT32 or exFAT) in the other slot, any folders.
 - Wi-Fi: create wifi.txt here with two lines: network name, password. It is read once at start.
 - Factory reset: create an empty file named reset-system here.
