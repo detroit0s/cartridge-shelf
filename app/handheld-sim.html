@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cartridge Shelf · handheld simulator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #16171c; color: #d9dbe2; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
+  #wrap { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
+  #box { position: relative; }
+  #stage { position: absolute; left: 0; top: 0; width: 920px; height: 1420px; transform-origin: top left; }
+  #stage svg { position: absolute; inset: 0; width: 920px; height: 1420px; }
+  #screen { position: absolute; left: 53.5px; top: 80px; width: 640px; height: 480px; transform: scale(1.2703); transform-origin: top left; background: #000; overflow: hidden; }
+  #screen iframe { width: 640px; height: 480px; border: 0; display: block; background: #000; filter: brightness(var(--bright, 1)); }
+  #sleep { position: absolute; inset: 0; background: #000; display: none; place-items: center; color: #444; font-size: 20px; }
+  #sleep.on { display: grid; }
+  .k { fill: #16171c; stroke: #0a0a0d; stroke-width: 2; cursor: pointer; }
+  .k.on { fill: #ffcc33; }
+  .k.ring { fill: none; stroke: #2a2c33; stroke-width: 7; cursor: default; }
+  .lbl { font: 600 22px system-ui, sans-serif; fill: #8d929b; pointer-events: none; text-anchor: middle; }
+  .shell { fill: #2e3038; stroke: #1b1c21; stroke-width: 3; }
+  .side { fill: #1d1e24; stroke: #0a0a0d; stroke-width: 2; cursor: pointer; }
+  .side.on { fill: #ffcc33; }
+  aside { padding: 20px 28px; max-width: 320px; justify-self: end; }
+  aside h1 { font-size: 17px; margin: 0 0 6px; }
+  aside p { margin: 0 0 12px; color: #9aa0ab; }
+  aside table { border-collapse: collapse; font-size: 14px; }
+  aside td { padding: 2px 10px 2px 0; color: #c9ccd3; }
+  aside td:first-child { color: #8d929b; white-space: nowrap; }
+  kbd { font: 12px/1 ui-monospace, monospace; background: #26282f; border: 1px solid #3a3d47; border-radius: 4px; padding: 2px 5px; }
+  #left { justify-self: start; padding: 20px 28px; color: #6c717c; font-size: 14px; max-width: 300px; }
+  #log { color: #9aa0ab; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="left">
+    <p>The console's own shelf, with the RG40XX V's buttons around it. Click or hold the buttons, or use the keyboard; the shelf and the games see them as the built-in controls.</p>
+    <p id="log">Starting the shelf…</p>
+  </div>
+  <div id="box"><div id="stage">
+    <svg viewBox="0 0 920 1420" xmlns="http://www.w3.org/2000/svg">
+      <!-- shoulders on the top edge -->
+      <rect class="k" data-b="6" x="160" y="2" width="150" height="34" rx="9"/>
+      <rect class="k" data-b="7" x="610" y="2" width="150" height="34" rx="9"/>
+      <rect class="k" data-b="4" x="140" y="18" width="190" height="34" rx="9"/>
+      <rect class="k" data-b="5" x="590" y="18" width="190" height="34" rx="9"/>
+      <text class="lbl" x="235" y="-4" style="font-size:18px">L2</text><text class="lbl" x="685" y="-4" style="font-size:18px">R2</text>
+      <!-- body: square top corners, a big round bottom-right one -->
+      <path class="shell" d="M50 30 h820 a40 40 0 0 1 40 40 v1150 a200 200 0 0 1 -200 200 h-660 a50 50 0 0 1 -50 -50 v-1300 a40 40 0 0 1 40 -40 z"/>
+      <!-- screen glass -->
+      <rect x="20" y="50" width="880" height="670" rx="25" fill="#040405"/>
+      <!-- D-pad -->
+      <circle class="k ring" cx="220" cy="890" r="132"/>
+      <path class="k" data-b="12" d="M184 788 h72 v70 h-72 z"/>
+      <path class="k" data-b="13" d="M184 922 h72 v70 h-72 z"/>
+      <path class="k" data-b="14" d="M118 854 h70 v72 h-70 z"/>
+      <path class="k" data-b="15" d="M252 854 h70 v72 h-70 z"/>
+      <rect class="k" data-b="-1" x="184" y="854" width="72" height="72" style="cursor:default"/>
+      <!-- A B X Y (labels as printed: A right, B bottom, X top, Y left) -->
+      <circle class="k ring" cx="700" cy="890" r="132"/>
+      <circle class="k" data-b="3" cx="700" cy="814" r="41"/><text class="lbl" x="700" y="822" fill="#3b7bff">X</text>
+      <circle class="k" data-b="1" cx="776" cy="890" r="41"/><text class="lbl" x="776" y="898" fill="#ff4b3e">A</text>
+      <circle class="k" data-b="0" cx="700" cy="966" r="41"/><text class="lbl" x="700" y="974" fill="#ffcc1a">B</text>
+      <circle class="k" data-b="2" cx="624" cy="890" r="41"/><text class="lbl" x="624" y="898" fill="#2fd27a">Y</text>
+      <!-- menu, select, start -->
+      <circle class="k" data-b="16" cx="460" cy="830" r="26"/>
+      <text class="lbl" x="460" y="880" style="font-size:16px">MENU</text>
+      <g transform="translate(395 970) rotate(-28)"><rect class="k" data-b="8" x="-38" y="-14" width="76" height="28" rx="14"/></g>
+      <g transform="translate(525 970) rotate(-28)"><rect class="k" data-b="9" x="-38" y="-14" width="76" height="28" rx="14"/></g>
+      <text class="lbl" x="372" y="1030" style="font-size:15px" transform="rotate(-28 372 1030)">SELECT</text>
+      <text class="lbl" x="502" y="1030" style="font-size:15px" transform="rotate(-28 502 1030)">START</text>
+      <!-- stick -->
+      <circle class="k ring" cx="240" cy="1190" r="112"/>
+      <circle id="ring" cx="240" cy="1190" r="96" fill="none" stroke="#5dcaa5" stroke-width="9"/>
+      <circle id="stick" class="k" cx="240" cy="1190" r="78" style="cursor:grab"/>
+      <!-- speaker -->
+      <g stroke="#0a0a0d" stroke-width="10" stroke-linecap="round">
+        <line x1="700" y1="1170" x2="740" y2="1260"/><line x1="726" y1="1170" x2="766" y2="1260"/><line x1="752" y1="1170" x2="792" y2="1260"/><line x1="778" y1="1170" x2="818" y2="1260"/>
+      </g>
+      <!-- right edge: volume and power; left edge: cards -->
+      <rect class="side" data-k="volup" x="904" y="130" width="14" height="60" rx="6"/>
+      <rect class="side" data-k="voldown" x="904" y="220" width="14" height="60" rx="6"/>
+      <rect class="side" data-k="power" x="904" y="865" width="14" height="70" rx="6"/>
+      <text class="lbl" x="880" y="165" style="font-size:14px;text-anchor:end">VOL +</text>
+      <text class="lbl" x="880" y="255" style="font-size:14px;text-anchor:end">VOL −</text>
+      <text class="lbl" x="880" y="905" style="font-size:14px;text-anchor:end">POWER</text>
+      <rect x="2" y="840" width="12" height="120" rx="3" fill="#050506"/><rect x="2" y="960" width="12" height="120" rx="3" fill="#050506"/>
+    </svg>
+    <div id="screen">
+      <iframe id="shelf" src="/?console=1&amp;sim=1" title="Cartridge Shelf"></iframe>
+      <div id="sleep">sleeping · press the power button</div>
+    </div>
+  </div></div>
+  <aside>
+    <h1>Keyboard</h1>
+    <p>Same as the console's buttons.</p>
+    <table>
+      <tr><td>D-pad</td><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>→</kbd> <kbd>↓</kbd></td></tr>
+      <tr><td>A · B</td><td><kbd>X</kbd> · <kbd>Z</kbd></td></tr>
+      <tr><td>X · Y</td><td><kbd>S</kbd> · <kbd>A</kbd></td></tr>
+      <tr><td>L1 · R1</td><td><kbd>Q</kbd> · <kbd>W</kbd></td></tr>
+      <tr><td>L2 · R2</td><td><kbd>E</kbd> · <kbd>R</kbd></td></tr>
+      <tr><td>Start · Select</td><td><kbd>Enter</kbd> · <kbd>Shift</kbd></td></tr>
+      <tr><td>Menu</td><td><kbd>M</kbd></td></tr>
+      <tr><td>Stick</td><td><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, or drag it</td></tr>
+      <tr><td>Volume</td><td><kbd>+</kbd> · <kbd>−</kbd>  (with Menu: brightness)</td></tr>
+      <tr><td>Power</td><td><kbd>P</kbd></td></tr>
+    </table>
+  </aside>
+</div>
+<script>
+{
+  const $ = (s) => document.querySelector(s);
+  const frame = $('#shelf'), log = $('#log');
+
+  // ---- the built-in controls, as the shelf and the games see them (the same object in every frame)
+  const pad = {
+    id: 'Handheld controls (built in)', index: 0, connected: true, mapping: 'standard', timestamp: 0,
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    axes: [0, 0, 0, 0], vibrationActuator: null,
+  };
+  const getPads = () => [pad, null, null, null];
+  // a frame's window survives a navigation, so check the patch every time rather than remembering it
+  function patch(w) {
+    if (!w) return;
+    try {
+      if (w.navigator.getGamepads !== getPads) w.navigator.getGamepads = getPads;
+      w.document.hasFocus = () => true;                 // the shelf ignores the pad while unfocused
+      if (!w.document.__simKeys) {                      // keys typed into the shelf count as buttons too
+        w.document.__simKeys = true;
+        w.addEventListener('keydown', onKey, true);
+        w.addEventListener('keyup', onKey, true);
+      }
+    } catch { /* not ready yet */ }
+  }
+  function patchAll() {
+    patch(frame.contentWindow);
+    try { for (const f of frame.contentDocument.querySelectorAll('iframe')) { patch(f.contentWindow); for (const g of f.contentDocument?.querySelectorAll('iframe') || []) patch(g.contentWindow); } } catch { /* ignore */ }
+  }
+  frame.addEventListener('load', () => { patch(frame.contentWindow); log.textContent = 'Shelf running.'; frame.contentWindow.focus(); });
+  setInterval(patchAll, 300);
+
+  function set(i, down) {
+    if (i < 0) return;
+    const b = pad.buttons[i];
+    if (b.pressed === down) return;
+    b.pressed = b.touched = down; b.value = down ? 1 : 0;
+    pad.timestamp = performance.now();
+    for (const el of document.querySelectorAll(`[data-b="${i}"]`)) el.classList.toggle('on', down);
+    if (i === 16 && !down) menuUsed = false;
+  }
+  let menuUsed = false;
+
+  // ---- on-screen buttons: hold with the mouse or a finger
+  for (const el of document.querySelectorAll('.k[data-b]')) {
+    const i = +el.dataset.b;
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(i, true); });
+    el.addEventListener('pointerup', () => set(i, false));
+    el.addEventListener('pointercancel', () => set(i, false));
+    el.addEventListener('lostpointercapture', () => set(i, false));
+  }
+  // the stick: drag it
+  const stick = $('#stick');
+  let drag = null;
+  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); stick.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+  stick.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    const s = stage.getBoundingClientRect().width / 920;
+    let dx = (e.clientX - drag.x) / (50 * s), dy = (e.clientY - drag.y) / (50 * s);
+    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    setStick(dx, dy);
+  });
+  const endDrag = () => { if (!drag) return; drag = null; setStick(0, 0); };
+  stick.addEventListener('pointerup', endDrag); stick.addEventListener('pointercancel', endDrag);
+  function setStick(x, y) {
+    pad.axes[0] = +x.toFixed(3); pad.axes[1] = +y.toFixed(3); pad.timestamp = performance.now();
+    stick.setAttribute('cx', 240 + x * 24); stick.setAttribute('cy', 1190 + y * 24);
+  }
+  const stickKeys = { i: [0, -1], k: [0, 1], j: [-1, 0], l: [1, 0] };
+  const heldStick = new Set();
+  function stickFromKeys() {
+    let x = 0, y = 0; for (const k of heldStick) { x += stickKeys[k][0]; y += stickKeys[k][1]; }
+    setStick(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
+  }
+
+  // ---- volume, brightness, power (what the backend does on the console)
+  let volume = 60, bright = 80, seq = 0, asleep = false;
+  function hw(note) {
+    const w = frame.contentWindow;
+    try { w.dispatchEvent(new CustomEvent('hwstate', { detail: { percent: 72, charging: false, brightness: bright, volume, note, noteSeq: ++seq } })); } catch { /* ignore */ }
+  }
+  function volKey(step) {
+    if (pad.buttons[16].pressed) { menuUsed = true; bright = Math.max(5, Math.min(100, bright + step)); $('#screen').style.setProperty('--bright', bright / 100); hw(`Brightness ${bright}%`); }
+    else { volume = Math.max(0, Math.min(100, volume + step)); hw(`Volume ${volume}%`); }
+  }
+  function powerKey() {
+    asleep = !asleep;
+    $('#sleep').classList.toggle('on', asleep);
+    log.textContent = asleep ? 'Asleep. Press the power button to wake.' : 'Shelf running.';
+  }
+  const sides = { volup: () => volKey(10), voldown: () => volKey(-10), power: powerKey };
+  for (const el of document.querySelectorAll('.side[data-k]')) {
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.classList.add('on'); sides[el.dataset.k](); });
+    el.addEventListener('pointerup', () => el.classList.remove('on'));
+    el.addEventListener('pointercancel', () => el.classList.remove('on'));
+  }
+
+  // ---- keyboard, in this page and inside the shelf
+  const keyMap = { ArrowUp: 12, ArrowDown: 13, ArrowLeft: 14, ArrowRight: 15, x: 1, z: 0, s: 3, a: 2, q: 4, w: 5, e: 6, r: 7, Enter: 9, Shift: 8, m: 16 };
+  function onKey(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const down = e.type === 'keydown';
+    if (k in keyMap) { set(keyMap[k], down); }
+    else if (k in stickKeys) { if (down) heldStick.add(k); else heldStick.delete(k); stickFromKeys(); }
+    else if (down && !e.repeat && (k === '+' || k === '=')) volKey(10);
+    else if (down && !e.repeat && (k === '-' || k === '_')) volKey(-10);
+    else if (down && !e.repeat && k === 'p') powerKey();
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  addEventListener('keydown', onKey, true);
+  addEventListener('keyup', onKey, true);
+
+  // ---- fit the console to the window
+  const stage = $('#stage'), box = $('#box');
+  function fit() {
+    const k = Math.min((innerHeight - 24) / 1420, (innerWidth * 0.55) / 920);
+    stage.style.transform = `scale(${k})`;
+    box.style.width = `${920 * k}px`;
+    box.style.height = `${1420 * k}px`;
+  }
+  addEventListener('resize', fit); fit();
+  // the stick's light cycles like the real one
+  let hue = 0; setInterval(() => { hue = (hue + 2) % 360; $('#ring').setAttribute('stroke', `hsl(${hue} 80% 60%)`); }, 50);
+}
+</script>
+</body>
+</html>

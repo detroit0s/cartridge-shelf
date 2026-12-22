@@ -25,6 +25,16 @@ lives on the microSD card in the first slot (TF1); take the card out and the con
 
 The first start takes longer: the storage partition grows to fill the card.
 
+## Try it on the PC first: the simulator
+
+`rg40xxv\sim.cmd` starts the shelf in console mode on this PC and opens the console's screen with the
+RG40XX V's buttons drawn around it (`app/handheld-sim.html`). Click or hold the buttons, drag the stick,
+or use the keyboard (arrows = D-pad, X/Z = A/B, S/A = X/Y, Q/W = L1/R1, E/R = L2/R2, Enter = Start,
+Shift = Select, M = Menu, I/J/K/L = stick, +/− = volume, P = power). The shelf and the games see them as
+the console's built-in controls, with the same A-confirms/B-backs layout. Games go in `console-sim\roms`
+(MENU → Look for new games); it plays them in the PC web player, not the native one. Wi-Fi, battery and
+brightness use made-up values there.
+
 ## If something goes wrong
 
 - **Factory reset** (keeps the system, forgets settings and saves stored on the console): create an empty
