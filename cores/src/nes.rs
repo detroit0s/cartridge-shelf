@@ -939,6 +939,17 @@ crate::snap_struct!(Nes {
 const STATE_VERSION: u16 = 1;
 
 impl Core for Nes {
+    // RetroAchievements layout: the CPU's addresses (RAM mirrored to $1FFF, cartridge RAM at $6000, PRG at $8000)
+    fn peek(&self, addr: u32) -> Option<u8> {
+        Some(match addr {
+            0x0000..=0x1FFF => self.ram[(addr & 0x7FF) as usize],
+            0x6000..=0x7FFF => *self.cart.ram.get((addr - 0x6000) as usize).unwrap_or(&0),
+            0x8000..=0xFFFF => self.cart.prg_read(addr as u16),
+            0x2000..=0x5FFF => 0,
+            _ => return None,
+        })
+    }
+    fn ra_console(&self) -> u32 { 7 }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("NES", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();

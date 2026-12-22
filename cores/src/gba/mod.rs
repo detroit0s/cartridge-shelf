@@ -686,6 +686,17 @@ crate::snap_struct!(Gba {
 const STATE_VERSION: u16 = 1;
 
 impl Core for Gba {
+    // RetroAchievements layout: $000000 IWRAM (32 KB), $008000 EWRAM (256 KB), $048000 save RAM (64 KB)
+    fn peek(&self, addr: u32) -> Option<u8> {
+        let a = addr as usize;
+        Some(match addr {
+            0x000000..=0x007FFF => self.iwram[a],
+            0x008000..=0x047FFF => self.ewram[a - 0x8000],
+            0x048000..=0x057FFF => *self.save.data.get(a - 0x48000).unwrap_or(&0xFF),
+            _ => return None,
+        })
+    }
+    fn ra_console(&self) -> u32 { 5 }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("GBA", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();

@@ -35,7 +35,7 @@ jobs:
       - name: Native player test (virtual gamepad, dummy screen and sound, x86 build)
         run: |
           sudo apt-get install -y libsdl2-2.0-0
-          (cd rg40xxv/player && cargo build --release)
+          (cd rg40xxv/player && cargo build --release && cargo test --release)
           sudo bash rg40xxv/test-player.sh rg40xxv/player/target/release/cartridge-play
 
       - name: Cartridge Shelf backend (arm64)

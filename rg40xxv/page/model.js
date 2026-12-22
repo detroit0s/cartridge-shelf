@@ -31,7 +31,7 @@ const STATUS = [
   ['done', 'Pause menu in games: save/load state, scaling, filter, scanlines / LCD grid, per game'],
   ['done', 'Bluetooth controllers and headphones; copy games over Wi-Fi from any browser; PC game ports folder; stats & achievements'],
   ['done', 'Online play on the local network: host from a game, join from the menu, lockstep with checksums'],
-  ['', 'RetroAchievements'],
+  ['done', 'RetroAchievements: log in on the console, achievements checked every frame in GB / GBC / NES / GBA games, unlock banners'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];

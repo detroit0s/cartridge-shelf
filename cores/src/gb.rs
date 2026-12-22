@@ -872,6 +872,26 @@ crate::snap_struct!(Gb {
 const STATE_VERSION: u16 = 1;
 
 impl Core for Gb {
+    // RetroAchievements layout: the CPU's addresses, with $D000 always WRAM bank 1 and the colour
+    // model's banks 2-7 at $10000-$15FFF; cartridge RAM and VRAM as bank 0.
+    fn peek(&self, addr: u32) -> Option<u8> {
+        let a = addr as usize;
+        Some(match addr {
+            0x0000..=0x7FFF => self.read(addr as u16),
+            0x8000..=0x9FFF => self.vram[a - 0x8000],
+            0xA000..=0xBFFF => if self.ram.is_empty() { 0xFF } else { self.ram[(a - 0xA000) % self.ram.len()] },
+            0xC000..=0xDFFF => self.wram[a - 0xC000],
+            0xE000..=0xFDFF => self.wram[a - 0xE000],
+            0xFE00..=0xFE9F => self.oam[a - 0xFE00],
+            0xFEA0..=0xFEFF => 0xFF,
+            0xFF00..=0xFF7F => self.read_io(a - 0xFF00),
+            0xFF80..=0xFFFE => self.hram[a - 0xFF80],
+            0xFFFF => self.ie,
+            0x10000..=0x15FFF if self.cgb => self.wram[0x2000 + (a - 0x10000)],
+            _ => return None,
+        })
+    }
+    fn ra_console(&self) -> u32 { if self.cgb { 6 } else { 4 } }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("GB", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();

@@ -779,6 +779,7 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
+    if let Some(ra) = states.parent().and_then(|d| d.parent()).map(|d| d.join("ra.json")) { if ra.exists() { cmd.arg("--ra").arg(ra); } }
     // the screen is the cage compositor of the shelf's session: find its Wayland socket
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
@@ -1700,6 +1701,12 @@ fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
     if p.is_file() { Some(p) } else { None }
 }
 
+fn url_encode(v: &str) -> String {
+    let mut o = String::new();
+    for b in v.bytes() { if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { o.push(b as char); } else { o.push_str(&format!("%{b:02X}")); } }
+    o
+}
+
 fn url_decode(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -1852,6 +1859,35 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
                 return Ok(hw::status_json(fake));
                 #[allow(unreachable_code)]
                 Ok(json!({ "available": true, "battery": { "percent": 72, "charging": false }, "brightness": 80, "volume": 60, "fake": true }))
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
+        // RetroAchievements: the login happens here (password used once, the token kept in data/ra.json)
+        if name.starts_with("ra-") {
+            let data = state.lock().unwrap().paths.data.clone();
+            let file = data.join("ra.json");
+            let r: Result<Value, String> = (|| {
+                match name {
+                    "ra-status" => {
+                        let v: Value = fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+                        Ok(json!({ "user": v["user"] }))
+                    }
+                    "ra-logout" => { let _ = fs::remove_file(&file); Ok(json!({ "ok": true })) }
+                    "ra-login" => {
+                        let (user, pass) = (s(&body, "user"), s(&body, "password"));
+                        if user.is_empty() || pass.is_empty() { return Err("User name and password, please.".into()); }
+                        let url = format!("https://retroachievements.org/dorequest.php?r=login2&u={}&p={}", url_encode(&user), url_encode(&pass));
+                        let b = http_get(&url, None).map_err(|e| format!("RetroAchievements: {e}"))?;
+                        let v: Value = serde_json::from_slice(&b).map_err(|e| e.to_string())?;
+                        if v["Success"].as_bool() != Some(true) { return Err(v["Error"].as_str().unwrap_or("Wrong user name or password").to_string()); }
+                        let out = json!({ "user": v["User"].as_str().unwrap_or(&user), "token": v["Token"] });
+                        fs::write(&file, serde_json::to_string_pretty(&out).unwrap()).map_err(|e| e.to_string())?;
+                        Ok(json!({ "ok": true, "user": out["user"] }))
+                    }
+                    _ => Err("unknown".into()),
+                }
             })();
             let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");

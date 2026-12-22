@@ -19,6 +19,7 @@ pub enum Act {
     Sgdb, SgdbKey(String),
     Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, Stats,
     Host, LanHosts, LanJoin(String),
+    Ra, RaUser(String), RaPassword(String, String), RaLogout,
 }
 
 #[derive(Clone)]

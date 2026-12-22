@@ -148,7 +148,14 @@ More, all in the native shelf's menu:
   online play (that one pastes invite codes between PCs); this is console ↔ console or console ↔ PC player.
   CI runs a host and a guest in lockstep for 300 frames.
 
-Not on the console: RetroAchievements (needs memory maps in the cores and the RA protocol).
+- **RetroAchievements**: MENU → RetroAchievements → Log in (user name and password on the on-screen
+  keyboard; the password is used once, the site's token is kept in `data/ra.json`). From then on every
+  Game Boy, Game Boy Color, NES and Game Boy Advance game is looked up by its ROM hash, its achievements
+  are checked against the console's memory every frame (our own evaluator of the RA condition language:
+  hit counts, delta / prior values, ResetIf / PauseIf, AddSource, AndNext, alt groups…) and each unlock
+  shows a banner and is sent to retroachievements.org. Softcore mode, because save states are allowed.
+  DS games are not supported (RA's DS hash needs more of the card). The evaluator has unit tests in
+  `player/src/ra.rs`; the cores expose RA's memory layouts through `Core::peek`.
 
 Everything in PLAN.md is built; what is left is the first boot on the real console (and measuring how
 smooth the shelf is there: if WPE on the G31 is still not smooth, a flat 2D shelf mode is the next step).

@@ -19,16 +19,17 @@
 mod pad;
 mod menu;
 mod net;
+mod ra;
 mod sdl;
 
 use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String> }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf> }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -40,6 +41,7 @@ fn args() -> Result<Args, String> {
             "--resume" => a.resume = true,
             "--host" => a.host = true,
             "--join" => a.join = Some(v()?),
+            "--ra" => a.ra = Some(v()?.into()),
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
@@ -157,6 +159,7 @@ fn main() {
         (core, Saver::load(None, core_dummy()))
     } else {
         let rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
+        RA_ROM.set(rom.clone()).ok();
         let Some(mut core) = retro_cores::create(&a.system, rom.clone()) else {
             eprintln!("no built-in core can play this {} game", a.system);
             std::process::exit(3)
@@ -188,8 +191,12 @@ fn main() {
         return;
     }
 
+    // RetroAchievements: a file with {"user", "token"} (the backend writes it after a login)
+    let ra_session = a.ra.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| Some((v["user"].as_str()?.to_string(), v["token"].as_str()?.to_string())))
+        .and_then(|(user, token)| { let rom = RA_ROM.get()?; if core.ra_console() == 0 { return None; } Some(RaSession::start(user, token, &a.system, rom, core.as_ref())) }).flatten();
     pad::start();
-    if let Err(e) = play(&a, core.as_mut(), &mut saver, link, start_frame) {
+    if let Err(e) = play(&a, core.as_mut(), &mut saver, link, start_frame, ra_session) {
         eprintln!("{e}");
         saver.flush(core.as_ref());
         std::process::exit(1);
@@ -207,7 +214,49 @@ fn core_dummy() -> &'static mut dyn Core {
     Box::leak(Box::new(Nothing))
 }
 
-fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::Link>, start_frame: u64) -> Result<(), String> {
+static RA_ROM: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+
+/// An achievements session for the game being played: the list, what is unlocked, the link to the site.
+struct RaSession { api: std::sync::Arc<ra::Api>, game: u64, hash: String, title: String, list: Vec<(ra::Achievement, ra::Trigger)>, mem: ra::Memory, last_ping: Instant, popup: Option<(String, Instant)> }
+
+impl RaSession {
+    fn start(user: String, token: String, system: &str, rom: &[u8], core: &dyn Core) -> Option<RaSession> {
+        let _ = core;
+        let api = ra::Api::with_token(&user, &token);
+        let hash = ra::rom_hash(system, rom);
+        let game = match api.game_id(&hash) { Ok(g) if g > 0 => g, Ok(_) => { eprintln!("RetroAchievements: this game is not in the database"); return None; } Err(e) => { eprintln!("{e}"); return None; } };
+        let (title, list) = match api.achievements(game) { Ok(x) => x, Err(e) => { eprintln!("{e}"); return None; } };
+        let unlocked = api.start_session(game).unwrap_or_default();
+        let mut out = vec![];
+        for mut a in list {
+            a.unlocked = unlocked.contains(&a.id);
+            if let Some(t) = ra::Trigger::parse(&a.mem) { out.push((a, t)); }
+        }
+        eprintln!("RetroAchievements: {title}: {} achievements, {} unlocked", out.len(), out.iter().filter(|(a, _)| a.unlocked).count());
+        Some(RaSession { api: std::sync::Arc::new(api), game, hash, title, list: out, mem: ra::Memory::new(), last_ping: Instant::now(), popup: None })
+    }
+    /// After each emulated frame.
+    fn frame(&mut self, core: &dyn Core) {
+        let peek = |a: u32| core.peek(a);
+        for (a, t) in self.list.iter_mut() {
+            if a.unlocked { continue; }
+            if ra::evaluate(t, &mut self.mem, &peek) {
+                a.unlocked = true;
+                self.popup = Some((format!("{}  ({} points)", a.title, a.points), Instant::now()));
+                let (api, id, hash) = (self.api.clone(), a.id, self.hash.clone());
+                std::thread::spawn(move || { if let Err(e) = api.award(id, &hash) { eprintln!("{e}"); } });
+            }
+        }
+        self.mem.end_frame(&peek);
+        if self.last_ping.elapsed() > Duration::from_secs(120) {
+            self.last_ping = Instant::now();
+            let (api, game) = (self.api.clone(), self.game);
+            std::thread::spawn(move || api.ping(game));
+        }
+    }
+}
+
+fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::Link>, start_frame: u64, mut ra_session: Option<RaSession>) -> Result<(), String> {
     use menu::{Item, Overlay, Scaling};
     // online play: inputs for frames ahead, from both sides
     let mut net_local: std::collections::HashMap<u64, u32> = Default::default();
@@ -369,6 +418,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     core.set_buttons(if nes2p { (p1 & 0xFFFF) | ((p2 & 0xFFFF) << 16) } else { p1 | p2 });
                     core.set_render(true);
                     core.run_frame();
+                    if let Some(r) = ra_session.as_mut() { r.frame(core); }
                     audio.clear();
                     core.take_audio(&mut audio);
                     if dev != 0 { (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32); }
@@ -400,6 +450,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 for i in 0..if ff { 4 } else { 1 } {
                     core.set_render(!ff || i == 3);
                     core.run_frame();
+                    if let Some(r) = ra_session.as_mut() { r.frame(core); }
                     audio.clear();
                     core.take_audio(&mut audio);
                     if dev != 0 && !ff {
@@ -451,6 +502,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
             }
             if !paused { if let Some(l) = link.as_mut() { if pad_prev & 0x8000_0000 != 0 { l.send(&net::Msg::Pause(false)); pad_prev &= !0x8000_0000; } } }
+            if let Some((text, since)) = ra_session.as_ref().and_then(|r| r.popup.clone()) {
+                if since.elapsed() < Duration::from_secs(4) {
+                    let img = menu::banner(out_w as usize, 36, &pause, &format!("Achievement unlocked: {text}"));
+                    let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
+                    (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
+                    (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
+                    let dst = sdl::Rect { x: 0, y: out_h - 36, w: out_w, h: 36 };
+                    (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+                    (sdl.DestroyTexture)(bt);
+                } else if let Some(r) = ra_session.as_mut() { r.popup = None; }
+            }
             if link.is_some() && !paused && wait_since.map(|t| t.elapsed() > Duration::from_millis(400)).unwrap_or(false) {
                 let text = if remote_paused { "Your friend opened their menu…" } else { "Waiting for your friend…" };
                 let img = menu::banner(out_w as usize, 36, &pause, text);

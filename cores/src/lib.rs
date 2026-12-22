@@ -84,6 +84,11 @@ pub trait Core {
     fn save_state(&self) -> Vec<u8> { Vec::new() }
     /// Puts back a state from `save_state` of the same game. On a mismatch nothing changes.
     fn load_state(&mut self, _data: &[u8]) -> bool { false }
+    /// One byte of memory in the RetroAchievements layout for this console (see each core), with no
+    /// side effects; None where there is nothing (or the core has no layout).
+    fn peek(&self, _addr: u32) -> Option<u8> { None }
+    /// The RetroAchievements console id (0 = not supported).
+    fn ra_console(&self) -> u32 { 0 }
 }
 
 /// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.

@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -262,6 +262,8 @@ impl App {
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
             Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
+            Then::RaStatus => { self.menu = Some(self.ra_menu(v["user"].as_str())); }
+            Then::RaLogin => { let u = v["user"].as_str().unwrap_or("").to_string(); self.toast(&format!("Logged in as {u}: achievements count from the next game"), false); self.menu = Some(self.ra_menu(Some(&u))); }
             Then::Joined => { if v["fake"].as_bool() == Some(true) { self.toast("Joining works on the console (the game comes from the host)", false); } else { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); } }
             Then::BtList(sel) => { self.bt_cache = v.clone(); self.menu = Some(self.bt_menu(&v, sel)); }
             Then::BtDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Bluetooth); }
@@ -458,6 +460,20 @@ impl App {
                     self.launching = Some(i);
                 }
             }
+            Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
+            Act::RaUser(_) => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "RETROACHIEVEMENTS USER NAME".into(), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 1,
+                    then: Box::new(|v| match v { Some(u) => Act::RaPassword(u, String::new()), None => Act::Ra }) });
+            }
+            Act::RaPassword(user, pass) if pass.is_empty() => {
+                self.menu = None;
+                let u = user.clone();
+                self.keyboard = Some(Keyboard { title: format!("PASSWORD FOR {}", user.to_uppercase()), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 1,
+                    then: Box::new(move |v| match v { Some(p) => Act::RaPassword(u.clone(), p), None => Act::Ra }) });
+            }
+            Act::RaPassword(user, pass) => self.call("ra-login", json!({ "user": user, "password": pass }), Then::RaLogin, Some("Logging in")),
+            Act::RaLogout => { self.call("ra-logout", json!({}), Then::Plain, None); self.menu = Some(self.ra_menu(None)); }
             Act::LanHosts => self.call("lan-hosts", json!({}), Then::LanHosts, Some("Looking for games nearby")),
             Act::LanJoin(addr) => { self.menu = None; self.call("lan-join", json!({ "address": addr }), Then::Joined, Some("Joining")); }
             Act::Bluetooth => self.call("bt-list", json!({}), Then::BtList(0), Some("Looking for Bluetooth devices")),
@@ -525,6 +541,7 @@ impl App {
         let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
         items.push(noted("SteamGridDB", &art, Act::Sgdb));
         items.push(noted("Join a game nearby", "online play", Act::LanHosts));
+        items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
         let (have, all) = self.achievements();
@@ -586,6 +603,17 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn ra_menu(&self, user: Option<&str>) -> Menu {
+        match user {
+            Some(u) => Menu::new("RETROACHIEVEMENTS", vec![item("Log out", Act::RaLogout), item("Back", Act::MainMenu(0))])
+                .text(&format!("Logged in as {u}. Achievements are checked while you play (softcore, as save states are allowed) and a banner shows each unlock; they count on retroachievements.org."))
+                .cancel(Act::MainMenu(0)),
+            None => Menu::new("RETROACHIEVEMENTS", vec![item("Log in", Act::RaUser(String::new())), item("Back", Act::MainMenu(0))])
+                .text("Earn the achievements of retroachievements.org while you play Game Boy, Game Boy Color, NES and Game Boy Advance games (free account at retroachievements.org).")
+                .cancel(Act::MainMenu(0)),
+        }
     }
 
     fn lan_menu(&self, st: &Value) -> Menu {
