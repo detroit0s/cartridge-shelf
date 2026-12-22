@@ -6,7 +6,7 @@
 # trees, kernel modules and firmware. Everything above the kernel is our own Debian trixie system.
 set -euxo pipefail
 
-BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")}"
+BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")}"; SHELF_UI="${4:+$(realpath "$4")}"
 VERSION="${IMAGE_VERSION:-$(date +%Y%m%d)-local}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
 ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
@@ -66,6 +66,8 @@ mkdir -p "$ROOT/opt/cartridge-shelf/models"
 install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
 # the native game player (our cores full screen); the backend uses it when it is there
 [ -n "$PLAYER" ] && install -m 755 "$PLAYER" "$ROOT/opt/cartridge-shelf/cartridge-play"
+# the native shelf (the screen itself, no browser); cartridge-kiosk prefers it when present
+[ -n "$SHELF_UI" ] && install -m 755 "$SHELF_UI" "$ROOT/opt/cartridge-shelf/cartridge-shelf-ui"
 cp -r "$REPO/app" "$ROOT/opt/cartridge-shelf/"
 cp "$REPO/models/README.txt" "$ROOT/opt/cartridge-shelf/models/" 2>/dev/null || true
 chroot "$ROOT" useradd -m -u 1000 -s /bin/bash -G input,video,render,audio cartridge

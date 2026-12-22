@@ -6,7 +6,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // ------------------------------------------------------------------ page content
 const LAYERS = [
   ['Your games', 'Second microSD card (TF2), FAT32 or exFAT, any folders', 1],
-  ['Cartridge Shelf', 'The shelf (same app as the PC and Pi console) in a WPE web view, full screen; our Rust emulator cores', 1],
+  ['Cartridge Shelf', 'The shelf drawn natively (Rust, SDL2, OpenGL ES) against the same backend as the PC app; our Rust emulator cores', 1],
   ['Our system', 'Debian trixie: boot screen and chime, controls bridge, Wi-Fi, sound, saves on a separate layer', 1],
   ['Linux kernel 7.2 + drivers', 'Screen, buttons, GPU (Panfrost), sound, Wi-Fi, battery, HDMI. From ROCKNIX', 0],
   ['Bootloader', 'Mainline U-Boot for the H700 (LPDDR4). From ROCKNIX', 0],
@@ -26,6 +26,7 @@ const STATUS = [
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
   ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
+  ['done', 'Native shelf: the 3D room, menus, Wi-Fi, updates and sounds drawn with SDL2 + OpenGL ES, no browser (web shelf kept as fallback)'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];

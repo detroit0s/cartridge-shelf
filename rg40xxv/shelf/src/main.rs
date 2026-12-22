@@ -1,0 +1,565 @@
+//! cartridge-shelf-ui: the Cartridge Shelf screen for Linux handhelds (the Anbernic RG40XX V running
+//! Cartridge Shelf OS), drawn natively with SDL2 and OpenGL ES: the 3D shelf, the menus, Wi-Fi,
+//! brightness, sleep, updates, and starting games in the native player. No browser involved.
+//! It talks to the same backend as the web shelf (cartridge-shelf on 127.0.0.1:47900).
+//! Runs on a PC too (SDL2.dll next to it, the backend started with --console-sim --serve 47900):
+//! keys: arrows, X = A (confirm), Z = B (back), S = X, A = Y, Q/W = L1/R1, Enter = Start,
+//! Shift = Select, M = Menu, Esc quits.
+
+#[path = "../../../native/src/pad.rs"]
+#[allow(dead_code)]
+mod pad;
+mod backend;
+mod gl;
+mod math;
+mod mesh;
+mod render;
+mod scene;
+mod sdl;
+mod sfx;
+mod text;
+mod ui;
+
+use backend::{ago, system_name, Backend, Game, Library};
+use math::{approach, v3};
+use render::{rgba, Renderer};
+use scene::Scene;
+use serde_json::{json, Value};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+use ui::{item, noted, Act, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
+
+/// What a slow backend call does once it answers.
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str) }
+
+struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
+
+struct App {
+    backend: Backend,
+    lib: Library,
+    menu: Option<Menu>,
+    keyboard: Option<Keyboard>,
+    toast: Option<Toast>,
+    pending: Vec<Pending>,
+    playing: Option<Instant>,          // a native game has the screen
+    launching: Option<usize>,          // insert animation running for this game
+    hw: Value,
+    has_auto: bool,
+    held: std::collections::HashMap<Btn, (Instant, Instant)>,   // since, next repeat
+    time: f32,
+    quit: bool,
+    wifi_cache: Value,
+    sfx: sfx::Sfx,
+    sfx_q: Vec<&'static str>,
+    last_input: Instant,
+}
+
+fn main() {
+    if let Err(e) = run() { eprintln!("{e}"); std::process::exit(1); }
+}
+
+fn run() -> Result<(), String> {
+    let base = std::env::var("CARTRIDGE_BACKEND").unwrap_or_else(|_| "http://127.0.0.1:47900".into());
+    let s = sdl::Sdl::load()?;
+    unsafe {
+        if (s.Init)(sdl::INIT_VIDEO | sdl::INIT_GAMECONTROLLER) != 0 { return Err(format!("SDL: {}", s.error())); }
+        for (k, v) in [(sdl::GL_RED_SIZE, 8), (sdl::GL_GREEN_SIZE, 8), (sdl::GL_BLUE_SIZE, 8), (sdl::GL_DEPTH_SIZE, 16), (sdl::GL_DOUBLEBUFFER, 1)] { (s.GL_SetAttribute)(k, v); }
+    }
+    unsafe { (s.GL_SetAttribute)(23, 0); }   // SDL_GL_FRAMEBUFFER_SRGB_CAPABLE off: we do our own gamma
+    let windowed = std::env::args().any(|a| a == "--window");
+    // testing: --shot out.png [--frames N] [--script start@30,down@60,confirm@90] draws N frames, pressing
+    // the listed buttons at the given frames, saves the picture and quits
+    let args: Vec<String> = std::env::args().collect();
+    let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
+    let shot = arg("--shot");
+    let shot_frames: u32 = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or(90);
+    let script: Vec<(u32, Btn)> = arg("--script").map(|s| s.split(',').filter_map(|p| { let (b, f) = p.split_once('@')?; Some((f.parse().ok()?, match b { "up" => Btn::Up, "down" => Btn::Down, "left" => Btn::Left, "right" => Btn::Right, "confirm" => Btn::Confirm, "back" => Btn::Back, "start" => Btn::Start, "menu" => Btn::Menu, "x" => Btn::X, _ => return None })) }).collect()).unwrap_or_default();
+    let mut frame_no = 0u32;
+    let title = std::ffi::CString::new("Cartridge Shelf").unwrap();
+    let flags = sdl::WINDOW_OPENGL | sdl::WINDOW_SHOWN | if windowed { 0 } else { sdl::WINDOW_FULLSCREEN_DESKTOP };
+    // OpenGL ES 2 where the driver offers it (the console; most PC drivers too), else desktop GL 2.1
+    let mut ctx = std::ptr::null_mut();
+    let mut win = std::ptr::null_mut();
+    for (profile, maj, min) in [(sdl::GL_CONTEXT_PROFILE_ES, 2, 0), (sdl::GL_CONTEXT_PROFILE_COMPATIBILITY, 2, 1)] {
+        unsafe {
+            (s.GL_SetAttribute)(sdl::GL_CONTEXT_PROFILE_MASK, profile);
+            (s.GL_SetAttribute)(sdl::GL_CONTEXT_MAJOR_VERSION, maj);
+            (s.GL_SetAttribute)(sdl::GL_CONTEXT_MINOR_VERSION, min);
+            win = (s.CreateWindow)(title.as_ptr(), sdl::POS_CENTERED, sdl::POS_CENTERED, 640, 480, flags);
+            if win.is_null() { continue; }
+            ctx = (s.GL_CreateContext)(win);
+            if !ctx.is_null() { break; }
+        }
+    }
+    if ctx.is_null() { return Err(format!("no OpenGL: {}", s.error())); }
+    unsafe { (s.GL_SetSwapInterval)(1); (s.ShowCursor)(0); }
+    let g = gl::Gl::load(&|n| s.proc_address(n))?;
+    eprintln!("OpenGL: {} / {}", g.string(gl::VERSION), g.string(gl::RENDERER));
+    let r = Renderer::new(g)?;
+    // is the window's framebuffer linear or sRGB-encoded? (clear to mid grey and read it back)
+    unsafe {
+        let mut px = [0u8; 4];
+        (r.g.ClearColor)(0.5, 0.5, 0.5, 1.0); (r.g.Clear)(gl::COLOR_BUFFER_BIT); (r.g.Finish)();
+        (r.g.ReadPixels)(1, 1, 1, 1, gl::RGBA, gl::UNSIGNED_BYTE, px.as_mut_ptr() as *mut _);
+        eprintln!("framebuffer probe: 0.5 reads back as {}", px[0]);
+        r.set_gamma(px[0] > 160);
+    }
+    let font_bytes = text::find_font(true).ok_or("no font found (set CARTRIDGE_FONT to a .ttf)")?;
+    let mut font = text::Font::new(&r.g, font_bytes.clone())?;
+    let mut ui = Ui::new(&r);
+    let mut scene = Scene::new(&r, font_bytes)?;
+
+    // the backend: wait for it (the console starts both at boot)
+    let backend = loop {
+        match Backend::connect(&base) { Ok(b) => break b, Err(e) => { eprintln!("waiting for the backend: {e}"); unsafe { (s.Delay)(500) }; } }
+    };
+    pad::start();
+    let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+    app.reload(None);
+    app.call("hw-status", json!({}), Then::Hw, None);
+
+    let mut ev = [0u8; 64];
+    let mut last = Instant::now();
+    let mut pad_seen = 0u64;
+    let mut last_hw = Instant::now();
+    while !app.quit {
+        // ---- input: SDL (keyboard, PC controllers) and the console's own buttons (pad.rs)
+        while unsafe { (s.PollEvent)(ev.as_mut_ptr()) } != 0 {
+            match sdl::decode(&ev) {
+                sdl::Event::Quit => app.quit = true,
+                sdl::Event::Key { scancode, down, repeat } => {
+                    if scancode == 41 && down && !repeat && windowed { app.quit = true; }
+                    if let Some(b) = key_btn(scancode) { if !repeat { app.button(b, down); } }
+                }
+                sdl::Event::PadButton { button, down } => if let Some(b) = sdl_pad_btn(button) { app.button(b, down) },
+                sdl::Event::PadAdded(i) => unsafe { (s.GameControllerOpen)(i); },
+                _ => {}
+            }
+        }
+        {
+            let p = pad::PAD.lock().unwrap();
+            if p.seq != pad_seen {
+                pad_seen = p.seq;
+                let b = p.buttons;
+                let (ax, ay) = (p.axes[0], p.axes[1]);
+                drop(p);
+                for (i, btn) in [(1, Btn::Confirm), (0, Btn::Back), (3, Btn::X), (2, Btn::Y), (4, Btn::L1), (5, Btn::R1), (8, Btn::Select), (9, Btn::Start), (16, Btn::Menu)] { app.button(btn, b[i]); }
+                app.button(Btn::Up, b[12] || ay < -0.6); app.button(Btn::Down, b[13] || ay > 0.6);
+                app.button(Btn::Left, b[14] || ax < -0.5); app.button(Btn::Right, b[15] || ax > 0.5);
+            }
+        }
+        for (f, b) in &script { if *f == frame_no { app.button(*b, true); app.button(*b, false); } }
+        app.repeat();
+        app.poll();
+        app.sfx.on = app.lib.settings["sound"].as_bool() != Some(false);
+        for q in std::mem::take(&mut app.sfx_q) { match q { "move" => app.sfx.moved(&s), "select" => app.sfx.select(&s), "back" => app.sfx.back(&s), "bump" => app.sfx.bump(&s), "launch" => app.sfx.launch(&s), _ => app.sfx.error(&s) } }
+        if last_hw.elapsed() > Duration::from_secs(30) { last_hw = Instant::now(); app.call("hw-status", json!({}), Then::Hw, None); }
+
+        // ---- draw
+        let now = Instant::now();
+        let dt = (now - last).as_secs_f32().min(0.05);
+        last = now;
+        app.time += dt;
+        let (mut w, mut h) = (0, 0);
+        unsafe { (s.GL_GetDrawableSize)(win, &mut w, &mut h); }
+        ui.resize(w, h);
+        if app.playing.is_some() {
+            // the native player has the screen: draw nothing heavy, check if it is back
+            r.begin(w, h, v3(0.0, 0.0, 0.0));
+            unsafe { (s.GL_SwapWindow)(win); (s.Delay)(100); }
+            continue;
+        }
+        if let Some(i) = app.launching {
+            if scene.play_anim.is_none() { scene.play_anim = Some((0.0, i)); }
+            if scene.play_anim.map(|(t, _)| t >= 1.0).unwrap_or(false) { app.launching = None; app.launch(i); }
+        } else if app.playing.is_none() { scene.play_anim = None; }
+        scene.target = app.sel().min(app.lib.games.len().saturating_sub(1));
+        scene.dim += ((app.menu.is_some() as u8 as f32) - scene.dim) * approach(dt, 10.0);
+        scene.update(dt, &r, &app.backend, &app.lib.games);
+        scene.draw(&r, w, h, &app.lib.games);
+        app.draw_ui(&r, &mut ui, &mut font);
+        unsafe { (s.GL_SwapWindow)(win); }
+        if let Some(t) = &app.toast { if app.time > t.until { app.toast = None; } }
+        frame_no += 1;
+        if let Some(path) = &shot { if frame_no >= shot_frames {
+            let mut px = vec![0u8; (w * h * 4) as usize];
+            unsafe { (r.g.Finish)(); (r.g.ReadPixels)(0, 0, w, h, gl::RGBA, gl::UNSIGNED_BYTE, px.as_mut_ptr() as *mut _); }
+            let mut img = image::RgbaImage::from_raw(w as u32, h as u32, px).unwrap();
+            image::imageops::flip_vertical_in_place(&mut img);
+            img.save(path).map_err(|e| e.to_string())?;
+            eprintln!("saved {path}");
+            app.quit = true;
+        } }
+    }
+    unsafe { (s.Quit)(); }
+    Ok(())
+}
+
+fn key_btn(sc: i32) -> Option<Btn> {
+    Some(match sc { 82 => Btn::Up, 81 => Btn::Down, 80 => Btn::Left, 79 => Btn::Right, 27 => Btn::Confirm, 29 => Btn::Back, 22 => Btn::X, 4 => Btn::Y,
+        20 => Btn::L1, 26 => Btn::R1, 40 => Btn::Start, 225 | 229 => Btn::Select, 16 => Btn::Menu, _ => return None })
+}
+/// A PC controller keeps its own layout: the bottom button confirms.
+fn sdl_pad_btn(b: u8) -> Option<Btn> {
+    Some(match b { 0 => Btn::Confirm, 1 => Btn::Back, 2 => Btn::X, 3 => Btn::Y, 4 => Btn::Select, 5 => Btn::Menu, 6 => Btn::Start, 9 => Btn::L1, 10 => Btn::R1,
+        11 => Btn::Up, 12 => Btn::Down, 13 => Btn::Left, 14 => Btn::Right, _ => return None })
+}
+
+impl App {
+    fn sel(&self) -> usize { self.lib.settings["__sel"].as_u64().unwrap_or(0) as usize }
+    fn set_sel(&mut self, i: usize) { self.lib.settings["__sel"] = json!(i.min(self.lib.games.len().saturating_sub(1))); }
+    fn game(&self) -> Option<&Game> { self.lib.games.get(self.sel()) }
+    fn native(&self, g: &Game) -> bool { self.lib.native.iter().any(|s| *s == g.system) }
+    fn toast(&mut self, t: &str, err: bool) { if err { self.sfx_q.push("error"); } self.toast = Some(Toast { text: t.into(), err, until: self.time + if err { 4.0 } else { 2.4 } }); }
+
+    fn call(&mut self, name: &str, body: Value, then: Then, busy: Option<&str>) {
+        let rx = self.backend.api_async(name, body);
+        self.pending.push(Pending { rx, then, busy: busy.map(String::from) });
+    }
+    fn reload(&mut self, keep: Option<String>) { self.call("library", json!({}), Then::Library(keep), None); }
+
+    fn poll(&mut self) {
+        let mut done = vec![];
+        for (i, p) in self.pending.iter().enumerate() { if let Ok(res) = p.rx.try_recv() { done.push((i, res)); } }
+        for (i, res) in done.into_iter().rev() {
+            let p = self.pending.remove(i);
+            match res {
+                Err(e) => { self.toast(&e, true); if matches!(p.then, Then::Launch) { self.playing = None; } }
+                Ok(v) => self.finish(p.then, v),
+            }
+        }
+    }
+
+    fn finish(&mut self, then: Then, v: Value) {
+        match then {
+            Then::Library(keep) => {
+                let sel_id = keep.or_else(|| self.game().map(|g| g.id.clone()));
+                let s = self.sel();
+                let mut lib = backend::parse_library(&v);
+                lib.settings["__sel"] = json!(sel_id.and_then(|id| lib.games.iter().position(|g| g.id == id)).unwrap_or(s));
+                self.lib = lib;
+                if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
+            }
+            Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
+            Then::Launch => { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); }
+            Then::Plain => {
+                if self.playing.is_some() {
+                    if v["running"].as_bool() == Some(false) && self.playing.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(false) {
+                        self.playing = None;
+                        self.reload(None);
+                    } else {
+                        std::thread::sleep(Duration::from_millis(300));
+                        self.call("external-status", json!({}), Then::Plain, None);
+                    }
+                }
+            }
+            Then::Hw => { self.hw = v; }
+            Then::StateInfo => { self.has_auto = v["auto"].as_bool().unwrap_or(false); self.menu = Some(self.cart_menu()); }
+            Then::WifiList(sel) => { self.wifi_cache = v.clone(); self.menu = Some(self.wifi_menu(&v, sel)); }
+            Then::WifiDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Wifi); }
+            Then::Update => { self.menu = Some(self.update_menu(&v)); }
+            Then::UpdateApplied => {
+                let ver = v["staged"].as_str().unwrap_or("The update").to_string();
+                self.menu = Some(Menu::new("SYSTEM UPDATE", vec![item("Restart now", Act::Power("reboot")), item("Later", Act::MainMenu(0))])
+                    .text(&format!("{ver} is ready. The console installs it while restarting (about a minute); your games, saves and settings stay."))
+                    .cancel(Act::MainMenu(0)));
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- input
+    fn button(&mut self, b: Btn, down: bool) {
+        if down {
+            self.last_input = Instant::now();
+            if self.held.contains_key(&b) { return; }
+            let now = Instant::now();
+            self.held.insert(b, (now, now + Duration::from_millis(380)));
+            self.press(b);
+        } else {
+            self.held.remove(&b);
+        }
+    }
+    fn repeat(&mut self) {
+        let now = Instant::now();
+        let mut fire = vec![];
+        for (b, (_, next)) in self.held.iter_mut() {
+            if matches!(b, Btn::Up | Btn::Down | Btn::Left | Btn::Right | Btn::L1 | Btn::R1) && now >= *next { *next = now + Duration::from_millis(85); fire.push(*b); }
+        }
+        for b in fire { self.press(b); }
+    }
+
+    fn press(&mut self, b: Btn) {
+        if self.playing.is_some() || self.launching.is_some() { return; }
+        if self.pending.iter().any(|p| p.busy.is_some()) { return; }
+        if let Some(k) = &mut self.keyboard {
+            let done = match b {
+                Btn::Left => { k.mv(-1, 0); None } Btn::Right => { k.mv(1, 0); None } Btn::Up => { k.mv(0, -1); None } Btn::Down => { k.mv(0, 1); None }
+                Btn::Confirm => k.press(), Btn::Back => { k.value.pop(); None } Btn::X => { k.shift = !k.shift; None } Btn::Y => { k.type_str(" "); None }
+                Btn::Start => k.ok(), Btn::Select | Btn::Menu => Some(None), _ => None,
+            };
+            if let Some(result) = done {
+                let k = self.keyboard.take().unwrap();
+                let a = (k.then)(result);
+                self.act(a);
+            } else if matches!(b, Btn::Confirm | Btn::Start) && self.keyboard.as_ref().map(|k| k.value.chars().count() < k.min).unwrap_or(false) && self.keyboard.as_ref().map(|k| k.y == 4 && k.x == 4 || b == Btn::Start).unwrap_or(false) {
+                let min = self.keyboard.as_ref().unwrap().min;
+                self.toast(&format!("At least {min} characters"), true);
+            }
+            return;
+        }
+        if let Some(m) = &mut self.menu {
+            match b {
+                Btn::Up => { m.step(-1); self.sfx_q.push("move"); } Btn::Down => { m.step(1); self.sfx_q.push("move"); }
+                Btn::Confirm => { let it = m.items.get(m.sel).cloned(); if let Some(it) = it { if it.disabled { self.sfx_q.push("bump"); } else { self.sfx_q.push("select"); self.act(it.act); } } }
+                Btn::Back | Btn::Start | Btn::Menu => { self.sfx_q.push("back"); let a = m.on_cancel.clone(); self.act(a); }
+                _ => {}
+            }
+            return;
+        }
+        let n = self.lib.games.len();
+        match b {
+            Btn::Left => { if n > 0 { let s = self.sel(); self.set_sel(s.saturating_sub(1)); self.sfx_q.push(if s == 0 { "bump" } else { "move" }); } }
+            Btn::Right => { if n > 0 { let s = self.sel(); self.set_sel((s + 1).min(n - 1)); self.sfx_q.push(if s + 1 >= n { "bump" } else { "move" }); } }
+            Btn::L1 => { let s = self.sel(); self.set_sel(s.saturating_sub(5)); }
+            Btn::R1 => { let s = self.sel(); self.set_sel((s + 5).min(n.saturating_sub(1))); }
+            Btn::Confirm | Btn::Up | Btn::X | Btn::Y => { if n > 0 { self.sfx_q.push("select"); self.act(Act::CartMenu); } }
+            Btn::Start | Btn::Menu | Btn::Select => { self.sfx_q.push("select"); self.act(Act::MainMenu(0)) }
+            _ => {}
+        }
+    }
+
+    // ---------------------------------------------------------------- actions
+    fn act(&mut self, a: Act) {
+        match a {
+            Act::Nop => {}
+            Act::Close => { self.menu = None; }
+            Act::Back(inner) => self.act(*inner),
+            Act::MainMenu(i) => { self.menu = Some(self.main_menu_at(i)); }
+            Act::CartMenu => {
+                self.menu = None;
+                if let Some(g) = self.game().cloned() {
+                    if self.native(&g) { self.call("native-state", json!({ "id": g.id }), Then::StateInfo, None); } else { self.has_auto = false; self.menu = Some(self.cart_menu()); }
+                }
+            }
+            Act::Play { fresh } => {
+                self.menu = None;
+                if let Some(g) = self.game().cloned() {
+                    let i = self.sel();
+                    self.lib.settings["__fresh"] = json!(fresh);
+                    self.sfx_q.push("launch");
+                    if self.native(&g) { self.launching = Some(i); } else { self.launch(i); }
+                }
+            }
+            Act::Rescan => { self.menu = None; self.call("scan-roms", json!({}), Then::Library(None), Some("Looking for games")); }
+            Act::Setting(key) => {
+                let s = &self.lib.settings;
+                let body = match key {
+                    "sound" => json!({ "sound": s["sound"].as_bool() == Some(false) }),
+                    "sort" => { let keys = ["az", "recent", "played", "system"]; let cur = s["sort"].as_str().unwrap_or("az"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "sort": n }) }
+                    "theme" => { let keys = ["neon", "bedroom", "arcade", "night"]; let cur = s["theme"].as_str().unwrap_or("neon"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "theme": n }) }
+                    _ => json!({}),
+                };
+                self.call("settings", body, Then::Settings(key), None);
+            }
+            Act::Theme | Act::Sort | Act::Filter => {}
+            Act::Wifi => self.call("wifi-list", json!({}), Then::WifiList(0), Some("Looking for Wi-Fi networks")),
+            Act::WifiPick(i) => { let v = self.wifi_cache.clone(); self.menu = Some(self.wifi_network_menu(&v, i)); }
+            Act::WifiConnect(name, pass) => {
+                match pass {
+                    Some(p) => self.call("wifi-connect", json!({ "name": name, "passphrase": p }), Then::WifiDone, Some(&format!("Connecting to {name}"))),
+                    None => {
+                        let known = self.wifi_cache["networks"].as_array().into_iter().flatten().any(|n| n["name"].as_str() == Some(&name) && (n["known"].as_bool() == Some(true) || n["security"].as_str() == Some("open")));
+                        if known { self.call("wifi-connect", json!({ "name": name }), Then::WifiDone, Some(&format!("Connecting to {name}"))); }
+                        else {
+                            self.menu = None;
+                            let nm = name.clone();
+                            self.keyboard = Some(Keyboard { title: format!("PASSWORD FOR {}", name.to_uppercase()), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 8,
+                                then: Box::new(move |v| match v { Some(p) => Act::WifiConnect(nm.clone(), Some(p)), None => Act::Wifi }) });
+                        }
+                    }
+                }
+            }
+            Act::WifiDisconnect => self.call("wifi-disconnect", json!({}), Then::WifiDone, Some("Disconnecting")),
+            Act::WifiForget(name) => self.call("wifi-forget", json!({ "name": name }), Then::WifiDone, Some("Forgetting")),
+            Act::Brightness => {
+                let cur = self.hw["brightness"].as_i64().unwrap_or(60);
+                let next = [20, 40, 60, 80, 100].into_iter().find(|&x| x > cur).unwrap_or(20);
+                self.call("hw-set", json!({ "brightness": next }), Then::Hw, None);
+                self.hw["brightness"] = json!(next);
+                self.menu = Some(self.main_menu("Brightness"));
+            }
+            Act::Sleep => { self.menu = None; self.call("power", json!({ "action": "suspend" }), Then::Plain, None); self.toast("Sleeping… press the power button to wake", false); }
+            Act::Power(what) => { self.menu = None; self.call("power", json!({ "action": what }), Then::Plain, Some(if what == "reboot" { "Restarting" } else { "Turning off" })); }
+            Act::Update => self.call("update-check", json!({}), Then::Update, Some("Looking for updates")),
+            Act::UpdateApply(path) => self.call("update-apply", json!({ "path": path }), Then::UpdateApplied, Some("Copying the update to the system card")),
+            Act::Remove => { if let Some(g) = self.game().cloned() { self.menu = None; self.call("remove", json!({ "id": g.id }), Then::Library(None), Some("Removing")); } }
+            Act::Ask(title, text, then) => {
+                self.menu = Some(Menu::new(&title, vec![item("Yes", *then), item("No", Act::CartMenu)]).text(&text).cancel(Act::CartMenu));
+            }
+        }
+    }
+
+    fn launch(&mut self, i: usize) {
+        let Some(g) = self.lib.games.get(i).cloned() else { return };
+        let fresh = self.lib.settings["__fresh"].as_bool().unwrap_or(false);
+        if self.native(&g) {
+            self.call("launch", json!({ "id": g.id, "fresh": fresh }), Then::Launch, None);
+        } else {
+            // a PC (the simulator): the web player is not here; just count the play
+            self.call("launch", json!({ "id": g.id }), Then::Library(None), None);
+            self.toast(&format!("{} would start now (games play on the console)", g.name), false);
+        }
+    }
+
+    // ---------------------------------------------------------------- menus
+    fn main_menu(&self, at: &str) -> Menu { let m = self.main_menu_at(0); m.at(at) }
+    fn main_menu_at(&self, i: usize) -> Menu {
+        let s = &self.lib.settings;
+        let sorts = [("az", "A to Z"), ("recent", "Recently played"), ("played", "Most played"), ("system", "By console")];
+        let sort = sorts.iter().find(|(k, _)| Some(*k) == s["sort"].as_str()).map(|x| x.1).unwrap_or("A to Z");
+        let themes = [("neon", "Neon"), ("bedroom", "Bedroom"), ("arcade", "Arcade"), ("night", "Night")];
+        let theme = themes.iter().find(|(k, _)| Some(*k) == s["theme"].as_str()).map(|x| x.1).unwrap_or("Neon");
+        let bright = self.hw["brightness"].as_i64().map(|b| format!("{b}%")).unwrap_or_default();
+        let mut items = vec![
+            item("Look for new games", Act::Rescan),
+            noted("Sort", sort, Act::Setting("sort")),
+            noted("Sound", if s["sound"].as_bool() == Some(false) { "OFF" } else { "ON" }, Act::Setting("sound")),
+            noted("Room", theme, Act::Setting("theme")),
+            noted("Wi-Fi", "networks", Act::Wifi),
+        ];
+        if !bright.is_empty() { items.push(noted("Brightness", &bright, Act::Brightness)); }
+        items.push(noted("Sleep", "power button wakes", Act::Sleep));
+        items.push(noted("System update", "from a card", Act::Update));
+        items.push(item("Restart console", Act::Ask("RESTART?".into(), "Restart the console?".into(), Box::new(Act::Power("reboot")))));
+        items.push(item("Turn off console", Act::Ask("TURN OFF?".into(), "Turn the console off? Wait for the light to stop blinking before unplugging it.".into(), Box::new(Act::Power("poweroff")))));
+        Menu::new("MENU", items).sel_at(i)
+    }
+
+    fn cart_menu(&self) -> Menu {
+        let Some(g) = self.game() else { return Menu::new("", vec![]) };
+        let native = self.native(g);
+        let mut items = vec![item(if native && self.has_auto { "Continue" } else { "Play" }, Act::Play { fresh: false })];
+        if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
+        items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
+        let text = format!("{}\n{} · played {} · {}", system_name(&g.system), match g.plays { 0 => "never launched".to_string(), 1 => "launched once".to_string(), n => format!("launched {n} times") },
+            fmt_time(g.playtime), g.last_played.as_deref().map(ago).unwrap_or_else(|| "never".into()));
+        Menu::new(&g.name.to_uppercase(), items).text(&text).side()
+    }
+
+    fn wifi_menu(&self, st: &Value, sel: usize) -> Menu {
+        if st["available"].as_bool() != Some(true) {
+            return Menu::new("WI-FI", vec![item("Back", Act::MainMenu(4))]).text(st["message"].as_str().unwrap_or("No Wi-Fi on this console.")).cancel(Act::MainMenu(4));
+        }
+        let nets: Vec<&Value> = st["networks"].as_array().into_iter().flatten().collect();
+        let bars = ["●○○○", "●●○○", "●●●○", "●●●●"];
+        let mut items: Vec<Item> = nets.iter().enumerate().map(|(i, n)| {
+            let note = if n["connected"].as_bool() == Some(true) { "connected".to_string() } else {
+                format!("{}{}{}", if n["known"].as_bool() == Some(true) { "saved · " } else { "" }, if n["security"].as_str() == Some("open") { "open · " } else { "" }, bars[(n["bars"].as_u64().unwrap_or(1).clamp(1, 4) - 1) as usize])
+            };
+            noted(n["name"].as_str().unwrap_or("?"), &note, Act::WifiPick(i))
+        }).collect();
+        items.push(item("Search again", Act::Wifi));
+        items.push(item("Back", Act::MainMenu(4)));
+        let text = match st["connected"].as_str() {
+            Some(c) => format!("Connected to {c}{}", st["ip"].as_str().map(|ip| format!(" · address {ip}")).unwrap_or_default()),
+            None => if nets.is_empty() { "No networks found nearby.".into() } else { "Not connected. Pick your network:".into() },
+        };
+        Menu::new("WI-FI", items).text(&text).sel_at(sel).cancel(Act::MainMenu(4))
+    }
+
+    fn wifi_network_menu(&self, st: &Value, i: usize) -> Menu {
+        let n = &st["networks"][i];
+        let name = n["name"].as_str().unwrap_or("").to_string();
+        let connected = n["connected"].as_bool() == Some(true);
+        let known = n["known"].as_bool() == Some(true);
+        if !connected && !known {
+            if n["security"].as_str() == Some("8021x") {
+                return Menu::new(&name.to_uppercase(), vec![item("Back", Act::Wifi)]).text("Work and school networks (802.1X) are not supported yet.").cancel(Act::Wifi);
+            }
+            return Menu::new(&name.to_uppercase(), vec![item("Connect", Act::WifiConnect(name.clone(), None)), item("Back", Act::Wifi)]).cancel(Act::Wifi);
+        }
+        let mut items = vec![];
+        if !connected { items.push(item("Connect", Act::WifiConnect(name.clone(), None))); }
+        if connected { items.push(item("Disconnect", Act::WifiDisconnect)); }
+        items.push(item("Forget this network", Act::WifiForget(name.clone())));
+        items.push(item("Back", Act::Wifi));
+        let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
+        Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn update_menu(&self, st: &Value) -> Menu {
+        let found: Vec<&Value> = st["found"].as_array().into_iter().flatten().filter(|u| u["same"].as_bool() != Some(true)).collect();
+        let staged = st["staged"].as_bool() == Some(true);
+        let text = format!("This console: {}{}", st["current"].as_str().unwrap_or("?"),
+            if staged { "\n\nAn update is ready and installs at the next restart.".to_string() }
+            else if let Some(u) = found.first() { format!("\n\nUpdate found on a card: {}", u["version"].as_str().unwrap_or("?")) }
+            else { "\n\nNo update on the cards. Put the \"cartridge-update\" folder from a new build on the games card.".to_string() });
+        let mut items = vec![];
+        if staged { items.push(item("Restart now and install", Act::Power("reboot"))); }
+        for u in &found { items.push(item(&format!("Install {}", u["version"].as_str().unwrap_or("?")), Act::UpdateApply(u["path"].as_str().unwrap_or("").to_string()))); }
+        items.push(item("Check again", Act::Update));
+        items.push(item("Back", Act::MainMenu(0)));
+        Menu::new("SYSTEM UPDATE", items).text(&text).cancel(Act::MainMenu(0))
+    }
+
+    // ---------------------------------------------------------------- 2D layer
+    fn draw_ui(&mut self, r: &Renderer, ui: &mut Ui, f: &mut text::Font) {
+        let (w, h) = (ui.w, ui.h);
+        let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none();
+        if clean { if let Some(t) = &self.toast { ui.draw_toast(r, f, t); } return; }
+        // header: name, count, battery
+        f.draw(r, &ui.proj, "CARTRIDGE", 18.0, 12.0, 12, rgba(INK, 1.0));
+        let w1 = f.width("CARTRIDGE ", 12);
+        f.draw(r, &ui.proj, "SHELF", 18.0 + w1, 12.0, 12, rgba(ACCENT, 1.0));
+        let count = format!("{} games", self.lib.games.len());
+        let w2 = f.width("CARTRIDGE SHELF   ", 12);
+        f.draw(r, &ui.proj, &count, 18.0 + w2, 12.0, 12, rgba(DIM, 1.0));
+        if let Some(p) = self.hw["battery"]["percent"].as_i64() {
+            let charging = self.hw["battery"]["charging"].as_bool() == Some(true);
+            let t = format!("{}{p}%", if charging { "+" } else { "" });
+            let tw = f.width(&t, 14);
+            f.draw(r, &ui.proj, &t, w - 18.0 - tw, 11.0, 14, if p <= 15 && !charging { rgba(0xff5a5a, 1.0) } else { rgba(DIM, 1.0) });
+        }
+        // the selected game
+        if let Some(g) = self.game() {
+            if self.menu.is_none() && self.launching.is_none() {
+                let name = f.fit(&g.name, 16, w * 0.86);
+                let tw = f.width(&name, 16);
+                f.draw(r, &ui.proj, &name, (w - tw) / 2.0 + 2.0, h * 0.70 + 2.0, 16, [0.0, 0.0, 0.0, 0.9]);
+                f.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.70, 16, rgba(INK, 1.0));
+                let meta = format!("{}  ·  {}  ·  {}/{}", system_name(&g.system).to_uppercase(), g.last_played.as_deref().map(|d| format!("PLAYED {}", ago(d).to_uppercase())).unwrap_or_else(|| "NEVER PLAYED".into()), self.sel() + 1, self.lib.games.len());
+                let mw = f.width(&meta, 12);
+                f.draw(r, &ui.proj, &meta, (w - mw) / 2.0, h * 0.70 + 24.0, 12, rgba(DIM, 1.0));
+            }
+        } else if self.lib.games.is_empty() {
+            let t = "NO CARTRIDGES"; let tw = f.width(t, 20);
+            f.draw(r, &ui.proj, t, (w - tw) / 2.0, h * 0.42, 20, rgba(INK, 1.0));
+            let t2 = "Put your games on the second card, then MENU → Look for new games"; let tw2 = f.width(t2, 13);
+            f.draw(r, &ui.proj, t2, (w - tw2) / 2.0, h * 0.42 + 32.0, 13, rgba(DIM, 1.0));
+        }
+        // hints
+        if self.menu.is_none() && self.keyboard.is_none() {
+            ui.rect(r, 0.0, h - 34.0, w, 34.0, [0.0, 0.0, 0.0, 0.45]);
+            let hint = "<  > slide     A open     START menu     L1 R1 jump";
+            let hw = f.width(hint, 12);
+            f.draw(r, &ui.proj, hint, (w - hw) / 2.0, h - 24.0, 12, rgba(DIM, 1.0));
+        }
+        if let Some(m) = &self.menu { ui.draw_menu(r, f, m); }
+        if let Some(k) = &self.keyboard { ui.draw_keyboard(r, f, k); }
+        if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()) {
+            let dots = ".".repeat(((self.time * 3.0) as usize % 3) + 1);
+            let t = format!("{b}{dots}"); let tw = f.width(&t, 16) + 40.0;
+            ui.panel(r, (w - tw) / 2.0, 24.0, tw, 40.0);
+            f.draw(r, &ui.proj, &t, (w - tw) / 2.0 + 20.0, 34.0, 16, rgba(INK, 1.0));
+        }
+        if let Some(t) = &self.toast { ui.draw_toast(r, f, t); }
+    }
+}
+
+fn fmt_time(secs: i64) -> String {
+    match secs { 0..=59 => "under a minute".into(), 60..=3599 => format!("{} min", secs / 60), _ => format!("{}h {:02}m", secs / 3600, (secs % 3600) / 60) }
+}

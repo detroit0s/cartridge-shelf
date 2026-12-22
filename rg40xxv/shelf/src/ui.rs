@@ -1,0 +1,178 @@
+//! The 2D layer: menus (title, text, a list of items with notes), the on-screen keyboard, toasts
+//! and the info strip, drawn in pixels over the 3D room. Looks like the web shelf's panels.
+
+use crate::math::{v3, M4};
+use crate::render::{rgba, Mesh, MeshData, Renderer};
+use crate::text::Font;
+
+pub const ACCENT: u32 = 0xffcc33; pub const INK: u32 = 0xf3f1ff; pub const DIM: u32 = 0x9a95b8;
+pub const PANEL: u32 = 0x15132a; pub const EDGE: u32 = 0x3b3566;
+
+#[derive(Clone, Debug)]
+pub enum Act {
+    Close, Nop, MainMenu(usize), CartMenu, Play { fresh: bool }, Rescan, Setting(&'static str), Theme, Sort, Filter,
+    Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
+    Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
+}
+
+#[derive(Clone)]
+pub struct Item { pub label: String, pub note: String, pub disabled: bool, pub act: Act }
+pub fn item(label: &str, act: Act) -> Item { Item { label: label.into(), note: String::new(), disabled: false, act } }
+pub fn noted(label: &str, note: &str, act: Act) -> Item { Item { label: label.into(), note: note.into(), disabled: false, act } }
+
+pub struct Menu { pub title: String, pub text: String, pub items: Vec<Item>, pub sel: usize, pub on_cancel: Act, pub side: bool }
+
+impl Menu {
+    pub fn new(title: &str, items: Vec<Item>) -> Menu { Menu { title: title.into(), text: String::new(), items, sel: 0, on_cancel: Act::Close, side: false } }
+    pub fn text(mut self, t: &str) -> Menu { self.text = t.into(); self }
+    pub fn cancel(mut self, a: Act) -> Menu { self.on_cancel = a; self }
+    pub fn at(mut self, label: &str) -> Menu { if let Some(i) = self.items.iter().position(|x| x.label == label) { self.sel = i; } self }
+    pub fn sel_at(mut self, i: usize) -> Menu { self.sel = i.min(self.items.len().saturating_sub(1)); self }
+    pub fn side(mut self) -> Menu { self.side = true; self }
+    pub fn step(&mut self, d: i32) {
+        let n = self.items.len() as i32; if n == 0 { return; }
+        let mut i = self.sel as i32;
+        for _ in 0..n { i = (i + d + n) % n; if !self.items[i as usize].disabled { break; } }
+        self.sel = i as usize;
+    }
+}
+
+pub struct Keyboard { pub title: String, pub value: String, pub x: usize, pub y: usize, pub sym: bool, pub shift: bool, pub min: usize, pub then: Box<dyn Fn(Option<String>) -> Act> }
+const ROWS_ABC: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl@", "zxcvbnm-_."];
+const ROWS_SYM: [&str; 4] = ["!?#$%&*()/", "~`|\\{}[]<>", "=+;:'\",^@ ", "€£°§¿¡«» "];
+const ACTIONS: [&str; 5] = ["Aa", "#+=", "space", "⌫", "OK"];
+impl Keyboard {
+    pub fn rows(&self) -> Vec<Vec<String>> {
+        let rows = if self.sym { ROWS_SYM } else { ROWS_ABC };
+        let mut out: Vec<Vec<String>> = rows.iter().map(|r| r.chars().map(|c| if self.shift { c.to_uppercase().to_string() } else { c.to_string() }).collect()).collect();
+        out.push(ACTIONS.iter().map(|s| s.to_string()).collect());
+        out
+    }
+    /// Returns Some(result) when the keyboard is done (Some(text) or None for cancel).
+    pub fn press(&mut self) -> Option<Option<String>> {
+        let rows = self.rows();
+        if self.y < 4 { self.type_str(&rows[self.y][self.x].clone()); return None; }
+        match self.x { 0 => self.shift = !self.shift, 1 => self.sym = !self.sym, 2 => self.type_str(" "), 3 => { self.value.pop(); }, _ => return self.ok() }
+        None
+    }
+    pub fn ok(&self) -> Option<Option<String>> { if self.value.chars().count() < self.min { None } else { Some(Some(self.value.clone())) } }
+    pub fn type_str(&mut self, s: &str) { if self.value.chars().count() < 63 { self.value.push_str(s); } }
+    pub fn mv(&mut self, dx: i32, dy: i32) {
+        let rows = self.rows();
+        if dy != 0 {
+            let frac = (self.x as f32 + 0.5) / rows[self.y].len() as f32;
+            self.y = ((self.y as i32 + dy + 5) % 5) as usize;
+            self.x = ((frac * rows[self.y].len() as f32) as usize).min(rows[self.y].len() - 1);
+        } else {
+            let n = rows[self.y].len() as i32;
+            self.x = ((self.x as i32 + dx + n) % n) as usize;
+        }
+    }
+}
+
+pub struct Toast { pub text: String, pub err: bool, pub until: f32 }
+
+pub struct Ui { pub proj: M4, pub w: f32, pub h: f32, quad: Mesh }
+
+impl Ui {
+    pub fn new(r: &Renderer) -> Ui {
+        let mut md = MeshData::new();
+        md.quad(v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
+        Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md) }
+    }
+    pub fn resize(&mut self, w: i32, h: i32) { self.w = w as f32; self.h = h as f32; self.proj = M4::ortho(0.0, self.w, self.h, 0.0); }
+    pub fn rect(&self, r: &Renderer, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
+        let m = self.proj.mul(&M4::translate(v3(x, y, 0.0))).mul(&M4::scale(v3(w, h, 1.0)));
+        r.draw2(&self.quad, &m, color, None);
+    }
+    pub fn frame(&self, r: &Renderer, x: f32, y: f32, w: f32, h: f32, t: f32, color: [f32; 4]) {
+        self.rect(r, x, y, w, t, color); self.rect(r, x, y + h - t, w, t, color); self.rect(r, x, y, t, h, color); self.rect(r, x + w - t, y, t, h, color);
+    }
+    /// A panel like the web shelf's: dark, thick edge, hard shadow.
+    pub fn panel(&self, r: &Renderer, x: f32, y: f32, w: f32, h: f32) {
+        self.rect(r, x + 6.0, y + 6.0, w, h, [0.0, 0.0, 0.0, 0.8]);
+        self.rect(r, x, y, w, h, rgba(PANEL, 0.97));
+        self.frame(r, x, y, w, h, 3.0, rgba(EDGE, 1.0));
+    }
+
+    pub fn draw_menu(&self, r: &Renderer, f: &mut Font, m: &Menu) {
+        let (sw, sh) = (self.w, self.h);
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let pw = if m.side { (sw * 0.52).min(360.0) } else { (sw * 0.78).min(520.0) };
+        let (px, lh, item_h) = (14.0, 24.0, 28.0);
+        let text_lines = if m.text.is_empty() { vec![] } else { f.wrap(&m.text, 18, pw - 2.0 * px) };
+        let max_items = (((sh * 0.84) - 60.0 - text_lines.len() as f32 * lh) / item_h).floor().max(3.0) as usize;
+        let shown = m.items.len().min(max_items);
+        let ph = 44.0 + text_lines.len() as f32 * lh + shown as f32 * item_h + 10.0;
+        let x = if m.side { sw - pw - 18.0 } else { (sw - pw) / 2.0 };
+        let y = (sh - ph) / 2.0;
+        self.panel(r, x, y, pw, ph);
+        f.draw(r, &self.proj, &m.title, x + px, y + 12.0, 12, rgba(ACCENT, 1.0));
+        let mut cy = y + 34.0;
+        for l in &text_lines { f.draw(r, &self.proj, l, x + px, cy, 18, rgba(INK, 1.0)); cy += lh; }
+        cy += 4.0;
+        // scroll so the selection is in view
+        let first = if m.sel >= shown { m.sel + 1 - shown } else { 0 };
+        for (k, it) in m.items.iter().enumerate().skip(first).take(shown) {
+            let sel = k == m.sel;
+            if sel { self.rect(r, x + 6.0, cy, pw - 12.0, item_h, rgba(ACCENT, 0.12)); self.rect(r, x + 14.0, cy + 9.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
+            let col = if it.disabled { rgba(DIM, 0.5) } else if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) };
+            let nw = if it.note.is_empty() { 0.0 } else { f.width(&it.note, 12) + 10.0 };
+            let label = f.fit(&it.label, 20, pw - 44.0 - nw);
+            f.draw(r, &self.proj, &label, x + 30.0, cy + 3.0, 20, col);
+            if !it.note.is_empty() { let w = f.width(&it.note, 12); f.draw(r, &self.proj, &it.note, x + pw - px - w, cy + 8.0, 12, rgba(DIM, 1.0)); }
+            cy += item_h;
+        }
+        if m.items.len() > shown {
+            let frac = (first as f32) / (m.items.len() - shown) as f32;
+            self.rect(r, x + pw - 8.0, y + 40.0, 3.0, ph - 50.0, rgba(EDGE, 1.0));
+            self.rect(r, x + pw - 8.0, y + 40.0 + frac * (ph - 50.0 - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
+        }
+    }
+
+    pub fn draw_keyboard(&self, r: &Renderer, f: &mut Font, k: &Keyboard) {
+        let (sw, sh) = (self.w, self.h);
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let pw = (sw * 0.94).min(600.0); let ph = 290.0;
+        let (x, y) = ((sw - pw) / 2.0, (sh - ph) / 2.0);
+        self.panel(r, x, y, pw, ph);
+        f.draw(r, &self.proj, &k.title, x + 14.0, y + 12.0, 12, rgba(ACCENT, 1.0));
+        // field
+        self.rect(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, [0.0, 0.0, 0.0, 1.0]);
+        self.frame(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, 2.0, rgba(ACCENT, 1.0));
+        let shown = f.fit(&k.value, 20, pw - 60.0);
+        let tw = f.draw(r, &self.proj, &shown, x + 22.0, y + 40.0, 20, rgba(INK, 1.0));
+        self.rect(r, x + 24.0 + tw, y + 41.0, 9.0, 20.0, rgba(ACCENT, 1.0));
+        let rows = k.rows();
+        let key_w = (pw - 28.0 - 9.0 * 4.0) / 10.0; let key_h = 30.0;
+        let mut ky = y + 78.0;
+        for (ry, row) in rows.iter().enumerate() {
+            let action_row = ry == 4;
+            let widths: Vec<f32> = if action_row { [1.2, 1.2, 3.2, 1.2, 1.6].iter().map(|m| m * key_w + (m - 1.0) * 4.0).collect() } else { vec![key_w; 10] };
+            let total: f32 = widths.iter().sum::<f32>() + 4.0 * (widths.len() as f32 - 1.0);
+            let mut kx = x + 14.0 + ((pw - 28.0) - total) / 2.0;
+            for (rx, key) in row.iter().enumerate() {
+                let sel = rx == k.x && ry == k.y;
+                let on = action_row && ((rx == 0 && k.shift) || (rx == 1 && k.sym));
+                let w = widths[rx];
+                self.rect(r, kx, ky, w, key_h, if sel { rgba(ACCENT, 1.0) } else { [1.0, 1.0, 1.0, 0.07] });
+                self.frame(r, kx, ky, w, key_h, 1.0, rgba(EDGE, 1.0));
+                let label = if key == " " { "␣".to_string() } else { key.clone() };
+                let tw = f.width(&label, 18);
+                f.draw(r, &self.proj, &label, kx + (w - tw) / 2.0, ky + 5.0, 18, if sel { [0.0, 0.0, 0.0, 1.0] } else if on { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
+                kx += w + 4.0;
+            }
+            ky += key_h + 4.0;
+        }
+        f.draw(r, &self.proj, &format!("A type · B delete · X capitals · Y space · START done · SELECT cancel · {} characters", k.value.chars().count()), x + 14.0, y + ph - 22.0, 11, rgba(DIM, 1.0));
+    }
+
+    pub fn draw_toast(&self, r: &Renderer, f: &mut Font, t: &Toast) {
+        let w = f.width(&t.text, 17) + 36.0;
+        let (x, y) = ((self.w - w) / 2.0, self.h - 92.0);
+        self.rect(r, x + 4.0, y + 4.0, w, 38.0, [0.0, 0.0, 0.0, 0.8]);
+        self.rect(r, x, y, w, 38.0, rgba(PANEL, 0.98));
+        self.frame(r, x, y, w, 38.0, 3.0, if t.err { rgba(0xff4f7b, 1.0) } else { rgba(ACCENT, 1.0) });
+        f.draw(r, &self.proj, &t.text, x + 18.0, y + 9.0, 17, rgba(INK, 1.0));
+    }
+}

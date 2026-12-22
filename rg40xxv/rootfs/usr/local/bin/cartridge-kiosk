@@ -1,7 +1,13 @@
 #!/bin/sh
-# Shows the shelf full screen: WPE WebKit (cog) inside the cage compositor. Started by cartridge-kiosk.service.
+# Shows the shelf full screen inside the cage compositor. Started by cartridge-kiosk.service.
+# The native shelf (cartridge-shelf-ui: SDL2 + OpenGL ES, no browser) when it is installed; the web
+# shelf in WPE (cog) otherwise, or when a file /storage/.web-shelf exists.
 URL="http://127.0.0.1:47900/?console=1&handheld=1"
 # wait (up to 20 s) for the backend
 i=0; while [ $i -lt 100 ] && ! curl -s -o /dev/null "$URL"; do sleep 0.2; i=$((i+1)); done
+if [ -x /opt/cartridge-shelf/cartridge-shelf-ui ] && [ ! -e /storage/.web-shelf ]; then
+  export SDL_VIDEODRIVER=wayland
+  exec /opt/cartridge-shelf/cartridge-shelf-ui
+fi
 export COG_PLATFORM_NAME=wl
 exec cog --webprocess-failure=restart "$URL"

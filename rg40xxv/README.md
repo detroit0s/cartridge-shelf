@@ -100,7 +100,18 @@ settings are untouched: they live on the STORAGE partition. The same files dropp
 folder on the CARTRIDGE drive from a PC work too. The version is shown in MENU → System update
 (`/etc/cartridge-version`, e.g. 20261222-a2a01bc). Tested in the simulator with a pretend update.
 
-Made for the handheld: the shelf runs with `?handheld=1` on the console, which gives it a compact layout
+The native shelf (`shelf/`, installed as `/opt/cartridge-shelf/cartridge-shelf-ui`): the screen itself is now a
+Rust program drawing with SDL2 and OpenGL ES, no browser. The 3D room (cartridges with their covers, one
+shape per console, the shelf and the grid floor, the four room themes), the info line, battery, menus,
+Wi-Fi with the on-screen keyboard, brightness, sleep, updates, Continue / Start over, the insert animation
+and chip-style sounds, all talking to the same backend. `cartridge-kiosk` starts it when it is installed;
+an empty file `/storage/.web-shelf` brings the web shelf back. On a PC: `rg40xxv\shelf\win\SDL2.dll`
+next to the exe, the backend started as `cartridge-shelf.exe --console-sim --serve 47912`, then
+`cartridge-shelf-ui.exe --window` with `CARTRIDGE_BACKEND=http://127.0.0.1:47912` (keys: arrows, X = A,
+Z = B, S/A = X/Y, Q/W = L1/R1, Enter = Start, Shift = Select, M = Menu, Esc quits). `--shot out.png
+--frames N --script start@30,down@60` renders a screenshot for tests; CI does that under Xvfb.
+
+The web shelf is still there as the fallback: it runs with `?handheld=1` on the console, which gives it a compact layout
 for the 4" 640×480 screen (menus show 14 items instead of 8, smaller header and hints, the cartridge
 panel fits beside the cart) and a lighter 3D scene for the Mali-G31: no shadows, plain materials instead
 of clearcoat/iridescence, 1:1 pixels, 30 fps once the shelf has settled and no 3D at all while a native
