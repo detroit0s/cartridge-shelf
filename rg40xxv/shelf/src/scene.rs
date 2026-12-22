@@ -93,7 +93,9 @@ fn floor_tile(name: &str) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------- console models (original, stylised)
-pub struct ConsoleModel { parts: Vec<(Mesh, V3, [f32; 4], f32)>, pub slot: V3 }
+pub struct ConsoleModel { parts: Vec<(Mesh, V3, [f32; 4], f32)>, pub slot: V3, custom: Option<(Vec<(Mesh, Option<usize>, [f32; 4], f32)>, Vec<Option<Texture>>)> }
+/// A `models/<system>.glb` being read on a thread (None when none exists or it can't be used).
+type ModelRx = Receiver<Option<crate::gltf::Loaded>>;
 
 fn console_model(r: &Renderer, system: &str) -> ConsoleModel {
     let g = &r.g;
@@ -111,10 +113,11 @@ fn console_model(r: &Renderer, system: &str) -> ConsoleModel {
         "gba" => { p.push((bx(1.9, 0.85, 0.3, 0.3), v3(0.0, 0.0, 0.0), [0.3, 0.3, 0.55, 1.0], 0.3)); p.push((plain(0.8, 0.55, 0.02), v3(0.0, 0.42, 0.16), screen, 0.6)); p.push((plain(0.3, 0.3, 0.03), v3(-0.65, 0.4, 0.16), dark, 0.0)); p.push((plain(0.14, 0.14, 0.04), v3(0.6, 0.45, 0.16), dark, 0.2)); v3(0.0, 0.87, -0.1) }
         "nds" | "3ds" => { p.push((bx(1.6, 0.35, 0.95, 0.12), v3(0.0, 0.0, 0.0), light, 0.3)); p.push((bx(1.6, 0.12, 0.95, 0.1), v3(0.0, 0.33, -0.45), light, 0.3)); p.push((plain(0.75, 0.55, 0.02), v3(0.0, 0.25, 0.3), screen, 0.6)); v3(0.0, 0.05, -0.5) }
         "gc" => { p.push((bx(1.5, 1.3, 1.5, 0.12), v3(0.0, 0.0, 0.0), [0.35, 0.25, 0.6, 1.0], 0.3)); p.push((plain(0.6, 0.05, 0.6), v3(0.0, 1.3, 0.0), dark, 0.0)); v3(0.0, 1.3, 0.0) }
+        "all" => { p.push((bx(1.6, 0.25, 1.2, 0.1), v3(0.0, 0.0, 0.0), dark, 0.3)); for (i, c) in [[0.75, 0.25, 0.3, 1.0], [0.25, 0.55, 0.85, 1.0], [0.9, 0.75, 0.2, 1.0]].iter().enumerate() { p.push((bx(0.9, 0.22, 0.8, 0.04), v3(0.08 * (i as f32 - 1.0), 0.25 + 0.23 * i as f32, 0.0), *c, 0.35)); } v3(0.0, 1.0, 0.0) }
         "wii" | "wiiu" => { p.push((bx(0.5, 2.0, 1.8, 0.08), v3(0.0, 0.0, 0.0), [0.92, 0.92, 0.95, 1.0], 0.5)); p.push((plain(0.06, 1.2, 0.08), v3(0.26, 1.0, 0.3), dark, 0.0)); v3(0.3, 1.0, 0.3) }
         _ => { p.push((bx(1.2, 2.2, 2.0, 0.08), v3(0.0, 0.0, 0.0), [0.15, 0.15, 0.18, 1.0], 0.5)); p.push((plain(0.05, 0.05, 0.05), v3(0.3, 1.6, 1.0), [0.2, 0.8, 1.0, 1.0], 0.0)); v3(0.0, 2.2, 0.5) }
     };
-    ConsoleModel { parts: p, slot }
+    ConsoleModel { parts: p, slot, custom: None }
 }
 
 // ---------------------------------------------------------------- per-game objects
@@ -127,6 +130,7 @@ pub struct Scene {
     heroes: HashMap<String, Img>,
     hero_shown: Option<String>, hero_fade: f32,
     consoles: HashMap<String, ConsoleModel>,
+    model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>,
     floor: Mesh, floor_tex: Texture, floor_theme: String, wall: Mesh, plank: Mesh, pin: Mesh, case_body: Mesh, case_lid: Mesh, case_front: Mesh, backdrop: Mesh,
     pub pos: f32, pub target: usize, pub time: f32, pub theme: Theme,
     pub cam: V3, cam_look: V3,
@@ -150,7 +154,7 @@ impl Scene {
         let case_front = Mesh::upload(g, &mesh::front_quad(CASE_W - 0.1, CASE_H - 0.1));
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
-            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(),
+            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![],
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
             play_anim: None, dim: 0.0, row_focus: false, row_pos: 0.0, row_target: 0, row_systems: vec![], label_font,
@@ -200,6 +204,35 @@ impl Scene {
         if game.hero.is_some() { self.heroes.insert(game.id.clone(), Img::Loading(Self::fetch(backend, game.hero.clone(), String::new(), String::new(), self.label_font.clone(), 512, false))); }
     }
 
+    /// The library told us where models may be: (re)start the loads if the folders changed.
+    pub fn set_model_dirs(&mut self, dirs: &[String]) {
+        if dirs == self.model_dirs.as_slice() { return; }
+        self.model_dirs = dirs.to_vec();
+        for s in self.row_systems.clone() { self.start_model(&s); }
+    }
+    fn start_model(&mut self, sys: &str) {
+        let Some(path) = self.model_dirs.iter().map(|d| std::path::Path::new(d).join(format!("{sys}.glb"))).find(|p| p.exists()) else { return };
+        let (tx, rx) = channel();
+        let sys2 = sys.to_string();
+        std::thread::spawn(move || { let t = std::time::Instant::now(); let m = crate::gltf::load(&path, &sys2); eprintln!("model {}: {} in {:.1} s", path.display(), if m.is_some() { "loaded" } else { "not usable" }, t.elapsed().as_secs_f32()); let _ = tx.send(m); });
+        self.model_loads.insert(sys.to_string(), rx);
+    }
+    fn poll_models(&mut self, r: &Renderer) {
+        let mut done = vec![];
+        for (sys, rx) in self.model_loads.iter() { if let Ok(m) = rx.try_recv() { done.push((sys.clone(), m)); } }
+        for (sys, m) in done {
+            self.model_loads.remove(&sys);
+            let Some(m) = m else { continue };
+            let Some(cm) = self.consoles.get_mut(&sys) else { continue };
+            if let Some((parts, texs)) = cm.custom.take() { for (mesh, ..) in parts { mesh.delete(&r.g); } for t in texs.into_iter().flatten() { t.delete(&r.g); } }
+            let texs: Vec<Option<Texture>> = m.images.into_iter().map(|i| i.map(|(w, h, px)| Texture::rgba(&r.g, w, h, &px, true))).collect();
+            let mut parts = vec![];
+            for p in m.parts { for c in &p.chunks { parts.push((Mesh::upload(&r.g, c), p.tex, p.color, p.gloss)); } }
+            cm.custom = Some((parts, texs));
+            cm.slot = v3(m.slot[0], m.slot[1], m.slot[2]);
+        }
+    }
+
     fn poll_images(&mut self, r: &Renderer) {
         for map in [&mut self.covers, &mut self.heroes] {
             let mut ready = vec![];
@@ -237,9 +270,11 @@ impl Scene {
         for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
         if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len()); }
         if let Some((_, pi)) = self.play_anim {
-            if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k; }
+            if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k + 1; }
         }
-        for s in self.row_systems.clone() { if !self.consoles.contains_key(&s) { let m = console_model(r, &s); self.consoles.insert(s, m); } }
+        if !self.consoles.contains_key("all") { let m = console_model(r, "all"); self.consoles.insert("all".into(), m); }
+        for s in self.row_systems.clone() { if !self.consoles.contains_key(&s) { let m = console_model(r, &s); self.consoles.insert(s.clone(), m); self.start_model(&s); } }
+        self.poll_models(r);
         // build the cases near the camera, drop the far ones
         let mut keep = std::collections::HashSet::new();
         if !games.is_empty() {
@@ -299,7 +334,7 @@ impl Scene {
         r.draw3(&self.floor, &M4::translate(v3(0.0, FLOOR_Y, 6.0)), &vp, [1.0, 1.0, 1.0, 1.0], Some(&self.floor_tex), th.floor_gloss, lights, eye);
         r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, [0.16, 0.12, 0.11, 1.0], None, 0.25, lights, eye);
         // the consoles row (front, below the shelf)
-        for (k, sys) in self.row_systems.iter().enumerate() {
+        for (k, sys) in std::iter::once(&"all".to_string()).chain(self.row_systems.iter()).enumerate() {
             let Some(m) = self.consoles.get(sys) else { continue };
             let o = k as f32 - self.row_pos;
             let anim = self.play_anim.map(|(t, _)| ease_in_out((t * 1.6).min(1.0))).unwrap_or(0.0);
@@ -308,9 +343,16 @@ impl Scene {
             let s = 1.0 + focus * 0.15;
             let base = M4::translate(v3(x, FLOOR_Y, CONSOLE_Z - focus * 0.6)).mul(&M4::rot_y(-o * 0.1)).mul(&M4::scale(v3(s, s, s)));
             let fade = if self.row_focus { 1.0 } else { 0.75 } * (1.0 - anim * (1.0 - (1.0 - o.abs()).max(0.0)) * 0.8);
+            if let Some((parts, texs)) = &m.custom {
+                for (mesh_, ti, col, gloss) in parts {
+                    let c = [col[0] * fade, col[1] * fade, col[2] * fade, 1.0];
+                    r.draw3(mesh_, &base, &vp, c, ti.and_then(|i| texs.get(i)).and_then(|t| t.as_ref()), *gloss, lights, eye);
+                }
+            } else {
             for (mesh_, off, col, gloss) in &m.parts {
                 let c = [col[0] * fade, col[1] * fade, col[2] * fade, 1.0];
                 r.draw3(mesh_, &base.mul(&M4::translate(*off)), &vp, c, None, *gloss, lights, eye);
+            }
             }
         }
         // cases, far to near

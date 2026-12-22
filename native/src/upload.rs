@@ -81,7 +81,7 @@ fn handle(mut req: tiny_http::Request, dir: &Path, kick: &dyn Fn()) {
     if !allowed.contains(&ext.as_str()) { reply(req, 400, "not a game file", "text/plain"); return; }
     let mut body = Vec::new();
     if req.as_reader().take(1 << 30).read_to_end(&mut body).is_err() || body.is_empty() { reply(req, 400, "empty upload", "text/plain"); return; }
-    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", e => e });
+    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", "glb" => "models", e => e });
     let _ = std::fs::create_dir_all(&folder);
     let target = folder.join(&clean);
     match std::fs::write(&target, &body) {

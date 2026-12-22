@@ -1119,6 +1119,14 @@ fn nice_name(p: &Path) -> String {
 }
 
 // ====================================================================== API
+/// Folders the native shelf looks in for `<system>.glb`: the app's, next to the games, and every card.
+fn model_dirs(st: &State) -> Vec<String> {
+    let mut d = vec![st.paths.models.clone()];
+    if let Some(r) = console_roms() { d.push(r.join("models")); }
+    for u in usb_drives() { d.push(u.join("models")); }
+    d.iter().map(|p| p.to_string_lossy().to_string()).collect()
+}
+
 fn state_json(st: &State) -> Value {
     json!({
         "library": st.lib,
@@ -1134,6 +1142,8 @@ fn state_json(st: &State) -> Value {
         "usbDrives": usb_drives().iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>(),
         "backupFolder": config(&st.paths)["backupFolder"],
         "pocketFolder": config(&st.paths)["pocketFolder"],
+        // folders the native shelf looks in for <system>.glb: the app's, next to the games, and every card
+        "modelsDirs": model_dirs(st),
         "models": fs::read_dir(&st.paths.models).map(|rd| rd.flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| { let l = n.to_lowercase(); l.ends_with(".glb") || l == "models.json" })

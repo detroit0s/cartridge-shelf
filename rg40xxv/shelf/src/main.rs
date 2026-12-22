@@ -11,6 +11,7 @@
 mod pad;
 mod backend;
 mod gl;
+mod gltf;
 mod math;
 mod mesh;
 mod render;
@@ -193,6 +194,7 @@ fn run() -> Result<(), String> {
         scene.dim += ((app.menu.is_some() as u8 as f32) - scene.dim) * approach(dt, 10.0);
         let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
         scene.set_theme(&r, &theme);
+        scene.set_model_dirs(&app.lib.model_dirs);
         scene.update(dt, &r, &app.backend, &view, &app.lib.games);
         scene.draw(&r, w, h, &view);
         app.row_systems = scene.row_systems.clone();
