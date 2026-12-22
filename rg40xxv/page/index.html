@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cartridge Shelf OS on the RG40XX V</title>
-<meta name="claude:search" content="An interactive 3D model of a vertical retro handheld console (Anbernic RG40XX V) running Cartridge Shelf OS, a custom Linux system that boots straight into a native 3D cartridge shelf launcher (its screen shows a real frame of it). Drag to turn the console, pick a shell colour, and read its specs, how the OS is built in layers, what works so far and how to install it on a microSD card. Dark page with a glossy 3D render, like a product page.">
+<title>Cartridge Shelf OS on the RG35XX Pro</title>
+<meta name="claude:search" content="An interactive 3D model of a vertical retro handheld console (Anbernic RG35XX Pro) running Cartridge Shelf OS, a custom Linux system that boots straight into a native 3D cartridge shelf launcher (its screen shows a real frame of it). Drag to turn the console, pick a shell colour, and read its specs, how the OS is built in layers, what works so far and how to install it on a microSD card. Dark page with a glossy 3D render, like a product page.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -70,7 +70,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
 <body>
 <div class="wrap">
 <header>
-  <h1>Cartridge Shelf OS on the RG40XX V</h1>
+  <h1>Cartridge Shelf OS on the RG35XX Pro</h1>
   <p>A bought handheld that turns on straight into our own cartridge shelf, drawn natively on the console (no browser): our system, our boot screen and chime, our emulators, the art fetched by itself. The console itself is never changed: the whole OS lives on the microSD card.</p>
 </header>
 
@@ -79,16 +79,14 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
   <div>
     <h3>Shell colour</h3>
     <div class="colors" id="colors"></div>
-    <h3>Stick light <small style="color:var(--dim);font-weight:400">· the MENU → Stick light setting</small></h3>
-    <div class="colors" id="led-modes"></div>
-    <div class="colors swatches" id="led-colors"></div>
+    <p style="color:var(--dim);font-size:14px;margin:4px 0 14px">The RG35XX Pro replaces the RG40XX V, whose order was cancelled: the same H700 board and 640 × 480 resolution on a 3.5" screen, with two sticks. The same image boots both.</p>
     <div class="facts">
-      <div><b>4.0"</b><span>640 × 480 IPS, laminated</span></div>
+      <div><b>3.5"</b><span>640 × 480 IPS, laminated</span></div>
       <div><b>H700</b><span>4 × Cortex-A53 1.5 GHz, Mali-G31</span></div>
       <div><b>1 GB</b><span>LPDDR4 RAM</span></div>
-      <div><b>3200 mAh</b><span>about 6 hours</span></div>
+      <div><b>3200 mAh</b><span>about 7 hours</span></div>
       <div><b>2 × microSD</b><span>slot 1 the OS, slot 2 your games</span></div>
-      <div><b>€84.95</b><span>Gamesellers.nl, 21 Dec 2026</span></div>
+      <div><b>€79.98</b><span>JustinGames.nl, ordered 22 Dec 2026</span></div>
     </div>
   </div>
 </div>
@@ -127,7 +125,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
     <div>
       <h2>Install it</h2>
       <ol class="steps">
-        <li>Download the image: GitHub → Actions → <b>RG40XX V image</b> → latest run → <code>cartridge-shelf-rg40xxv</code> (about 300 MB).</li>
+        <li>Download the image: GitHub → Actions → <b>RG40XX V image</b> → latest run → <code>cartridge-shelf-rg40xxv</code> (about 300 MB). Every push builds the RG35XX Pro image; a manual run with device <code>rg40xx-v</code> makes the RG40XX V one.</li>
         <li>Flash it to <b>card 1</b> with Raspberry Pi Imager (Use custom) or balenaEtcher.</li>
         <li>Optional, on the card's <code>CARTRIDGE</code> drive: <code>wifi.txt</code> (network name, then password) and <code>sgdb.txt</code> (your SteamGridDB key, for covers and backgrounds). Both are read once and removed.</li>
         <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT, any folders) in <b>TF2</b>, power on.</li>
@@ -157,14 +155,14 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
 <section>
   <h2>Where to buy it (Belgium)</h2>
   <div class="buy">
-    <a href="https://www.gamesellers.nl/products/anbernic-rg40xx-v"><b>Gamesellers.nl · €84.95</b><span>Black and white in stock. Ships the same day if paid before 13:00, 2–3 working days to Belgium. Pick "Geen MicroSD".</span></a>
-    <a href="https://www.mediamarkt.be/nl/product/_anbernic-rg40xx-v-64-gb-177426523.html"><b>MediaMarkt.be · €99.99</b><span>Marketplace seller, free delivery, shown for 24 Dec to Brussels. Comes with a 64 GB card.</span></a>
-    <a href="https://retrogear.be/fr/products/anbernic-rg40xxv"><b>RetroGear · €89.95</b><span>White in stock, free shipping from €100. Choose the no-SD-card option.</span></a>
+    <a href="https://www.justingames.nl/a-125918498/anbernic/anbernic-rg35xx-pro-black-nieuw/"><b>JustinGames.nl · €79.98</b><span>RG35XX Pro, black or white, in stock in the Netherlands. Processed within a working day, PostNL to Belgium the next (€5.95). Comes with a 64 GB card. This is the one ordered.</span></a>
+    <a href="https://anbernic.com/products/rg35xxpro"><b>Anbernic · $51.99</b><span>The maker's own store. EU warehouse out of stock in every colour; from China it takes 7–20 days.</span></a>
+    <a href="https://www.kubii.com/fr/consoles-systemes/4605-2334-console-portable-anbernic-rg-40xxv-3272496322455.html"><b>Kubii · €89.94</b><span>The RG40XX V, if you want the 4" screen and the lit stick: in stock in France, delivery from 29 December.</span></a>
   </div>
-  <p style="color:var(--dim);font-size:14px">Prices and stock as read on 21 December 2026.</p>
+  <p style="color:var(--dim);font-size:14px">Prices and stock as read on 22 December 2026. The RG40XX V order from MediaMarkt's marketplace was cancelled for lack of stock.</p>
 </section>
 
-<footer>Cartridge Shelf OS for the RG40XX V. Kernel, bootloader and drivers from the ROCKNIX project; the 3D model is an approximate, unbranded representation of the console.</footer>
+<footer>Cartridge Shelf OS for the RG35XX Pro (and the RG40XX V). Kernel, bootloader and drivers from the ROCKNIX project; the 3D model is an approximate, unbranded representation of the console.</footer>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
