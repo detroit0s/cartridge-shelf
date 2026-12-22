@@ -1,0 +1,23 @@
+#!/bin/sh
+# Stages a system update for the next boot: copies <dir>/SYSTEM (+ .md5, and KERNEL / dtb.img if there)
+# to /flash/update/, checking every checksum first. Run as root by the shelf (sudo); post-flash.sh on
+# the card installs it at the next start.
+#   cartridge-apply-update /media/usb-xxxx/cartridge-update
+set -eu
+SRC="$1"
+[ -f "$SRC/SYSTEM" ] && [ -f "$SRC/SYSTEM.md5" ] || { echo "no SYSTEM + SYSTEM.md5 in $SRC" >&2; exit 2; }
+for f in SYSTEM KERNEL dtb.img; do
+  [ -f "$SRC/$f" ] || continue
+  [ -f "$SRC/$f.md5" ] || { echo "$f has no .md5" >&2; exit 2; }
+  (cd "$SRC" && md5sum -c "$f.md5" >/dev/null) || { echo "$f fails its checksum" >&2; exit 3; }
+done
+mount -o remount,rw /flash
+trap 'sync; mount -o remount,ro /flash' EXIT
+rm -rf /flash/update.part /flash/update
+mkdir -p /flash/update.part
+for f in SYSTEM SYSTEM.md5 KERNEL KERNEL.md5 dtb.img dtb.img.md5 VERSION; do
+  [ -f "$SRC/$f" ] && cp -f "$SRC/$f" "/flash/update.part/$f"
+done
+sync
+mv /flash/update.part /flash/update
+echo "staged: $(cat "$SRC/VERSION" 2>/dev/null || echo unknown)"

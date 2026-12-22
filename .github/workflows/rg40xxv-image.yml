@@ -57,15 +57,25 @@ jobs:
 
       - name: Card image
         run: |
-          sudo WORK=/mnt/cartridge-work bash rg40xxv/build-image.sh \
+          export IMAGE_VERSION="$(date +%Y%m%d)-${GITHUB_SHA::7}"
+          sudo IMAGE_VERSION="$IMAGE_VERSION" WORK=/mnt/cartridge-work bash rg40xxv/build-image.sh \
             native/target/aarch64-unknown-linux-gnu/release/cartridge-shelf /mnt/cartridge-shelf-rg40xxv.img \
             rg40xxv/player/target/aarch64-unknown-linux-gnu/release/cartridge-play
           sudo xz -T0 -6 /mnt/cartridge-shelf-rg40xxv.img
           sudo chown "$USER" /mnt/cartridge-shelf-rg40xxv.img.xz
           ls -la /mnt/cartridge-shelf-rg40xxv.img.xz
+          sudo mv /mnt/cartridge-shelf-rg40xxv.img.update /mnt/cartridge-update && sudo chown -R "$USER" /mnt/cartridge-update
+          ls -la /mnt/cartridge-update
 
       - uses: actions/upload-artifact@v4
         with:
           name: cartridge-shelf-rg40xxv
           path: /mnt/cartridge-shelf-rg40xxv.img.xz
           compression-level: 0
+
+      # the same system as an update: copy the folder to the games card as "cartridge-update"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cartridge-shelf-rg40xxv-update
+          path: /mnt/cartridge-update
+          compression-level: 6

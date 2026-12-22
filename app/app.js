@@ -561,6 +561,33 @@ import { createGfx } from './gfx.js';
     try { showHw(await api('hw-set', { brightness: v })); } catch (e) { toast(e.message, true); }
   }
 
+  // ------------------------------------------------------------------ system updates (handhelds)
+  async function updateMenu() {
+    closeMenu();
+    showBusy('Looking for updates');
+    let st;
+    try { st = await api('update-check'); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
+    const found = (st.found || []).filter((u) => !u.same);
+    const text = `This console: ${st.current}` + (st.staged ? '\n\nAn update is ready and installs at the next restart.'
+      : found.length ? `\n\nUpdate found on a card: ${found[0].version}` : '\n\nNo update on the cards. Put the "cartridge-update" folder from a new build on the games card.');
+    openMenu({
+      title: 'SYSTEM UPDATE',
+      text,
+      items: [
+        st.staged && { label: 'Restart now and install', act: () => power('reboot') },
+        ...found.map((u) => ({ label: `Install ${u.version}`, act: async () => {
+            const r = await run('update-apply', { path: u.path }, 'Copying the update to the system card');
+            if (!r) { updateMenu(); return; }
+            openMenu({ title: 'SYSTEM UPDATE', text: `${r.staged} is ready. The console installs it while restarting (about a minute); your games, saves and settings stay.`,
+              items: [{ label: 'Restart now', act: () => power('reboot') }, { label: 'Later', act: () => mainMenu('System update') }], onCancel: () => mainMenu('System update') });
+          } })),
+        { label: 'Check again', act: () => updateMenu() },
+        { label: 'Back', act: () => mainMenu('System update') },
+      ],
+      onCancel: () => mainMenu('System update'),
+    });
+  }
+
   // ------------------------------------------------------------------ Wi-Fi (handhelds)
   const BARS = ['▂', '▂▄', '▂▄▆', '▂▄▆█'];
   async function wifiMenu(sel = 0) {
@@ -878,6 +905,7 @@ import { createGfx } from './gfx.js';
             mainMenu('Brightness');
           } },
         (NATIVE.length || SIM) && { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
+        (NATIVE.length || SIM) && { label: 'System update', note: 'from a card', act: () => updateMenu() },
         { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });

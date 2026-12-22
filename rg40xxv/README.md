@@ -91,4 +91,13 @@ minutes without a press the screen goes dark; any button brings it back. Reads t
 (`/sys/class/power_supply`, `/sys/class/backlight`) and the sound server (`wpctl`), so tested only with
 made-up values on the PC; the real battery, backlight, keys and sleep are first checked on the console.
 
-Not yet: system updates without reflashing. See PLAN.md.
+System updates: every build also makes a `cartridge-shelf-rg40xxv-update` download (the new SYSTEM,
+its checksum and a VERSION). Unzip it, copy the folder to the games card as `cartridge-update`, put the
+card in and pick MENU → System update → Install. The shelf copies it to the system card (checksums
+first) and the next restart installs it (`flash/post-flash.sh`; the previous system stays as
+`SYSTEM.old` on the CARTRIDGE drive, rename it back to SYSTEM if a build misbehaves). Games, saves and
+settings are untouched: they live on the STORAGE partition. The same files dropped into an `update`
+folder on the CARTRIDGE drive from a PC work too. The version is shown in MENU → System update
+(`/etc/cartridge-version`, e.g. 20261222-a2a01bc). Tested in the simulator with a pretend update.
+
+Everything in PLAN.md is built; what is left is the first boot on the real console.

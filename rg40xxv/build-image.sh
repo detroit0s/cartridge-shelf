@@ -7,6 +7,7 @@
 set -euxo pipefail
 
 BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")}"
+VERSION="${IMAGE_VERSION:-$(date +%Y%m%d)-local}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
 ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
 DTB="sun50i-h700-anbernic-rg40xx-v.dtb"
@@ -86,13 +87,25 @@ PRETTY_NAME="Cartridge Shelf OS (RG40XX V)"
 NAME="Cartridge Shelf OS"
 ID=cartridge
 ID_LIKE=debian
-VERSION_ID="$(date +%Y%m%d)"
+VERSION_ID="$VERSION"
 EOF
+echo "$VERSION" > "$ROOT/etc/cartridge-version"
 rm -rf "$ROOT/var/cache/apt/archives/"*.deb "$ROOT/var/lib/apt/lists/"*
 
 # ---- 3. SYSTEM squashfs
 rm -f SYSTEM && mksquashfs "$ROOT" SYSTEM -comp zstd -Xcompression-level 15 -noappend -no-xattrs -quiet
 ls -la SYSTEM
+# the update bundle: copy this folder to a games card as "cartridge-update" (or the new files to
+# CARTRIDGE/update on the system card) and the console installs it at the next start
+UPD="$OUT.update"; rm -rf "$UPD" && mkdir -p "$UPD"
+cp SYSTEM "$UPD/SYSTEM" && (cd "$UPD" && md5sum SYSTEM > SYSTEM.md5)
+echo "$VERSION" > "$UPD/VERSION"
+cat > "$UPD/README.txt" <<EOF
+Cartridge Shelf OS update $VERSION for the RG40XX V.
+Copy this whole folder to the root of the games card (slot TF2) under the name "cartridge-update",
+put the card in the console and pick MENU -> System update. Or, with the system card in a PC, copy
+SYSTEM, SYSTEM.md5 and VERSION into a folder named "update" on the CARTRIDGE drive and start the console.
+EOF
 
 # ---- 4. the card image: ROCKNIX's layout (U-Boot at 8 KiB, FAT p1, ext4 p2) with our SYSTEM
 cp rocknix.img "$OUT"
@@ -106,6 +119,8 @@ cp -a flashfiles/. oflash/
 cp SYSTEM oflash/SYSTEM && (cd oflash && md5sum SYSTEM > SYSTEM.md5)
 cp "oflash/device_trees/$DTB" oflash/dtb.img
 install -m 644 "$HERE/flash/mount-storage.sh" oflash/mount-storage.sh
+install -m 644 "$HERE/flash/post-flash.sh" oflash/post-flash.sh
+echo "$VERSION" > oflash/VERSION
 sed -i -e 's/LABEL ROCKNIX/LABEL CARTRIDGE/' -e 's/boot=LABEL=ROCKNIX/boot=LABEL=CARTRIDGE/' \
   -e 's/ quiet/ quiet splash loglevel=3 vt.global_cursor_default=0/' oflash/extlinux/extlinux.conf
 cat oflash/extlinux/extlinux.conf
@@ -114,6 +129,7 @@ Cartridge Shelf OS for the Anbernic RG40XX V
 - Games: put them on a second microSD card (FAT32 or exFAT) in the other slot, any folders.
 - Wi-Fi: create wifi.txt here with two lines: network name, password. It is read once at start.
 - Factory reset: create an empty file named reset-system here.
+- System update: put the new SYSTEM, SYSTEM.md5 and VERSION in a folder named "update" here, then start the console.
 EOF
 ls -la oflash
 umount oflash

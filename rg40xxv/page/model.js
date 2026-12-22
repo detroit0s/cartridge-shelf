@@ -25,8 +25,8 @@ const STATUS = [
   ['done', 'Battery level, volume keys, brightness (MENU + volume), sleep, screen off when idle'],
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
+  ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
   ['', 'Speed measurements on the console'],
-  ['', 'System updates without reflashing'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
 

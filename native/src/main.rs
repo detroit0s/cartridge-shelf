@@ -1631,6 +1631,41 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let mut body = String::new();
         let _ = req.as_reader().take(32 * 1024 * 1024).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+        // system updates (handhelds): an update folder on a games card, staged for the next start
+        if name == "update-check" || name == "update-apply" {
+            let r: Result<Value, String> = (|| {
+                let current = fs::read_to_string("/etc/cartridge-version").map(|v| v.trim().to_string()).unwrap_or_else(|_| "PC".into());
+                let staged = Path::new("/flash/update/SYSTEM").exists();
+                // cartridge-update/ on any card or stick (the simulator's pretend sticks too)
+                let mut found: Vec<(String, PathBuf)> = vec![];
+                for d in usb_drives() {
+                    let u = d.join("cartridge-update");
+                    if u.join("SYSTEM").exists() && u.join("SYSTEM.md5").exists() {
+                        let v = fs::read_to_string(u.join("VERSION")).map(|v| v.trim().to_string()).unwrap_or_else(|_| "unknown".into());
+                        found.push((v, u));
+                    }
+                }
+                if name == "update-apply" {
+                    let want = s(&body, "path");
+                    let (v, dir) = found.into_iter().find(|(_, p)| p.to_string_lossy() == want).ok_or("That update is no longer there.")?;
+                    if cfg!(windows) || sim().is_some() {
+                        return Ok(json!({ "ok": true, "staged": v, "fake": true }));
+                    }
+                    let out = std::process::Command::new("sudo").args(["-n", "/usr/local/bin/cartridge-apply-update"]).arg(&dir).output().map_err(|e| e.to_string())?;
+                    if !out.status.success() {
+                        return Err(format!("Could not stage the update: {}", String::from_utf8_lossy(&out.stderr).trim()));
+                    }
+                    return Ok(json!({ "ok": true, "staged": v }));
+                }
+                Ok(json!({
+                    "current": current, "staged": staged,
+                    "found": found.iter().map(|(v, p)| json!({ "version": v, "path": p.to_string_lossy(), "same": *v == current })).collect::<Vec<_>>(),
+                }))
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         // the handheld's hardware: battery, brightness, volume (hw.rs); made-up values on a PC
         if name == "hw-status" || name == "hw-set" {
             #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
