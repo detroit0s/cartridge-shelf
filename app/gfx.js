@@ -6,7 +6,7 @@ import { RoomEnvironment } from './vendor/addons/RoomEnvironment.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 
 // Rendering tiers: a PC gets everything; the Raspberry Pi console (?console=1) drops antialiasing and
-// the pixel ratio; a handheld such as the RG40XX V (?handheld=1, a small GPU and a 640x480 screen)
+// the pixel ratio; a handheld such as the RG35XX Pro (?handheld=1, a small GPU and a 640x480 screen)
 // also drops shadows and the clearcoat/iridescence materials, which cost the most on a Mali-G31.
 const HANDHELD = new URLSearchParams(location.search).has('handheld');
 function Phys(o) {

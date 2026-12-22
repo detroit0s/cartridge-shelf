@@ -42,7 +42,7 @@ import { createGfx } from './gfx.js';
   let backupFolder = '', pocketFolder = '';
   // the Raspberry Pi console build (the backend says so; ?console=1 also lowers the 3D quality)
   let CONSOLE = new URLSearchParams(location.search).has('console');
-  // a handheld (RG40XX V): small screen, small GPU: compact layout and lighter, paced rendering
+  // a handheld (RG35XX Pro, RG40XX V): small screen, small GPU: compact layout and lighter, paced rendering
   const HANDHELD = new URLSearchParams(location.search).has('handheld');
   if (HANDHELD) document.documentElement.classList.add('handheld');
   let SIM = new URLSearchParams(location.search).has('sim'); // the console simulator on a PC

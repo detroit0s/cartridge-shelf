@@ -1,5 +1,5 @@
 """Single-file offline HTMLs, committed in rg40xxv/offline/:
-  rg40xxv-page.html       the RG40XX V page (3D model + everything the console does), no internet needed
+  rg40xxv-page.html       the RG35XX Pro page (3D model + everything the console does), no internet needed
   rg40xxv-simulator.html  the handheld simulator with its pretend backend, works from a double-click
     python rg40xxv/tools/build_offline.py
 Vendored copies of three.js r128, OrbitControls, RoomEnvironment and the fonts come from

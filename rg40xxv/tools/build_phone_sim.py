@@ -42,7 +42,7 @@ def main():
     with open(os.path.join(APP, 'handheld-sim.html'), encoding='utf-8') as r: sim = r.read()
     sim = sim.replace('src="/?console=1&amp;sim=1&amp;handheld=1"', 'src="shelf.html?console=1&amp;handheld=1&amp;mock=1"')
     sim = sim.replace('<title>Cartridge Shelf · handheld simulator</title>',
-        '<title>RG40XX V simulator</title>\n<meta name="claude:search" content="A simulator of the Anbernic RG40XX V handheld running Cartridge Shelf OS: the console drawn around its 640x480 screen, with the cartridge shelf inside. Tap or hold the buttons, drag the stick, open the menus, browse sample games, try the Wi-Fi, Bluetooth, update and online-play screens with made-up data. Works on a phone; nothing is sent anywhere.">')
+        '<title>RG35XX Pro simulator</title>\n<meta name="claude:search" content="A simulator of the Anbernic RG35XX Pro handheld running Cartridge Shelf OS: the console drawn around its 640x480 screen, with the cartridge shelf inside. Tap or hold the buttons, drag the sticks, open the menus, browse sample games, try the Wi-Fi, Bluetooth, update and online-play screens with made-up data. Works on a phone; nothing is sent anywhere.">')
     with open(os.path.join(OUT, 'index.html'), 'w', encoding='utf-8', newline='\n') as w: w.write(sim)
     n = sum(len(fs) for _, _, fs in os.walk(OUT))
     print(f'built {OUT}: {n} files')

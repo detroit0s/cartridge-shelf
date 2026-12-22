@@ -9,9 +9,10 @@
   html, body { margin: 0; height: 100%; background: #16171c; color: #d9dbe2; font: 15px/1.5 system-ui, sans-serif; overflow: hidden; }
   #wrap { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; }
   #box { position: relative; }
-  #stage { position: absolute; left: 0; top: 0; width: 920px; height: 1420px; transform-origin: top left; }
-  #stage svg { position: absolute; inset: 0; width: 920px; height: 1420px; }
-  #screen { position: absolute; left: 53.5px; top: 80px; width: 640px; height: 480px; transform: scale(1.2703); transform-origin: top left; background: #000; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 810px; height: 1340px; transform-origin: top left; }
+  #stage svg { position: absolute; inset: 0; width: 810px; height: 1340px; }
+  /* the 3.5" panel: 71 x 53 mm, centred in the glass */
+  #screen { position: absolute; left: 50px; top: 89px; width: 640px; height: 480px; transform: scale(1.1094); transform-origin: top left; background: #000; overflow: hidden; }
   #screen iframe { width: 640px; height: 480px; border: 0; display: block; background: #000; filter: brightness(var(--bright, 1)); }
   #sleep { position: absolute; inset: 0; background: #000; display: none; place-items: center; color: #444; font-size: 20px; }
   #sleep.on { display: grid; }
@@ -43,57 +44,58 @@
 <body>
 <div id="wrap">
   <div id="left">
-    <p>The console's own shelf, with the RG40XX V's buttons around it. Click or hold the buttons, or use the keyboard; the shelf and the games see them as the built-in controls.</p>
+    <p>The console's own shelf, with the RG35XX Pro's buttons around it (10 px per mm). Click or hold the buttons, or use the keyboard; the shelf and the games see them as the built-in controls.</p>
     <p id="log">Starting the shelf…</p>
   </div>
   <div id="box"><div id="stage">
-    <svg viewBox="0 0 920 1420" xmlns="http://www.w3.org/2000/svg">
-      <!-- shoulders on the top edge -->
-      <rect class="k" data-b="6" x="160" y="2" width="150" height="34" rx="9"/>
-      <rect class="k" data-b="7" x="610" y="2" width="150" height="34" rx="9"/>
-      <rect class="k" data-b="4" x="140" y="18" width="190" height="34" rx="9"/>
-      <rect class="k" data-b="5" x="590" y="18" width="190" height="34" rx="9"/>
-      <text class="lbl" x="235" y="-4" style="font-size:18px">L2</text><text class="lbl" x="685" y="-4" style="font-size:18px">R2</text>
-      <!-- body: square top corners, a big round bottom-right one -->
-      <path class="shell" d="M50 30 h820 a40 40 0 0 1 40 40 v1150 a200 200 0 0 1 -200 200 h-660 a50 50 0 0 1 -50 -50 v-1300 a40 40 0 0 1 40 -40 z"/>
-      <!-- screen glass -->
-      <rect x="20" y="50" width="880" height="670" rx="25" fill="#040405"/>
+    <svg viewBox="0 0 810 1340" xmlns="http://www.w3.org/2000/svg">
+      <!-- shoulders, side by side on the top edge of the back grip: L2 L1 … R1 R2 -->
+      <rect class="k" data-b="6" x="100" y="2" width="105" height="34" rx="9"/><text class="lbl" x="152" y="27" style="font-size:16px">L2</text>
+      <rect class="k" data-b="4" x="220" y="2" width="105" height="34" rx="9"/><text class="lbl" x="272" y="27" style="font-size:16px">L1</text>
+      <rect class="k" data-b="5" x="485" y="2" width="105" height="34" rx="9"/><text class="lbl" x="537" y="27" style="font-size:16px">R1</text>
+      <rect class="k" data-b="7" x="605" y="2" width="105" height="34" rx="9"/><text class="lbl" x="657" y="27" style="font-size:16px">R2</text>
+      <!-- body: 81 x 128 mm, square top corners, round bottom ones -->
+      <path class="shell" d="M40 30 h730 a40 40 0 0 1 40 40 v1150 a90 90 0 0 1 -90 90 h-630 a90 90 0 0 1 -90 -90 v-1150 a40 40 0 0 1 40 -40 z"/>
+      <!-- screen glass, the 3.5" panel inside it -->
+      <rect x="15" y="45" width="780" height="620" rx="25" fill="#040405"/>
       <!-- D-pad -->
-      <circle class="k ring" cx="220" cy="890" r="132"/>
-      <path class="k" data-b="12" d="M184 788 h72 v70 h-72 z"/>
-      <path class="k" data-b="13" d="M184 922 h72 v70 h-72 z"/>
-      <path class="k" data-b="14" d="M118 854 h70 v72 h-70 z"/>
-      <path class="k" data-b="15" d="M252 854 h70 v72 h-70 z"/>
-      <rect class="k" data-b="-1" x="184" y="854" width="72" height="72" style="cursor:default"/>
+      <circle class="k ring" cx="185" cy="830" r="120"/>
+      <path class="k" data-b="12" d="M152 735 h66 v62 h-66 z"/>
+      <path class="k" data-b="13" d="M152 863 h66 v62 h-66 z"/>
+      <path class="k" data-b="14" d="M90 797 h62 v66 h-62 z"/>
+      <path class="k" data-b="15" d="M218 797 h62 v66 h-62 z"/>
+      <rect class="k" data-b="-1" x="152" y="797" width="66" height="66" style="cursor:default"/>
       <!-- A B X Y (labels as printed: A right, B bottom, X top, Y left) -->
-      <circle class="k ring" cx="700" cy="890" r="132"/>
-      <circle class="k" data-b="3" cx="700" cy="814" r="41"/><text class="lbl" x="700" y="822" fill="#3b7bff">X</text>
-      <circle class="k" data-b="1" cx="776" cy="890" r="41"/><text class="lbl" x="776" y="898" fill="#ff4b3e">A</text>
-      <circle class="k" data-b="0" cx="700" cy="966" r="41"/><text class="lbl" x="700" y="974" fill="#ffcc1a">B</text>
-      <circle class="k" data-b="2" cx="624" cy="890" r="41"/><text class="lbl" x="624" y="898" fill="#2fd27a">Y</text>
-      <!-- menu, select, start -->
-      <circle class="k" data-b="16" cx="460" cy="830" r="26"/>
-      <text class="lbl" x="460" y="880" style="font-size:16px">MENU</text>
-      <g transform="translate(395 970) rotate(-28)"><rect class="k" data-b="8" x="-38" y="-14" width="76" height="28" rx="14"/></g>
-      <g transform="translate(525 970) rotate(-28)"><rect class="k" data-b="9" x="-38" y="-14" width="76" height="28" rx="14"/></g>
-      <text class="lbl" x="372" y="1030" style="font-size:15px" transform="rotate(-28 372 1030)">SELECT</text>
-      <text class="lbl" x="502" y="1030" style="font-size:15px" transform="rotate(-28 502 1030)">START</text>
-      <!-- stick -->
-      <circle class="k ring" cx="240" cy="1190" r="112"/>
-      <circle id="ring" cx="240" cy="1190" r="96" fill="none" stroke="#5dcaa5" stroke-width="9"/>
-      <circle id="stick" class="k" cx="240" cy="1190" r="78" style="cursor:grab"/>
-      <!-- speaker -->
-      <g stroke="#0a0a0d" stroke-width="10" stroke-linecap="round">
-        <line x1="700" y1="1170" x2="740" y2="1260"/><line x1="726" y1="1170" x2="766" y2="1260"/><line x1="752" y1="1170" x2="792" y2="1260"/><line x1="778" y1="1170" x2="818" y2="1260"/>
+      <circle class="k ring" cx="635" cy="830" r="120"/>
+      <circle class="k" data-b="3" cx="635" cy="760" r="36"/><text class="lbl" x="635" y="768" fill="#3b7bff">X</text>
+      <circle class="k" data-b="1" cx="705" cy="830" r="36"/><text class="lbl" x="705" y="838" fill="#ff4b3e">A</text>
+      <circle class="k" data-b="0" cx="635" cy="900" r="36"/><text class="lbl" x="635" y="908" fill="#ffcc1a">B</text>
+      <circle class="k" data-b="2" cx="565" cy="830" r="36"/><text class="lbl" x="565" y="838" fill="#2fd27a">Y</text>
+      <!-- menu above, select and start below, between the pads -->
+      <circle class="k" data-b="16" cx="405" cy="750" r="24"/>
+      <text class="lbl" x="405" y="798" style="font-size:15px">MENU</text>
+      <g transform="translate(340 940) rotate(-28)"><rect class="k" data-b="8" x="-35" y="-14" width="70" height="28" rx="14"/></g>
+      <g transform="translate(470 940) rotate(-28)"><rect class="k" data-b="9" x="-35" y="-14" width="70" height="28" rx="14"/></g>
+      <text class="lbl" x="318" y="998" style="font-size:14px" transform="rotate(-28 318 998)">SELECT</text>
+      <text class="lbl" x="448" y="998" style="font-size:14px" transform="rotate(-28 448 998)">START</text>
+      <!-- two sticks, under the pads (no light ring on this model) -->
+      <circle class="k ring" cx="190" cy="1090" r="110"/>
+      <circle id="stick" class="k" cx="190" cy="1090" r="72" style="cursor:grab"/>
+      <circle class="k ring" cx="620" cy="1090" r="110"/>
+      <circle id="stick2" class="k" cx="620" cy="1090" r="72" style="cursor:grab"/>
+      <!-- speaker, bottom right -->
+      <g stroke="#0a0a0d" stroke-width="9" stroke-linecap="round">
+        <line x1="680" y1="1215" x2="704" y2="1265"/><line x1="702" y1="1215" x2="726" y2="1265"/><line x1="724" y1="1215" x2="748" y2="1265"/><line x1="746" y1="1215" x2="770" y2="1265"/>
       </g>
-      <!-- right edge: volume and power; left edge: cards -->
-      <rect class="side" data-k="volup" x="904" y="130" width="14" height="60" rx="6"/>
-      <rect class="side" data-k="voldown" x="904" y="220" width="14" height="60" rx="6"/>
-      <rect class="side" data-k="power" x="904" y="865" width="14" height="70" rx="6"/>
-      <text class="lbl" x="880" y="165" style="font-size:14px;text-anchor:end">VOL +</text>
-      <text class="lbl" x="880" y="255" style="font-size:14px;text-anchor:end">VOL −</text>
-      <text class="lbl" x="880" y="905" style="font-size:14px;text-anchor:end">POWER</text>
-      <rect x="2" y="840" width="12" height="120" rx="3" fill="#050506"/><rect x="2" y="960" width="12" height="120" rx="3" fill="#050506"/>
+      <!-- left edge: volume and the two cards; right edge: power and reset -->
+      <rect class="side" data-k="volup" x="2" y="130" width="14" height="50" rx="6"/>
+      <rect class="side" data-k="voldown" x="2" y="200" width="14" height="50" rx="6"/>
+      <text class="lbl" x="28" y="160" style="font-size:14px;text-anchor:start">VOL +</text>
+      <text class="lbl" x="28" y="230" style="font-size:14px;text-anchor:start">VOL −</text>
+      <rect x="2" y="800" width="12" height="110" rx="3" fill="#050506"/><rect x="2" y="920" width="12" height="110" rx="3" fill="#050506"/>
+      <rect class="side" data-k="power" x="794" y="130" width="14" height="60" rx="6"/>
+      <text class="lbl" x="782" y="165" style="font-size:14px;text-anchor:end">POWER</text>
+      <circle cx="801" cy="225" r="5" fill="#050506"/>
     </svg>
     <div id="screen">
       <iframe id="shelf" src="/?console=1&amp;sim=1&amp;handheld=1" title="Cartridge Shelf"></iframe>
@@ -111,7 +113,8 @@
       <tr><td>L2 · R2</td><td><kbd>E</kbd> · <kbd>R</kbd></td></tr>
       <tr><td>Start · Select</td><td><kbd>Enter</kbd> · <kbd>Shift</kbd></td></tr>
       <tr><td>Menu</td><td><kbd>M</kbd></td></tr>
-      <tr><td>Stick</td><td><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, or drag it</td></tr>
+      <tr><td>Left stick</td><td><kbd>I</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, or drag it</td></tr>
+      <tr><td>Right stick</td><td><kbd>T</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>H</kbd>, or drag it</td></tr>
       <tr><td>Volume</td><td><kbd>+</kbd> · <kbd>−</kbd>  (with Menu: brightness)</td></tr>
       <tr><td>Power</td><td><kbd>P</kbd></td></tr>
     </table>
@@ -168,28 +171,32 @@
     el.addEventListener('pointercancel', () => set(i, false));
     el.addEventListener('lostpointercapture', () => set(i, false));
   }
-  // the stick: drag it
-  const stick = $('#stick');
-  let drag = null;
-  stick.addEventListener('pointerdown', (e) => { e.preventDefault(); stick.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
-  stick.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    const s = stage.getBoundingClientRect().width / 920;
-    let dx = (e.clientX - drag.x) / (50 * s), dy = (e.clientY - drag.y) / (50 * s);
-    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-    setStick(dx, dy);
-  });
-  const endDrag = () => { if (!drag) return; drag = null; setStick(0, 0); };
-  stick.addEventListener('pointerup', endDrag); stick.addEventListener('pointercancel', endDrag);
-  function setStick(x, y) {
-    pad.axes[0] = +x.toFixed(3); pad.axes[1] = +y.toFixed(3); pad.timestamp = performance.now();
-    stick.setAttribute('cx', 240 + x * 24); stick.setAttribute('cy', 1190 + y * 24);
+  // the two sticks: drag them (left = axes 0/1, right = axes 2/3)
+  const sticks = [{ el: $('#stick'), cx: 190, cy: 1090, ax: 0 }, { el: $('#stick2'), cx: 620, cy: 1090, ax: 2 }];
+  for (const st of sticks) {
+    let drag = null;
+    st.el.addEventListener('pointerdown', (e) => { e.preventDefault(); st.el.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; });
+    st.el.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const s = stage.getBoundingClientRect().width / 810;
+      let dx = (e.clientX - drag.x) / (50 * s), dy = (e.clientY - drag.y) / (50 * s);
+      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+      setStick(st, dx, dy);
+    });
+    const endDrag = () => { if (!drag) return; drag = null; setStick(st, 0, 0); };
+    st.el.addEventListener('pointerup', endDrag); st.el.addEventListener('pointercancel', endDrag);
   }
-  const stickKeys = { i: [0, -1], k: [0, 1], j: [-1, 0], l: [1, 0] };
+  function setStick(st, x, y) {
+    pad.axes[st.ax] = +x.toFixed(3); pad.axes[st.ax + 1] = +y.toFixed(3); pad.timestamp = performance.now();
+    st.el.setAttribute('cx', st.cx + x * 22); st.el.setAttribute('cy', st.cy + y * 22);
+  }
+  const stickKeys = { i: [0, 0, -1], k: [0, 0, 1], j: [0, -1, 0], l: [0, 1, 0], t: [1, 0, -1], g: [1, 0, 1], f: [1, -1, 0], h: [1, 1, 0] };
   const heldStick = new Set();
   function stickFromKeys() {
-    let x = 0, y = 0; for (const k of heldStick) { x += stickKeys[k][0]; y += stickKeys[k][1]; }
-    setStick(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
+    for (const [n, st] of sticks.entries()) {
+      let x = 0, y = 0; for (const k of heldStick) if (stickKeys[k][0] === n) { x += stickKeys[k][1]; y += stickKeys[k][2]; }
+      setStick(st, Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y)));
+    }
   }
 
   // ---- volume, brightness, power (what the backend does on the console)
@@ -236,30 +243,15 @@
   const stage = $('#stage'), box = $('#box');
   function fit() {
     const narrow = innerWidth <= 820;
-    const k = narrow ? Math.min((innerWidth - 8) / 920, (innerHeight - 8) / 1420 * 1.6) : Math.min((innerHeight - 24) / 1420, (innerWidth * 0.55) / 920);
+    const k = narrow ? Math.min((innerWidth - 8) / 810, (innerHeight - 8) / 1340 * 1.6) : Math.min((innerHeight - 24) / 1340, (innerWidth * 0.55) / 810);
     stage.style.transform = `scale(${k})`;
-    box.style.width = `${920 * k}px`;
-    box.style.height = `${1420 * k}px`;
+    box.style.width = `${810 * k}px`;
+    box.style.height = `${1340 * k}px`;
   }
   addEventListener('resize', fit); fit();
   // a phone: no keyboard, so a tap on the screen itself is Start (the menu)
   $('#screen').addEventListener('pointerdown', (e) => { if (innerWidth <= 820 && e.target.id !== 'shelf') { set(9, true); setTimeout(() => set(9, false), 120); } });
-  // the stick's light cycles like the real one
-  // the stick's light ring follows the shelf's Stick light setting (the frame sends 'sticklight')
-  let led = { mode: 'rainbow', color: '#20b4ff', brightness: 60 }, hue = 0, t = 0;
-  const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
-  setInterval(() => {
-    hue = (hue + 2) % 360; t += 0.05;
-    const ring = $('#ring');
-    const b = (led.brightness ?? 60) / 100;
-    if (led.mode === 'off' || b === 0) { ring.setAttribute('stroke', '#2a2c33'); return; }
-    if (led.mode === 'rainbow') { ring.setAttribute('stroke', `hsl(${hue} 80% ${30 + 30 * b}%)`); return; }
-    const k = led.mode === 'breathe' ? (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t))) * b : b;
-    const [r, g, bl] = hexToRgb(led.color || '#20b4ff').map((x) => Math.round(42 + (x - 42) * k));
-    ring.setAttribute('stroke', `rgb(${r} ${g} ${bl})`);
-  }, 50);
-  const watchLed = () => { try { const w = $('#shelf').contentWindow; if (w && !w.__ledHooked) { w.__ledHooked = true; w.addEventListener('sticklight', (e) => { led = { ...led, ...e.detail }; }); } } catch { /* ignore */ } };
-  setInterval(watchLed, 500);
+  // the RG35XX Pro's sticks have no light ring, so the shelf's Stick light setting changes nothing here
 }
 </script>
 </body>

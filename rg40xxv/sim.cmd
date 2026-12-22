@@ -1,5 +1,5 @@
 @echo off
-rem Cartridge Shelf OS simulator: the console's shelf with the RG40XX V's buttons around it, on this PC.
+rem Cartridge Shelf OS simulator: the console's shelf with the RG35XX Pro's buttons around it, on this PC.
 rem Builds the backend if needed, starts it in console mode (its own games in console-sim\roms) and opens the page.
 cd /d "%~dp0\.."
 if not exist native\target\release\cartridge-shelf.exe (

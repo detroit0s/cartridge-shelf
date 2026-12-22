@@ -1,4 +1,4 @@
-// Handheld consoles (Anbernic RG40XX V…): the built-in buttons as a standard browser gamepad.
+// Handheld consoles (Anbernic RG35XX Pro, RG40XX V…): the built-in buttons as a standard browser gamepad.
 // The backend reads them from Linux (native/src/pad.rs) and answers /padstate/<token>?since=<n> as soon
 // as something changes. When the browser itself already shows a connected gamepad, this stays out of
 // the way. On a PC the backend reports no pad, and nothing here does anything.
