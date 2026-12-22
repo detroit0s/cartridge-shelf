@@ -30,6 +30,7 @@ pub mod gba;
 pub mod nes;
 pub mod nes_apu;
 pub mod state;
+pub mod cheat;
 #[cfg(feature = "std")]
 pub mod nds;   // DS stays PC/web only
 
@@ -89,6 +90,10 @@ pub trait Core {
     fn peek(&self, _addr: u32) -> Option<u8> { None }
     /// The RetroAchievements console id (0 = not supported).
     fn ra_console(&self) -> u32 { 0 }
+    /// Writes one byte of RAM in the same layout as `peek` (cheats). Ignored where there is nothing.
+    fn poke(&mut self, _addr: u32, _val: u8) {}
+    /// The cartridge ROM bytes, for Game Genie style patches (empty when the core has none).
+    fn rom_mut(&mut self) -> &mut [u8] { &mut [] }
 }
 
 /// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.

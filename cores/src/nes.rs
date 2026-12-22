@@ -950,6 +950,14 @@ impl Core for Nes {
         })
     }
     fn ra_console(&self) -> u32 { 7 }
+    fn poke(&mut self, addr: u32, val: u8) {
+        match addr {
+            0x0000..=0x1FFF => self.ram[(addr & 0x7FF) as usize] = val,
+            0x6000..=0x7FFF => if let Some(b) = self.cart.ram.get_mut((addr - 0x6000) as usize) { *b = val; },
+            _ => {}
+        }
+    }
+    fn rom_mut(&mut self) -> &mut [u8] { &mut self.cart.prg }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("NES", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();

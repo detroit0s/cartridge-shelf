@@ -22,6 +22,7 @@ pub enum Act {
     Ra, RaUser(String), RaPassword(String, String), RaLogout,
     Ports(String, bool, usize), PortsSearch, PortPick(usize), PortInstall(String),
     Led(usize), LedSet(&'static str, String, usize),
+    Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
 }
 
 #[derive(Clone)]

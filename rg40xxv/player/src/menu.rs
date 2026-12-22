@@ -43,8 +43,8 @@ impl Video {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Item { Resume, SaveState, LoadState, Scaling, Smooth, Overlay, Quit }
-pub const ITEMS: [Item; 7] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Scaling, Item::Smooth, Item::Overlay, Item::Quit];
+pub enum Item { Resume, SaveState, LoadState, Cheats, Scaling, Smooth, Overlay, Quit }
+pub const ITEMS: [Item; 8] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Scaling, Item::Smooth, Item::Overlay, Item::Quit];
 
 pub struct Menu { pub sel: usize, pub font: Option<fontdue::Font>, pub pix: Option<fontdue::Font> }
 
@@ -67,11 +67,12 @@ impl Menu {
         Menu { sel: 0, font, pix }
     }
 
-    pub fn labels(&self, v: &Video, has_state: bool) -> Vec<(String, String)> {
+    pub fn labels(&self, v: &Video, has_state: bool, cheats: (usize, usize)) -> Vec<(String, String)> {
         ITEMS.iter().map(|it| match it {
             Item::Resume => ("Resume".into(), String::new()),
             Item::SaveState => ("Save state".into(), String::new()),
             Item::LoadState => ("Load state".into(), if has_state { String::new() } else { "none yet".into() }),
+            Item::Cheats => ("Cheats".into(), match cheats { (0, _) => "none: add them on the shelf".into(), (n, on) => format!("{on} of {n} on") }),
             Item::Scaling => ("Scaling".into(), match v.scaling { Scaling::Pixel => "pixel-perfect", Scaling::Fit => "fit screen", Scaling::Stretch => "stretch" }.into()),
             Item::Smooth => ("Filter".into(), if v.smooth { "smooth" } else { "sharp" }.into()),
             Item::Overlay => ("Overlay".into(), match v.overlay { Overlay::None => "none", Overlay::Scanlines => "scanlines", Overlay::Grid => "LCD grid" }.into()),
@@ -90,9 +91,21 @@ impl Menu {
     }
 
     /// Renders the menu: an RGBA image of w x h with the panel in the middle.
-    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, title: &str) -> Vec<u8> {
+    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, cheats: (usize, usize), title: &str) -> Vec<u8> {
+        let labels = self.labels(v, has_state, cheats);
+        self.render_list(w, h, title, &labels, "A choose · < > change · B / MENU resume")
+    }
+
+    /// The cheats page: one line per cheat, A toggles.
+    pub fn render_cheats(&self, w: usize, h: usize, cheats: &retro_cores::cheat::Cheats, title: &str) -> Vec<u8> {
+        let mut labels: Vec<(String, String)> = cheats.list.iter().map(|c| (c.name.chars().take(28).collect(), if c.on { "ON".into() } else { "off".into() })).collect();
+        if labels.is_empty() { labels.push(("No cheats for this game yet".into(), "add codes on the shelf".into())); }
+        labels.push(("Back".into(), String::new()));
+        self.render_list(w, h, title, &labels, "A on / off · B back · cheats pause achievements")
+    }
+
+    fn render_list(&self, w: usize, h: usize, title: &str, labels: &[(String, String)], footer: &str) -> Vec<u8> {
         let mut px = vec![0u8; w * h * 4];
-        let labels = self.labels(v, has_state);
         let (pw, lh) = ((w as f32 * 0.72) as usize, 30usize);
         let ph = 70 + labels.len() * lh;
         let (x0, y0) = ((w - pw) / 2, (h - ph) / 2);
@@ -113,7 +126,7 @@ impl Menu {
             }
             y += lh;
         }
-        if let Some(f) = &self.font { draw_text(&mut px, w, h, f, "A choose · < > change · B / MENU resume", x0 + 16, y0 + ph - 22, 15.0, [154, 149, 184]); }
+        if let Some(f) = &self.font { draw_text(&mut px, w, h, f, footer, x0 + 16, y0 + ph - 22, 15.0, [154, 149, 184]); }
         px
     }
 }

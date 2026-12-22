@@ -81,7 +81,8 @@ the four CPU cores, full screen through SDL2, paced by the sound card. Battery s
 
 | Button | In a game |
 |---|---|
-| MENU (tap) | pause menu: resume, save / load state, scaling (pixel-perfect, fit, stretch), filter (sharp, smooth), overlay (scanlines, LCD grid), quit |
+| MENU (tap) | pause menu: resume, save / load state, cheats, scaling (pixel-perfect, fit, stretch), filter (sharp, smooth), overlay (scanlines, LCD grid), quit |
+| L2 (hold) | rewind, 3x backwards |
 | SELECT + START held 1 s | save and return to the shelf |
 | R2 (hold) | fast-forward (4x, no sound) |
 | MENU held + R1 | save a state (green flash) |

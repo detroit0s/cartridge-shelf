@@ -18,7 +18,7 @@
   }));
   const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
   const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
-  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 };
+  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 }, cheats = {};
 
   // drawn covers and backgrounds, one per game
   const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -65,6 +65,15 @@
       case 'external-status': return { running: Date.now() < running, embedded: false };
       case 'external-stop': running = 0; return { ok: true };
       case 'native-state': return { auto: (g()?.plays || 0) > 0, quick: false };
+      case 'cheats-list': case 'cheats-set': {
+        const sys = g()?.system || 'gb';
+        const formats = { gb: 'GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value', gbc: 'GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value', nes: 'Game Genie, 6 or 8 letters (SXIOPO); or address:value', gba: 'CodeBreaker 3AAAAAAA 00VV / 8AAAAAAA VVVV; or address:value' }[sys] || 'address:value';
+        if (name === 'cheats-set') {
+          for (const c of body.cheats || []) { const code = String(c.code || '').toUpperCase().replace(/[-\s]/g, ''); const ok = code.includes(':') || (sys === 'nes' ? /^[APZLGITYEOXUKSVN]{6}([APZLGITYEOXUKSVN]{2})?$/.test(code) : sys === 'gba' ? /^[38][0-9A-F]{11}$/.test(code) : /^[0-9A-F]{6}$|^[0-9A-F]{8}$|^[0-9A-F]{9}$/.test(code)); if (!ok) throw new Error(`"${c.code}" is not a code this game's core knows. Formats for this game: ${formats}`); }
+          cheats[body.id] = (body.cheats || []).map((c) => ({ on: !!c.on, name: c.name || c.code, code: String(c.code).toUpperCase() }));
+        }
+        return { cheats: cheats[body.id] || [], system: sys, formats };
+      }
       case 'add-playtime': { const x = g(); if (x) x.playtime += body.seconds || 0; return state(); }
       case 'update': { const x = g(); if (x && body.name) x.name = body.name; if (x && body.color) x.color = body.color; return state(); }
       case 'remove': lib.games = games.filter((x) => x.id !== body.id); return state();

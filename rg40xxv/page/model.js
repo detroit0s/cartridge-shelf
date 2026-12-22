@@ -17,7 +17,7 @@ $('layers').innerHTML = LAYERS.map(([t, d, ours]) =>
 const FEATS = [
   ['Native 3D shelf', 'The same room as the PC, drawn with SDL2 + OpenGL ES, no browser: game cases with the cover on the lid (the selected one opens on its cartridge), the consoles row to filter by system, the game\'s artwork behind, four room themes, pixel fonts, the insert animation when a game starts, chip-style sounds.'],
   ['Our emulators, native', 'Game Boy, Game Boy Color, NES, Game Boy Advance and DS on our own Rust cores, full screen, paced by the sound card. Pixel-perfect, fit or stretched; sharp or smooth; scanlines or LCD grid; all per game. Fast-forward on R2.'],
-  ['Save states', 'Quick save and load in the pause menu; leaving a game keeps an auto state, so the shelf offers Continue or Start over. Battery saves use the same files as the PC app.'],
+  ['Save states, rewind, cheats', 'Quick save and load in the pause menu; leaving a game keeps an auto state, so the shelf offers Continue or Start over. Hold L2 to rewind the last half minute. Cheats per game (GameShark, Game Genie, CodeBreaker, raw address:value), typed on the console, toggled in the pause menu.'],
   ['Art by itself', 'With a SteamGridDB key (a file on the card, or typed in), covers and backgrounds for games without them download in the background whenever the console is online.'],
   ['Wi-Fi and Bluetooth', 'Wi-Fi networks with an on-screen keyboard for the password. Bluetooth: pair controllers (they work on the shelf and in games) and headphones or speakers.'],
   ['Copy games over Wi-Fi', 'MENU → Copy games shows an address and a 4-digit code; drop ROM files on that page from any phone or PC and they appear on the shelf by themselves. A second microSD card works too.'],
@@ -32,7 +32,7 @@ const FEATS = [
 $('feats').innerHTML = FEATS.map(([t, d]) => `<div><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
 
 const KEYS_SHELF = [['◀ ▶', 'slide along the shelf'], ['L1 / R1', 'jump five games'], ['A', 'open the cartridge: Play / Continue, Start over, Play online, Remove'], ['▼', 'the consoles row: pick one to show only its games'], ['START or MENU', 'the main menu'], ['B', 'back'], ['Volume keys', 'volume; with MENU held, brightness'], ['Power', 'short press: sleep; 5 s: off']];
-const KEYS_GAME = [['D-pad, A, B, X, Y, L1, R1, Start, Select', 'the game (A confirms, B cancels, as printed)'], ['MENU (tap)', 'pause menu: resume, save / load state, scaling, filter, overlay, quit'], ['MENU held + R1 / L1', 'quick save / quick load'], ['R2 (hold)', 'fast-forward, 4×'], ['SELECT + START held 1 s', 'back to the shelf'], ['Volume keys', 'volume; with MENU held, brightness']];
+const KEYS_GAME = [['D-pad, A, B, X, Y, L1, R1, Start, Select', 'the game (A confirms, B cancels, as printed)'], ['MENU (tap)', 'pause menu: resume, save / load state, cheats, scaling, filter, overlay, quit'], ['L2 (hold)', 'rewind, 3x backwards'], ['MENU held + R1 / L1', 'quick save / quick load'], ['R2 (hold)', 'fast-forward, 4×'], ['SELECT + START held 1 s', 'back to the shelf'], ['Volume keys', 'volume; with MENU held, brightness']];
 $('keys-shelf').innerHTML = KEYS_SHELF.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 $('keys-game').innerHTML = KEYS_GAME.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 
@@ -55,6 +55,7 @@ const STATUS = [
   ['done', 'RetroAchievements: log in on the console, achievements checked every frame in GB / GBC / NES / GBA games, unlock banners'],
   ['done', 'Get ports: built-in PortMaster downloader (catalogue, search, progress, runtime fetched once)'],
   ['done', 'Stick light: the RGB ring (effect, colour, brightness), remembered across boots'],
+  ['done', 'Rewind (hold L2) and cheats (GameShark, Game Genie, CodeBreaker, raw), with a Cheats screen on the shelf and in the pause menu'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['done', 'Simulator for a phone or a PC, plus offline HTML copies of the simulator and this page in the repository'],
   ['done', 'Final image 20261222-1bba6f9 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded: everything above is in it'],

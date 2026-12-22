@@ -697,6 +697,14 @@ impl Core for Gba {
         })
     }
     fn ra_console(&self) -> u32 { 5 }
+    fn poke(&mut self, addr: u32, val: u8) {
+        let a = addr as usize;
+        match addr {
+            0x000000..=0x007FFF => self.iwram[a] = val,
+            0x008000..=0x047FFF => self.ewram[a - 0x8000] = val,
+            _ => {}
+        }
+    }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("GBA", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();

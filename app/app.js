@@ -645,6 +645,42 @@ import { createGfx } from './gfx.js';
     });
   }
 
+  // ------------------------------------------------------------------ cheats (handhelds): codes per game, read by the native player
+  async function cheatsMenu(g, sel = 0, st = null) {
+    closeMenu();
+    if (!st) { try { st = await api('cheats-list', { id: g.id }); } catch (e) { Sfx.error(); toast(e.message, true); return; } }
+    const list = st.cheats || [];
+    const save = async (cheats, i) => { try { cheatsMenu(g, i, await api('cheats-set', { id: g.id, cheats })); } catch (e) { Sfx.error(); toast(e.message, true); cheatsMenu(g, i, st); } };
+    const pick = (i) => {
+      const c = list[i];
+      openMenu({
+        title: c.name.toUpperCase(), text: `${c.code}\n${c.on ? 'On: applied while the game runs. Achievements pause while any cheat is on.' : 'Off.'}`,
+        items: [
+          { label: c.on ? 'Switch off' : 'Switch on', act: () => save(list.map((x, k) => (k === i ? { ...x, on: !x.on } : x)), i) },
+          { label: 'Remove', act: () => save(list.filter((_, k) => k !== i), 0) },
+          { label: 'Back', act: () => cheatsMenu(g, i, st) },
+        ],
+        onCancel: () => cheatsMenu(g, i, st),
+      });
+    };
+    openMenu({
+      title: 'CHEATS', sel,
+      text: `${st.formats || ''}\nCheats pause achievements and are off in online play. Rewind: hold L2 in the game.`,
+      items: [
+        ...list.map((c, i) => ({ label: c.name, note: c.on ? 'ON' : 'off', act: () => pick(i) })),
+        { label: 'Add a code…', act: async () => {
+            closeMenu();
+            const code = await askKeyboard('CHEAT CODE', { min: 3 });
+            if (code == null) return cheatsMenu(g, list.length, st);
+            const name = await askKeyboard('NAME (OPTIONAL)', { min: 0 });
+            save([...list, { on: true, name: name || '', code }], list.length);
+          } },
+        { label: 'Back', act: () => cartMenu(g) },
+      ],
+      onCancel: () => cartMenu(g),
+    });
+  }
+
   // ------------------------------------------------------------------ stick light (handhelds): the RGB ring around the left stick
   const LED_MODES = [['off', 'Off'], ['solid', 'Solid'], ['breathe', 'Breathe'], ['rainbow', 'Rainbow']];
   const LED_COLORS = [['#20b4ff', 'Sky blue'], ['#ff2bd6', 'Pink'], ['#ff3030', 'Red'], ['#ff9a00', 'Orange'], ['#ffe600', 'Yellow'], ['#2bff5a', 'Green'], ['#8a4dff', 'Purple'], ['#ffffff', 'White']];
@@ -1009,6 +1045,7 @@ import { createGfx } from './gfx.js';
         { label: NATIVE.includes(g.system) && g.__auto ? '▶ Continue' : '▶ Play', play: true, act: () => { closeMenu(); play(); } },
         NATIVE.includes(g.system) && g.__auto && { label: 'Start over', note: 'from the title', act: () => { closeMenu(); play({ fresh: true }); } },
         NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
+        NATIVE.includes(g.system) && ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },

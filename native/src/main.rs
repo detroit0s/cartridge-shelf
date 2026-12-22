@@ -1153,6 +1153,35 @@ fn with_state(st: &State, extra: Value) -> Value {
 
 const STORE_AREAS: [&str; 3] = ["states", "screenshots", "player"];
 
+/// What the cores accept (cores/src/cheat.rs); a loose check so typos are caught on the shelf.
+fn cheat_formats(sys: &str) -> &'static str {
+    match sys {
+        "gb" | "gbc" => "GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value",
+        "nes" => "Game Genie, 6 or 8 letters (SXIOPO); or address:value",
+        "gba" => "CodeBreaker 3AAAAAAA 00VV / 8AAAAAAA VVVV; or address:value",
+        _ => "address:value",
+    }
+}
+fn check_cheat_code(sys: &str, code: &str) -> Res<()> {
+    let bad = |what: &str| Err(format!("{what}. Formats for this game: {}", cheat_formats(sys)));
+    for part in code.split('+').map(str::trim).filter(|p| !p.is_empty()) {
+        if let Some((a, v)) = part.split_once(':') {
+            if a.trim().is_empty() || v.trim().is_empty() || !a.trim().chars().all(|c| c.is_ascii_hexdigit()) || !v.trim().chars().all(|c| c.is_ascii_hexdigit()) || v.trim().len() > 4 { return bad(&format!("\"{part}\" is not address:value in hex")); }
+            continue;
+        }
+        let clean: String = part.chars().filter(|c| *c != '-' && !c.is_whitespace()).collect();
+        let hex = clean.chars().all(|c| c.is_ascii_hexdigit());
+        let ok = match sys {
+            "gb" | "gbc" => hex && matches!(clean.len(), 8 | 6 | 9),
+            "nes" => matches!(clean.len(), 6 | 8) && clean.chars().all(|c| "APZLGITYEOXUKSVN".contains(c)),
+            "gba" => hex && clean.len() == 12 && matches!(clean.chars().next(), Some('3') | Some('8')),
+            _ => false,
+        };
+        if !ok { return bad(&format!("\"{part}\" is not a code this game's core knows")); }
+    }
+    Ok(())
+}
+
 fn save_path(paths: &Paths, id: &str) -> Res<PathBuf> {
     if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("bad game id".into());
@@ -1577,6 +1606,31 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let player = native_player().ok_or("no native player")?;
             launch_join(&player, &addr)?;
             Ok(json!({ "ok": true }))
+        }
+        // cheats per game: data/states/<id>.cheats, `on|name|code` per line (the player reads it)
+        "cheats-list" | "cheats-set" => {
+            let _ = save_path(&st.paths, &id)?;
+            let sys = find_game(&mut st.lib, &id).map(|g| s(g, "system")).unwrap_or_default();
+            let mut f = st.paths.data.join("states").join(&id).into_os_string(); f.push(".cheats");
+            let f = PathBuf::from(f);
+            if name == "cheats-set" {
+                let mut lines = String::new();
+                for c in body.get("cheats").and_then(|v| v.as_array()).into_iter().flatten() {
+                    let code = s(c, "code").trim().to_uppercase();
+                    if code.is_empty() { continue; }
+                    if let Err(e) = check_cheat_code(&sys, &code) { return Err(e); }
+                    let nm = s(c, "name").trim().replace('|', "/");
+                    lines.push_str(&format!("{}|{}|{}\n", if c["on"].as_bool() == Some(true) { "on" } else { "off" }, if nm.is_empty() { code.clone() } else { nm }, code));
+                }
+                if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
+                if lines.is_empty() { let _ = fs::remove_file(&f); } else { fs::write(&f, lines).map_err(|e| e.to_string())?; }
+            }
+            let list: Vec<Value> = fs::read_to_string(&f).unwrap_or_default().lines().filter_map(|l| {
+                let mut it = l.splitn(3, '|');
+                let (a, b, c) = (it.next()?, it.next()?, it.next()?);
+                Some(json!({ "on": a.trim() == "on", "name": b, "code": c }))
+            }).collect();
+            Ok(json!({ "cheats": list, "system": sys, "formats": cheat_formats(&sys) }))
         }
         "native-state" => {
             let _ = save_path(&st.paths, &id)?;   // checks the id

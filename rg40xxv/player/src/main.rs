@@ -6,7 +6,10 @@
 //! Screen and sound: SDL2. Controls: the console's buttons read from Linux (the same reader as the
 //! shelf), plus a keyboard (arrows, X = A, Z = B, A = Y, S = X, Q/W = L/R, Enter = Start,
 //! Right Shift = Select, Tab = fast-forward, Esc = quit).
-//! Hold R2 (or Tab) to fast-forward. A tap on MENU opens the pause menu (resume, save / load state,
+//! Hold R2 (or Tab) to fast-forward, L2 (or Backspace) to rewind (the last ~30 s, 2x backwards).
+//! Cheats: `<states prefix>.cheats`, one `on|name|code` per line (see cores/src/cheat.rs), toggled in
+//! the pause menu; while any is on, achievements are paused and online play refuses them.
+//! A tap on MENU opens the pause menu (resume, save / load state, cheats,
 //! scaling, filter, scanlines or LCD grid, quit); SELECT + START held for one second saves and quits. With MENU held: R1 saves a state, L1 loads it (F5 / F7 on a keyboard); MENU + volume keys
 //! set the brightness (in the backend). On quit the whole game is kept in an "auto" state and
 //! `--resume` continues from it next time. States live in `<--states prefix>.q.state` / `.auto.state`.
@@ -108,6 +111,26 @@ fn state_load(a: &Args, core: &mut dyn Core, which: &str) -> (u32, [u8; 3]) {
     let ok = a.states.as_ref().and_then(|p| std::fs::read(state_file(p, which)).ok()).is_some_and(|d| core.load_state(&d));
     if ok { (18, [60, 130, 255]) } else { (18, [230, 50, 50]) }
 }
+
+fn pad_l2() -> bool { pad::PAD.lock().unwrap().buttons[6] }
+
+/// The rewind buffer: a state every other frame, as many as fit in about 40 MB.
+struct Rewind { buf: std::collections::VecDeque<Vec<u8>>, cap: usize, tick: u32 }
+impl Rewind {
+    fn new() -> Rewind { Rewind { buf: Default::default(), cap: 0, tick: 0 } }
+    fn push(&mut self, core: &dyn Core) {
+        self.tick += 1;
+        if self.tick % 2 != 0 { return; }
+        let s = core.save_state();
+        if s.is_empty() { return; }
+        if self.cap == 0 { self.cap = (40 << 20) / s.len().max(1); self.cap = self.cap.clamp(30, 4000); }
+        if self.buf.len() >= self.cap { self.buf.pop_front(); }
+        self.buf.push_back(s);
+    }
+    fn pop(&mut self, core: &mut dyn Core) -> bool { self.buf.pop_back().is_some_and(|s| core.load_state(&s)) }
+}
+
+fn cheats_file(prefix: &Path) -> PathBuf { let mut p = prefix.as_os_str().to_owned(); p.push(".cheats"); PathBuf::from(p) }
 
 fn pad_buttons() -> (u32, bool, bool, bool) {
     let p = pad::PAD.lock().unwrap();
@@ -276,6 +299,14 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let title = std::ffi::CString::new(format!("Cartridge Shelf: {name}")).unwrap();
     let mut video = a.states.as_ref().map(|p| menu::Video::load(p, &a.system)).unwrap_or_else(|| menu::Video::default_for(&a.system));
     let pause = menu::Menu::new();
+    let mut cheats = a.states.as_ref().and_then(|p| std::fs::read_to_string(cheats_file(p)).ok()).map(|t| retro_cores::cheat::Cheats::parse_file(&a.system, &t)).unwrap_or_else(|| retro_cores::cheat::Cheats::new(&a.system));
+    if link.is_some() && cheats.any_on() { eprintln!("online play: cheats stay off"); for c in cheats.list.iter_mut() { c.on = false; } }
+    cheats.sync(core);
+    if cheats.any_on() && ra_session.is_some() { eprintln!("cheats are on: achievements paused for this session"); ra_session = None; }
+    let mut rewind = Rewind::new();
+    let mut rewinding = false;
+    let mut cheat_page = false;
+    let mut key_rw = false;
     unsafe {
         if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
@@ -343,6 +374,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                         let repeat = b[13] != 0;
                         if scan == 41 && down && !repeat { if paused { paused = false; } else { paused = true; pause_sel = 0; menu_dirty = true; } }
                         if scan == 43 { key_ff = down; }
+                        if scan == 42 { key_rw = down; }
                         if scan == 62 && down { flash = state_save(a, core, "q"); }     // F5
                         if scan == 64 && down { flash = state_load(a, core, "q"); }     // F7
                         let bit = key_bit(scan);
@@ -375,6 +407,21 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 if let Some(l) = link.as_mut() { if pad_prev & 0x8000_0000 == 0 { l.send(&net::Msg::Pause(true)); pad_prev |= 0x8000_0000; } }
                 // ---- the pause menu: new presses only
                 let pressed = b & !pad_prev;
+                let confirm = pressed & btn::A != 0 || key_event.is_some_and(|(s, _)| s == 40);
+                if cheat_page {
+                    // ---- the cheats page: the list, then Back
+                    let n = cheats.list.len().max(1) + 1;
+                    if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
+                    if pressed & btn::DOWN != 0 { pause_sel = (pause_sel + 1) % n; menu_dirty = true; }
+                    if pressed & btn::B != 0 || (confirm && pause_sel == n - 1) { cheat_page = false; pause_sel = 3; menu_dirty = true; }
+                    else if confirm && pause_sel < cheats.list.len() && link.is_none() {
+                        cheats.list[pause_sel].on = !cheats.list[pause_sel].on;
+                        cheats.sync(core);
+                        if let Some(p) = &a.states { let _ = std::fs::write(cheats_file(p), cheats.to_file()); }
+                        if cheats.any_on() && ra_session.is_some() { eprintln!("cheats are on: achievements paused"); ra_session = None; }
+                        menu_dirty = true;
+                    }
+                } else {
                 let n = menu::ITEMS.len();
                 if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
                 if pressed & btn::DOWN != 0 { pause_sel = (pause_sel + 1) % n; menu_dirty = true; }
@@ -382,14 +429,16 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 if pressed & btn::LEFT != 0 { m.cycle(&mut video, -1); menu_dirty = true; }
                 if pressed & btn::RIGHT != 0 { m.cycle(&mut video, 1); menu_dirty = true; }
                 if pressed & btn::B != 0 { paused = false; }
-                if pressed & btn::A != 0 || key_event.is_some_and(|(s, _)| s == 40) {
+                if confirm {
                     match menu::ITEMS[pause_sel] {
                         Item::Resume => paused = false,
                         Item::SaveState => { flash = state_save(a, core, "q"); paused = false; }
                         Item::LoadState => { flash = state_load(a, core, "q"); paused = false; }
+                        Item::Cheats => { cheat_page = true; pause_sel = 0; menu_dirty = true; }
                         Item::Quit => quit = true,
                         _ => { m.cycle(&mut video, 1); menu_dirty = true; }
                     }
+                }
                 }
                 pad_prev = b;
                 if let Some(p) = &a.states { video.save(p); }
@@ -447,15 +496,27 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 pad_prev = b;
                 core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
                 let ff = pad_ff || key_ff;
+                rewinding = (pad_l2() || key_rw) && !ff;
+                if rewinding {
+                    // ---- rewind: step back through the buffer, no sound, the picture as it was
+                    // two states back (4 frames), one frame forward to draw it: 3x backwards
+                    if !rewind.pop(core) { rewinding = false; } else { rewind.pop(core); core.set_render(true); core.run_frame(); cheats.frame(core); }
+                    audio.clear(); core.take_audio(&mut audio);
+                    if dev != 0 { (sdl.ClearQueuedAudio)(dev); started = false; }
+                    flash = (2, [120, 90, 255]);
+                } else {
                 for i in 0..if ff { 4 } else { 1 } {
                     core.set_render(!ff || i == 3);
                     core.run_frame();
+                    cheats.frame(core);
                     if let Some(r) = ra_session.as_mut() { r.frame(core); }
                     audio.clear();
                     core.take_audio(&mut audio);
                     if dev != 0 && !ff {
                         (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32);
                     }
+                }
+                rewind.push(core);
                 }
                 frame += 1;
                 if ff && dev != 0 { (sdl.ClearQueuedAudio)(dev); }
@@ -526,7 +587,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
             if paused {
                 if menu_dirty {
                     let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
-                    let img = m.render(out_w as usize, out_h as usize, &video, has_state(a), &name.to_uppercase());
+                    let img = if cheat_page { m.render_cheats(out_w as usize, out_h as usize, &cheats, "CHEATS") } else { m.render(out_w as usize, out_h as usize, &video, has_state(a), (cheats.list.len(), cheats.list.iter().filter(|c| c.on).count()), &name.to_uppercase()) };
                     (sdl.UpdateTexture)(menu_tex, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
                     menu_dirty = false;
                 }
@@ -536,7 +597,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
 
             // pacing: by the sound card when there is one, otherwise by the clock
             let ff = (pad_ff || key_ff) && link.is_none();
-            if paused {
+            if rewinding { deadline += frame_time; let now = Instant::now(); if deadline > now { std::thread::sleep(deadline - now) } else { deadline = now } }
+            else if paused {
                 std::thread::sleep(Duration::from_millis(16));
                 deadline = Instant::now();
             } else if dev != 0 && !ff {

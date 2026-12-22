@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize) }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize) }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -54,7 +54,7 @@ struct App {
     wifi_cache: Value,
     row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
     bt_cache: Value, upload_open: Option<Instant>,
-    led: Value,
+    led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
@@ -125,7 +125,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -266,6 +266,7 @@ impl App {
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
             Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
             Then::PortsList(q, rtr, off) => { self.ports_cache = v.clone(); self.ports_query = q; self.ports_rtr = rtr; self.ports_offset = off; self.menu = Some(self.ports_menu(&v)); }
+            Then::Cheats(sel) => { self.cheats = v; self.menu = Some(self.cheats_menu(sel)); }
             Then::Led(sel) => {
                 self.led = v.clone();
                 if let Some(e) = v["error"].as_str() { self.toast(e, true); }
@@ -484,6 +485,35 @@ impl App {
                     self.launching = Some(i);
                 }
             }
+            Act::Cheats(sel) => { if let Some(g) = self.game() { self.call("cheats-list", json!({ "id": g.id }), Then::Cheats(sel), None); } }
+            Act::CheatPick(i) => {
+                let c = self.cheats["cheats"][i].clone();
+                let on = c["on"].as_bool() == Some(true);
+                let text = format!("{}\n{}", c["code"].as_str().unwrap_or(""), if on { "On: applied while the game runs. Achievements pause while any cheat is on." } else { "Off." });
+                self.menu = Some(Menu::new(&c["name"].as_str().unwrap_or("").to_uppercase(), vec![
+                    item(if on { "Switch off" } else { "Switch on" }, Act::CheatToggle(i)), item("Remove", Act::CheatRemove(i)), item("Back", Act::Cheats(i))]).text(&text).cancel(Act::Cheats(i)));
+            }
+            Act::CheatToggle(i) => { let mut list = self.cheats["cheats"].clone(); if let Some(c) = list.get_mut(i) { c["on"] = json!(c["on"].as_bool() != Some(true)); } self.cheats_save(list, i); }
+            Act::CheatRemove(i) => { let mut list = self.cheats["cheats"].clone(); if let Some(a) = list.as_array_mut() { if i < a.len() { a.remove(i); } } self.cheats_save(list, 0); }
+            Act::CheatCode => {
+                self.menu = None;
+                let n = self.cheats["cheats"].as_array().map(|a| a.len()).unwrap_or(0);
+                self.keyboard = Some(Keyboard { title: "CHEAT CODE".into(), value: String::new(), x: 0, y: 1, sym: false, shift: true, min: 3,
+                    then: Box::new(move |v| match v { Some(code) => Act::CheatName(code), None => Act::Cheats(n) }) });
+            }
+            Act::CheatName(code) => {
+                self.menu = None;
+                let n = self.cheats["cheats"].as_array().map(|a| a.len()).unwrap_or(0);
+                let code2 = code.clone();
+                self.keyboard = Some(Keyboard { title: "NAME (OPTIONAL)".into(), value: String::new(), x: 0, y: 1, sym: false, shift: true, min: 0,
+                    then: Box::new(move |v| Act::CheatAddDone(code2.clone(), v.unwrap_or_default(), n)) });
+            }
+            Act::CheatAddDone(code, name, n) => {
+                let mut list = self.cheats["cheats"].clone();
+                if list.as_array().is_none() { list = json!([]); }
+                list.as_array_mut().unwrap().push(json!({ "on": true, "name": name, "code": code }));
+                self.cheats_save(list, n);
+            }
             Act::Led(sel) => self.call("led-status", json!({}), Then::Led(sel), None),
             Act::LedSet(key, value, sel) => {
                 let body = if key == "brightness" { json!({ "brightness": value.parse::<i64>().unwrap_or(60) }) } else { json!({ key: value }) };
@@ -603,6 +633,7 @@ impl App {
         let mut items = vec![item(if native && self.has_auto { "Continue" } else { "Play" }, Act::Play { fresh: false })];
         if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
         if native && g.system != "ports" { items.push(noted("Play online", "host, friends join nearby", Act::Host)); }
+        if native && matches!(g.system.as_str(), "gb" | "gbc" | "nes" | "gba") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
         let text = format!("{}\n{} · played {} · {}", system_name(&g.system), match g.plays { 0 => "never launched".to_string(), 1 => "launched once".to_string(), n => format!("launched {n} times") },
             fmt_time(g.playtime), g.last_played.as_deref().map(ago).unwrap_or_else(|| "never".into()));
@@ -648,6 +679,20 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn cheats_save(&mut self, list: Value, sel: usize) {
+        let Some(g) = self.game() else { return };
+        self.call("cheats-set", json!({ "id": g.id, "cheats": list }), Then::Cheats(sel), None);
+    }
+
+    fn cheats_menu(&self, sel: usize) -> Menu {
+        let list: Vec<&Value> = self.cheats["cheats"].as_array().into_iter().flatten().collect();
+        let mut items: Vec<Item> = list.iter().enumerate().map(|(i, c)| noted(c["name"].as_str().unwrap_or("?"), if c["on"].as_bool() == Some(true) { "ON" } else { "off" }, Act::CheatPick(i))).collect();
+        items.push(item("Add a code…", Act::CheatCode));
+        items.push(item("Back", Act::CartMenu));
+        let text = format!("{}\nCheats pause achievements and are off in online play. Rewind: hold L2 in the game.", self.cheats["formats"].as_str().unwrap_or(""));
+        Menu::new("CHEATS", items).text(&text).sel_at(sel).cancel(Act::CartMenu)
     }
 
     fn led_menu(&self, sel: usize) -> Menu {

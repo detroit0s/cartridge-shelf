@@ -892,6 +892,19 @@ impl Core for Gb {
         })
     }
     fn ra_console(&self) -> u32 { if self.cgb { 6 } else { 4 } }
+    fn poke(&mut self, addr: u32, val: u8) {
+        let a = addr as usize;
+        match addr {
+            0x8000..=0x9FFF => self.vram[a - 0x8000] = val,
+            0xA000..=0xBFFF => if !self.ram.is_empty() { let n = self.ram.len(); self.ram[(a - 0xA000) % n] = val; },
+            0xC000..=0xDFFF => self.wram[a - 0xC000] = val,
+            0xE000..=0xFDFF => self.wram[a - 0xE000] = val,
+            0xFF80..=0xFFFE => self.hram[a - 0xFF80] = val,
+            0x10000..=0x15FFF if self.cgb => self.wram[0x2000 + (a - 0x10000)] = val,
+            _ => {}
+        }
+    }
+    fn rom_mut(&mut self) -> &mut [u8] { &mut self.rom }
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("GB", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();
