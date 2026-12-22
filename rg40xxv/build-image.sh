@@ -31,7 +31,7 @@ PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl 
       iwd bluez avahi-daemon openssh-server zram-tools
       cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
       cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
-      pipewire pipewire-alsa wireplumber alsa-utils plymouth)
+      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth)
 rm -rf "$ROOT"
 mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
   --components=main,non-free-firmware trixie "$ROOT" http://deb.debian.org/debian
@@ -82,7 +82,7 @@ chroot "$ROOT" plymouth-set-default-theme cartridge
 echo "cartridge" > "$ROOT/etc/hostname"
 printf '127.0.0.1 localhost\n127.0.1.1 cartridge\n' > "$ROOT/etc/hosts"
 : > "$ROOT/etc/machine-id"      # generated on first boot (kept in the writable overlay)
-chroot "$ROOT" systemctl enable cartridge-shelf cartridge-kiosk cartridge-chime cartridge-firstboot cartridge-tune iwd zramswap
+chroot "$ROOT" systemctl enable cartridge-shelf cartridge-kiosk cartridge-chime cartridge-firstboot cartridge-tune iwd zramswap bluetooth
 chroot "$ROOT" systemctl disable ssh getty@tty1 2>/dev/null || true
 chroot "$ROOT" systemctl set-default graphical.target
 cat > "$ROOT/etc/os-release" <<EOF

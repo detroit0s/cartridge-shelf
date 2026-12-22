@@ -6,8 +6,8 @@
 //! Screen and sound: SDL2. Controls: the console's buttons read from Linux (the same reader as the
 //! shelf), plus a keyboard (arrows, X = A, Z = B, A = Y, S = X, Q/W = L/R, Enter = Start,
 //! Right Shift = Select, Tab = fast-forward, Esc = quit).
-//! Hold R2 (or Tab) to fast-forward. A tap on MENU, or SELECT + START held for one second, saves and
-//! quits. With MENU held: R1 saves a state, L1 loads it (F5 / F7 on a keyboard); MENU + volume keys
+//! Hold R2 (or Tab) to fast-forward. A tap on MENU opens the pause menu (resume, save / load state,
+//! scaling, filter, scanlines or LCD grid, quit); SELECT + START held for one second saves and quits. With MENU held: R1 saves a state, L1 loads it (F5 / F7 on a keyboard); MENU + volume keys
 //! set the brightness (in the backend). On quit the whole game is kept in an "auto" state and
 //! `--resume` continues from it next time. States live in `<--states prefix>.q.state` / `.auto.state`.
 //!
@@ -17,6 +17,7 @@
 #[path = "../../../native/src/pad.rs"]
 #[allow(dead_code)]
 mod pad;
+mod menu;
 mod sdl;
 
 use retro_cores::{btn, Core, SAMPLE_RATE};
@@ -167,14 +168,16 @@ fn main() {
 }
 
 fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> {
+    use menu::{Item, Overlay, Scaling};
     let sdl = sdl::Sdl::load()?;
-    let title = std::ffi::CString::new(format!("Cartridge Shelf: {}", Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy())).unwrap();
+    let name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let title = std::ffi::CString::new(format!("Cartridge Shelf: {name}")).unwrap();
+    let mut video = a.states.as_ref().map(|p| menu::Video::load(p, &a.system)).unwrap_or_else(|| menu::Video::default_for(&a.system));
+    let pause = menu::Menu::new();
     unsafe {
         if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
-        // pixel-perfect for GB, NES and DS; GBA (2.67x on 640x480) is smoothed so its pixels stay even
-        let smooth = a.system == "gba";
-        sdl.hint("SDL_RENDER_SCALE_QUALITY", if smooth { "1" } else { "0" });
+        sdl.hint("SDL_RENDER_SCALE_QUALITY", "0");
         let win = (sdl.CreateWindow)(title.as_ptr(), sdl::POS_UNDEFINED, sdl::POS_UNDEFINED, 640, 480,
                                      sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN);
         if win.is_null() { return Err(format!("no window: {}", sdl.error())); }
@@ -183,10 +186,15 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
         if ren.is_null() { ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_SOFTWARE); }
         if ren.is_null() { return Err(format!("no renderer: {}", sdl.error())); }
         let (mut w, mut h) = (core.width(), core.height());
-        (sdl.RenderSetLogicalSize)(ren, w as i32, h as i32);
-        if !smooth { (sdl.RenderSetIntegerScale)(ren, 1); }
         (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
         let mut tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
+        let (mut out_w, mut out_h) = (640, 480);
+        (sdl.GetRendererOutputSize)(ren, &mut out_w, &mut out_h);
+        // the overlay (scanlines / grid) at 3x the game's resolution, and the pause menu at the screen's
+        let mut overlay_tex: sdl::P = std::ptr::null_mut();
+        let mut overlay_kind = Overlay::None;
+        let menu_tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, out_h);
+        (sdl.SetTextureBlendMode)(menu_tex, sdl::BLENDMODE_BLEND);
 
         let mut dev = 0;
         if sound_ok {
@@ -214,8 +222,14 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
         let mut last_save = Instant::now();
         let mut frame = 0u64;
         let mut ev = [0u64; 8];
+        let mut paused = false;
+        let mut pause_sel = 0usize;
+        let mut pad_prev = 0u32;
+        let mut menu_dirty = true;
+        let has_state = |a: &Args| a.states.as_ref().map(|p| state_file(p, "q").exists()).unwrap_or(false);
 
         while !quit {
+            let mut key_event: Option<(i32, bool)> = None;
             while (sdl.PollEvent)(ev.as_mut_ptr() as *mut u8) != 0 {
                 let b = std::slice::from_raw_parts(ev.as_ptr() as *const u8, 64);
                 let kind = u32::from_ne_bytes(b[0..4].try_into().unwrap());
@@ -224,19 +238,24 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                     sdl::EV_QUIT => quit = true,
                     sdl::EV_KEYDOWN | sdl::EV_KEYUP => {
                         let down = kind == sdl::EV_KEYDOWN;
-                        if scan == 41 && down { quit = true; }
+                        let repeat = b[13] != 0;
+                        if scan == 41 && down && !repeat { if paused { paused = false; } else { paused = true; pause_sel = 0; menu_dirty = true; } }
                         if scan == 43 { key_ff = down; }
                         if scan == 62 && down { flash = state_save(a, core, "q"); }     // F5
                         if scan == 64 && down { flash = state_load(a, core, "q"); }     // F7
                         let bit = key_bit(scan);
                         if down { keys |= bit } else { keys &= !bit }
+                        if down && !repeat { key_event = Some((scan, true)); }
                     }
                     _ => {}
                 }
             }
             let (pb, pad_ff, menu, _) = pad_buttons();
             if menu && !menu_was { menu_down = Some(Instant::now()); menu_combo = false; }
-            if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) && !menu_combo { quit = true; }
+            if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) && !menu_combo {
+                // a tap on MENU: the pause menu (or back to the game)
+                paused = !paused; pause_sel = 0; menu_dirty = true;
+            }
             // MENU held: R1 saves a state, L1 loads it
             let (l1, r1) = (pb & btn::L != 0, pb & btn::R != 0);
             if menu && r1 && !r1_was { menu_combo = true; flash = state_save(a, core, "q"); }
@@ -249,44 +268,103 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
             } else {
                 combo = None;
             }
-            core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
-            let ff = pad_ff || key_ff;
 
-            for i in 0..if ff { 4 } else { 1 } {
-                core.set_render(!ff || i == 3);
-                core.run_frame();
-                audio.clear();
-                core.take_audio(&mut audio);
-                if dev != 0 && !ff {
-                    (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32);
+            if paused {
+                // ---- the pause menu: new presses only
+                let pressed = b & !pad_prev;
+                let n = menu::ITEMS.len();
+                if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
+                if pressed & btn::DOWN != 0 { pause_sel = (pause_sel + 1) % n; menu_dirty = true; }
+                let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
+                if pressed & btn::LEFT != 0 { m.cycle(&mut video, -1); menu_dirty = true; }
+                if pressed & btn::RIGHT != 0 { m.cycle(&mut video, 1); menu_dirty = true; }
+                if pressed & btn::B != 0 { paused = false; }
+                if pressed & btn::A != 0 || key_event.is_some_and(|(s, _)| s == 40) {
+                    match menu::ITEMS[pause_sel] {
+                        Item::Resume => paused = false,
+                        Item::SaveState => { flash = state_save(a, core, "q"); paused = false; }
+                        Item::LoadState => { flash = state_load(a, core, "q"); paused = false; }
+                        Item::Quit => quit = true,
+                        _ => { m.cycle(&mut video, 1); menu_dirty = true; }
+                    }
                 }
+                pad_prev = b;
+                if let Some(p) = &a.states { video.save(p); }
+                if dev != 0 { (sdl.ClearQueuedAudio)(dev); started = false; }
+            } else {
+                pad_prev = b;
+                core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
+                let ff = pad_ff || key_ff;
+                for i in 0..if ff { 4 } else { 1 } {
+                    core.set_render(!ff || i == 3);
+                    core.run_frame();
+                    audio.clear();
+                    core.take_audio(&mut audio);
+                    if dev != 0 && !ff {
+                        (sdl.QueueAudio)(dev, audio.as_ptr() as *const _, (audio.len() * 4) as u32);
+                    }
+                }
+                frame += 1;
+                if ff && dev != 0 { (sdl.ClearQueuedAudio)(dev); }
             }
-            frame += 1;
 
             if (core.width(), core.height()) != (w, h) {
                 (w, h) = (core.width(), core.height());
                 (sdl.DestroyTexture)(tex);
                 tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
-                (sdl.RenderSetLogicalSize)(ren, w as i32, h as i32);
+                if !overlay_tex.is_null() { (sdl.DestroyTexture)(overlay_tex); overlay_tex = std::ptr::null_mut(); overlay_kind = Overlay::None; }
             }
+            // ---- where the picture goes: pixel-perfect (whole multiples), fit (same shape), or stretched
+            (sdl.GetRendererOutputSize)(ren, &mut out_w, &mut out_h);
+            let dst = match video.scaling {
+                Scaling::Stretch => sdl::Rect { x: 0, y: 0, w: out_w, h: out_h },
+                Scaling::Fit => { let k = (out_w as f32 / w as f32).min(out_h as f32 / h as f32); let (dw, dh) = ((w as f32 * k) as i32, (h as f32 * k) as i32); sdl::Rect { x: (out_w - dw) / 2, y: (out_h - dh) / 2, w: dw, h: dh } }
+                Scaling::Pixel => { let k = ((out_w / w as i32).min(out_h / h as i32)).max(1); let (dw, dh) = (w as i32 * k, h as i32 * k); sdl::Rect { x: (out_w - dw) / 2, y: (out_h - dh) / 2, w: dw, h: dh } }
+            };
+            (sdl.SetTextureScaleMode)(tex, if video.smooth { sdl::SCALEMODE_LINEAR } else { sdl::SCALEMODE_NEAREST });
             (sdl.UpdateTexture)(tex, std::ptr::null(), core.framebuffer().as_ptr() as *const _, (w * 4) as i32);
             (sdl.RenderClear)(ren);
-            (sdl.RenderCopy)(ren, tex, std::ptr::null(), std::ptr::null());
+            (sdl.RenderCopy)(ren, tex, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+            if video.overlay != Overlay::None {
+                if overlay_kind != video.overlay || overlay_tex.is_null() {
+                    if !overlay_tex.is_null() { (sdl.DestroyTexture)(overlay_tex); }
+                    let img = menu::overlay_image(video.overlay, w, h, 3);
+                    overlay_tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, (w * 3) as i32, (h * 3) as i32);
+                    (sdl.UpdateTexture)(overlay_tex, std::ptr::null(), img.as_ptr() as *const _, (w * 3 * 4) as i32);
+                    (sdl.SetTextureBlendMode)(overlay_tex, sdl::BLENDMODE_BLEND);
+                    (sdl.SetTextureScaleMode)(overlay_tex, sdl::SCALEMODE_LINEAR);
+                    overlay_kind = video.overlay;
+                }
+                (sdl.RenderCopy)(ren, overlay_tex, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+            }
             if flash.0 > 0 {
                 // a coloured frame around the picture for a moment: green = state saved, blue = loaded, red = failed
                 flash.0 -= 1;
                 let [r, g, bl] = flash.1;
                 (sdl.SetRenderDrawColor)(ren, r, g, bl, 255);
-                let (w, h, t) = (w as i32, h as i32, (h / 48).max(2) as i32);
-                for rc in [sdl::Rect { x: 0, y: 0, w, h: t }, sdl::Rect { x: 0, y: h - t, w, h: t }, sdl::Rect { x: 0, y: 0, w: t, h }, sdl::Rect { x: w - t, y: 0, w: t, h }] {
+                let t = (dst.h / 48).max(2);
+                for rc in [sdl::Rect { x: dst.x, y: dst.y, w: dst.w, h: t }, sdl::Rect { x: dst.x, y: dst.y + dst.h - t, w: dst.w, h: t }, sdl::Rect { x: dst.x, y: dst.y, w: t, h: dst.h }, sdl::Rect { x: dst.x + dst.w - t, y: dst.y, w: t, h: dst.h }] {
                     (sdl.RenderFillRect)(ren, &rc);
                 }
                 (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
             }
+            if paused {
+                if menu_dirty {
+                    let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
+                    let img = m.render(out_w as usize, out_h as usize, &video, has_state(a), &name.to_uppercase());
+                    (sdl.UpdateTexture)(menu_tex, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
+                    menu_dirty = false;
+                }
+                (sdl.RenderCopy)(ren, menu_tex, std::ptr::null(), std::ptr::null());
+            }
             (sdl.RenderPresent)(ren);
 
             // pacing: by the sound card when there is one, otherwise by the clock
-            if dev != 0 && !ff {
+            let ff = pad_ff || key_ff;
+            if paused {
+                std::thread::sleep(Duration::from_millis(16));
+                deadline = Instant::now();
+            } else if dev != 0 && !ff {
                 if !started && (sdl.GetQueuedAudioSize)(dev) >= target { (sdl.PauseAudioDevice)(dev, 0); started = true; }
                 let t = Instant::now();
                 while started && (sdl.GetQueuedAudioSize)(dev) > target && t.elapsed() < frame_time * 3 {
@@ -298,7 +376,6 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver) -> Result<(), String> 
                 let now = Instant::now();
                 if deadline > now { std::thread::sleep(deadline - now) } else { deadline = now }
             }
-            if ff && dev != 0 { (sdl.ClearQueuedAudio)(dev); }
 
             if last_save.elapsed() > Duration::from_secs(5) {
                 saver.flush(core);

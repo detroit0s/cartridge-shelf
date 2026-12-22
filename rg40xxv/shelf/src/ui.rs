@@ -17,6 +17,7 @@ pub enum Act {
     Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
     Sgdb, SgdbKey(String),
+    Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, Stats,
 }
 
 #[derive(Clone)]

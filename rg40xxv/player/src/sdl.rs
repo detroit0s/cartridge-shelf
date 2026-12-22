@@ -3,9 +3,29 @@
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
+#[cfg(not(windows))]
 extern "C" {
     fn dlopen(file: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+#[cfg(windows)]
+extern "system" {
+    fn LoadLibraryA(name: *const c_char) -> *mut c_void;
+    fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+fn open_lib(name: &str) -> *mut c_void {
+    let c = CString::new(name).unwrap();
+    #[cfg(not(windows))]
+    unsafe { dlopen(c.as_ptr(), 2) }
+    #[cfg(windows)]
+    unsafe { LoadLibraryA(c.as_ptr()) }
+}
+fn sym(lib: *mut c_void, name: &str) -> *mut c_void {
+    let c = CString::new(name).unwrap();
+    #[cfg(not(windows))]
+    unsafe { dlsym(lib, c.as_ptr()) }
+    #[cfg(windows)]
+    unsafe { GetProcAddress(lib, c.as_ptr()) }
 }
 
 pub type P = *mut c_void;
@@ -35,6 +55,9 @@ pub const RENDERER_ACCELERATED: u32 = 0x2;
 pub const RENDERER_SOFTWARE: u32 = 0x1;
 pub const PIXELFORMAT_RGBA32: u32 = 0x1676_2004; // ABGR8888 = bytes R,G,B,A on little-endian
 pub const TEXTUREACCESS_STREAMING: c_int = 1;
+pub const BLENDMODE_BLEND: c_int = 1;
+pub const SCALEMODE_NEAREST: c_int = 0;
+pub const SCALEMODE_LINEAR: c_int = 1;
 pub const AUDIO_F32: u16 = 0x8120;
 pub const EV_QUIT: u32 = 0x100;
 pub const EV_KEYDOWN: u32 = 0x300;
@@ -46,14 +69,9 @@ macro_rules! api {
         pub struct Sdl { $(pub $name: unsafe extern "C" fn($($a),*) $(-> $r)?,)* }
         impl Sdl {
             pub fn load() -> Result<Sdl, String> {
-                let lib = ["libSDL2-2.0.so.0", "libSDL2.so"].iter().find_map(|n| {
-                    let c = CString::new(*n).unwrap();
-                    let h = unsafe { dlopen(c.as_ptr(), 2) };
-                    (!h.is_null()).then_some(h)
-                }).ok_or("SDL2 is not installed (libSDL2-2.0.so.0)")?;
+                let lib = ["libSDL2-2.0.so.0", "libSDL2.so", "SDL2.dll"].iter().find_map(|n| { let h = open_lib(n); (!h.is_null()).then_some(h) }).ok_or("SDL2 is not installed (libSDL2-2.0.so.0 / SDL2.dll)")?;
                 Ok(Sdl { $($name: unsafe {
-                    let c = CString::new(concat!("SDL_", stringify!($name))).unwrap();
-                    let f = dlsym(lib, c.as_ptr());
+                    let f = sym(lib, concat!("SDL_", stringify!($name)));
                     if f.is_null() { return Err(format!("SDL2 has no SDL_{}", stringify!($name))); }
                     std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($a),*) $(-> $r)?>(f)
                 },)* })
@@ -80,6 +98,10 @@ api! {
     RenderCopy: fn(P, P, *const c_void, *const c_void) -> c_int;
     RenderPresent: fn(P);
     RenderFillRect: fn(P, *const Rect) -> c_int;
+    SetTextureBlendMode: fn(P, c_int) -> c_int;
+    SetTextureAlphaMod: fn(P, u8) -> c_int;
+    SetTextureScaleMode: fn(P, c_int) -> c_int;
+    GetRendererOutputSize: fn(P, *mut c_int, *mut c_int) -> c_int;
     PollEvent: fn(*mut u8) -> c_int;
     OpenAudioDevice: fn(*const c_char, c_int, *const AudioSpec, *mut AudioSpec, c_int) -> u32;
     PauseAudioDevice: fn(u32, c_int);

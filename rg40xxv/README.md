@@ -62,7 +62,8 @@ the four CPU cores, full screen through SDL2, paced by the sound card. Battery s
 
 | Button | In a game |
 |---|---|
-| MENU (tap), or SELECT + START held 1 s | save and return to the shelf |
+| MENU (tap) | pause menu: resume, save / load state, scaling (pixel-perfect, fit, stretch), filter (sharp, smooth), overlay (scanlines, LCD grid), quit |
+| SELECT + START held 1 s | save and return to the shelf |
 | R2 (hold) | fast-forward (4x, no sound) |
 | MENU held + R1 | save a state (green flash) |
 | MENU held + L1 | load that state (blue flash; red = nothing to load) |
@@ -126,6 +127,21 @@ of clearcoat/iridescence, 1:1 pixels, 30 fps once the shelf has settled and no 3
 game has the screen. `cartridge-tune.service` keeps the CPU and GPU at full clock and raises the card
 read-ahead. The games themselves, the controls, Wi-Fi, battery and updates are native (Rust/SDL2);
 the shelf's own screen stays a web page in WPE, which is what makes the 3D room and the PC app one code.
+
+More, all in the native shelf's menu:
+- **Bluetooth**: pair and connect controllers (they then work in the shelf and games) and headphones or
+  speakers (sound goes there), through BlueZ; forget them again. PipeWire's Bluetooth plugin is in the image.
+- **Copy games over Wi-Fi**: the console serves a page on the local network (port 47901, address and a
+  4-digit code shown on the screen); drop ROM files on it from any phone or PC and they land in the games
+  folder, sorted by system, and appear on the shelf by themselves. On only while the screen is open.
+- **Stats & achievements**: the shelf's own achievements, the same 15 as on the PC.
+- **PC game ports**: a launch script (`.sh`) inside a `ports` folder on a card shows up as a "PC port"
+  and runs on the console's screen when played (PortMaster-style; only ports built for arm64 Linux
+  with SDL2 run as they are, no gl4es / box86 layer yet).
+- Video settings are kept per game next to its save states (`<game id>.video`).
+
+Not on the console: online play (the PC uses WebRTC with pasted invite codes; a native version would need a
+different, LAN-based link) and RetroAchievements (needs memory maps in the cores and the RA protocol).
 
 Everything in PLAN.md is built; what is left is the first boot on the real console (and measuring how
 smooth the shelf is there: if WPE on the G31 is still not smooth, a flat 2D shelf mode is the next step).

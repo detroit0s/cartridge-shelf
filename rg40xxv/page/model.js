@@ -28,6 +28,9 @@ const STATUS = [
   ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
   ['done', 'Native shelf: the same room as the PC (cases with opening lids, consoles row, artwork background, insert animation, pixel fonts), drawn with SDL2 + OpenGL ES, no browser'],
   ['done', 'Covers and backgrounds from SteamGridDB download by themselves when the console is online'],
+  ['done', 'Pause menu in games: save/load state, scaling, filter, scanlines / LCD grid, per game'],
+  ['done', 'Bluetooth controllers and headphones; copy games over Wi-Fi from any browser; PC game ports folder; stats & achievements'],
+  ['', 'Online play on the console (LAN link) and RetroAchievements'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];

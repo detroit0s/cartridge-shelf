@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -53,6 +53,7 @@ struct App {
     quit: bool,
     wifi_cache: Value,
     row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
+    bt_cache: Value, upload_open: Option<Instant>,
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
     last_input: Instant,
@@ -122,7 +123,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -162,6 +163,7 @@ fn run() -> Result<(), String> {
         app.sfx.on = app.lib.settings["sound"].as_bool() != Some(false);
         for q in std::mem::take(&mut app.sfx_q) { match q { "move" => app.sfx.moved(&s), "select" => app.sfx.select(&s), "back" => app.sfx.back(&s), "bump" => app.sfx.bump(&s), "launch" => app.sfx.launch(&s), _ => app.sfx.error(&s) } }
         if last_hw.elapsed() > Duration::from_secs(30) { last_hw = Instant::now(); app.call("hw-status", json!({}), Then::Hw, None); }
+        if let Some(t) = app.upload_open { if t.elapsed() > Duration::from_secs(2) && app.pending.is_empty() { app.upload_open = Some(Instant::now()); app.call("upload-status", json!({}), Then::UploadStatus, None); } }
 
         // ---- draw
         let now = Instant::now();
@@ -259,6 +261,16 @@ impl App {
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
+            Then::BtList(sel) => { self.bt_cache = v.clone(); self.menu = Some(self.bt_menu(&v, sel)); }
+            Then::BtDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Bluetooth); }
+            Then::UploadStatus => {
+                if self.upload_open.is_some() {
+                    let before = self.lib.games.len();
+                    self.menu = Some(self.upload_menu(&v));
+                    let _ = before;
+                    self.reload(None);
+                }
+            }
             Then::KeySet => {
                 let ok = v["sgdb"].as_bool() == Some(true);
                 self.finish(Then::Library(None), v);
@@ -433,6 +445,14 @@ impl App {
             Act::Sleep => { self.menu = None; self.call("power", json!({ "action": "suspend" }), Then::Plain, None); self.toast("Sleeping… press the power button to wake", false); }
             Act::Power(what) => { self.menu = None; self.call("power", json!({ "action": what }), Then::Plain, Some(if what == "reboot" { "Restarting" } else { "Turning off" })); }
             Act::Update => self.call("update-check", json!({}), Then::Update, Some("Looking for updates")),
+            Act::Bluetooth => self.call("bt-list", json!({}), Then::BtList(0), Some("Looking for Bluetooth devices")),
+            Act::BtPick(i) => { let v = self.bt_cache.clone(); self.menu = Some(self.bt_device_menu(&v, i)); }
+            Act::BtConnect(mac) => self.call("bt-connect", json!({ "mac": mac }), Then::BtDone, Some("Pairing and connecting")),
+            Act::BtDisconnect(mac) => self.call("bt-disconnect", json!({ "mac": mac }), Then::BtDone, Some("Disconnecting")),
+            Act::BtForget(mac) => self.call("bt-forget", json!({ "mac": mac }), Then::BtDone, Some("Forgetting")),
+            Act::Upload => { self.upload_open = Some(Instant::now()); self.call("upload-start", json!({}), Then::UploadStatus, Some("Opening the page")); }
+            Act::UploadStop => { self.upload_open = None; self.call("upload-stop", json!({}), Then::Plain, None); self.menu = Some(self.main_menu("Copy games over Wi-Fi")); self.reload(None); }
+            Act::Stats => { self.menu = Some(self.stats_menu()); }
             Act::Sgdb => {
                 self.menu = None;
                 let text = if self.lib.sgdb { "Connected. Covers and backgrounds download by themselves when the console is online.".to_string() } else { "Free, nicer cover art and backgrounds for every game:\n1. Log in at steamgriddb.com\n2. Preferences > API > Generate a key\n3. Type it here (or put it in sgdb.txt on the card)".to_string() };
@@ -487,6 +507,10 @@ impl App {
         items.push(noted("System update", "from a card", Act::Update));
         let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
         items.push(noted("SteamGridDB", &art, Act::Sgdb));
+        items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
+        items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
+        let (have, all) = self.achievements();
+        items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
         items.push(item("Restart console", Act::Ask("RESTART?".into(), "Restart the console?".into(), Box::new(Act::Power("reboot")))));
         items.push(item("Turn off console", Act::Ask("TURN OFF?".into(), "Turn the console off? Wait for the light to stop blinking before unplugging it.".into(), Box::new(Act::Power("poweroff")))));
         Menu::new("MENU", items).sel_at(i)
@@ -543,6 +567,78 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn bt_menu(&self, st: &Value, sel: usize) -> Menu {
+        if st["available"].as_bool() != Some(true) {
+            return Menu::new("BLUETOOTH", vec![item("Back", Act::MainMenu(0))]).text(st["message"].as_str().unwrap_or("No Bluetooth on this console.")).cancel(Act::MainMenu(0));
+        }
+        let devs: Vec<&Value> = st["devices"].as_array().into_iter().flatten().collect();
+        let mut items: Vec<Item> = devs.iter().enumerate().map(|(i, d)| {
+            let kind = match d["kind"].as_str() { Some("controller") => "controller", Some("audio") => "audio", _ => "" };
+            let state = if d["connected"].as_bool() == Some(true) { "connected" } else if d["paired"].as_bool() == Some(true) { "paired" } else { "new" };
+            noted(d["name"].as_str().unwrap_or("?"), &format!("{}{}", if kind.is_empty() { String::new() } else { format!("{kind} · ") }, state), Act::BtPick(i))
+        }).collect();
+        items.push(item("Search again", Act::Bluetooth));
+        items.push(item("Back", Act::MainMenu(0)));
+        let text = if devs.is_empty() { "Nothing found. Put the controller or headphones in pairing mode and search again." } else { "Controllers and headphones nearby. Put a new device in pairing mode first." };
+        Menu::new("BLUETOOTH", items).text(text).sel_at(sel).cancel(Act::MainMenu(0))
+    }
+
+    fn bt_device_menu(&self, st: &Value, i: usize) -> Menu {
+        let d = &st["devices"][i];
+        let mac = d["mac"].as_str().unwrap_or("").to_string();
+        let connected = d["connected"].as_bool() == Some(true);
+        let paired = d["paired"].as_bool() == Some(true);
+        let mut items = vec![];
+        if !connected { items.push(item(if paired { "Connect" } else { "Pair and connect" }, Act::BtConnect(mac.clone()))); }
+        if connected { items.push(item("Disconnect", Act::BtDisconnect(mac.clone()))); }
+        if paired { items.push(item("Forget this device", Act::BtForget(mac.clone()))); }
+        items.push(item("Back", Act::Bluetooth));
+        let text = match d["kind"].as_str() { Some("controller") => "A controller: once connected it works in the shelf and in games.", Some("audio") => "Headphones or a speaker: sound goes there while connected.", _ => "" };
+        Menu::new(&d["name"].as_str().unwrap_or("").to_uppercase(), items).text(text).cancel(Act::Bluetooth)
+    }
+
+    fn upload_menu(&self, st: &Value) -> Menu {
+        let text = if st["on"].as_bool() == Some(true) {
+            format!("On a phone or PC on the same Wi-Fi, open
+{}
+and type the code  {}
+Drop ROM files on the page: they appear here by themselves.", st["address"].as_str().unwrap_or("?"), st["code"].as_str().unwrap_or("????"))
+        } else { "The page could not start. Is Wi-Fi connected?".to_string() };
+        Menu::new("COPY GAMES OVER WI-FI", vec![item("Done", Act::UploadStop)]).text(&text).cancel(Act::UploadStop)
+    }
+
+    /// The shelf's own achievements, the same tests as the PC app.
+    fn achievements(&self) -> (Vec<bool>, usize) {
+        let gs = &self.lib.games;
+        let played: Vec<&Game> = gs.iter().filter(|g| g.plays > 0 || g.playtime > 0).collect();
+        let systems: std::collections::HashSet<&str> = played.iter().map(|g| g.system.as_str()).collect();
+        let total: i64 = gs.iter().map(|g| g.playtime).sum();
+        let best = gs.iter().map(|g| g.playtime).max().unwrap_or(0);
+        let most = gs.iter().map(|g| g.plays).max().unwrap_or(0);
+        let saved = &self.lib.settings["achievements"];
+        let flag = |k: &str| saved[k].as_bool() == Some(true) || saved[k].is_number() || saved[k].is_string();
+        let have = vec![
+            played.len() >= 1, played.len() >= 5, systems.len() >= 3, total >= 3600, total >= 36000, best >= 10800, most >= 10,
+            systems.contains("nes"), systems.contains("nds"), gs.len() >= 25, gs.len() >= 100, gs.iter().any(|g| g.color.is_some()),
+            flag("decorator"), flag("safe"), flag("pocket"),
+        ];
+        (have, 15)
+    }
+
+    fn stats_menu(&self) -> Menu {
+        let names = [("Press Start", "Play any game"), ("Variety Pack", "Play 5 different games"), ("Console Hopper", "Play games on 3 different consoles"), ("Settling In", "Play for 1 hour in total"),
+            ("Dedicated", "Play for 10 hours in total"), ("Marathon", "Spend 3 hours in one game"), ("Regular", "Launch the same game 10 times"), ("8-bit Heart", "Play an NES game"),
+            ("Two Screens", "Play a DS game"), ("Collector", "Have 25 games on the shelf"), ("Archivist", "Have 100 games on the shelf"), ("Custom Paint", "Change a cartridge colour"),
+            ("Interior Designer", "Change the room"), ("Safe Keeping", "Back up your saves"), ("Take It With You", "Send games to the handheld")];
+        let (have, _) = self.achievements();
+        let total: i64 = self.lib.games.iter().map(|g| g.playtime).sum();
+        let played = self.lib.games.iter().filter(|g| g.plays > 0 || g.playtime > 0).count();
+        let text = format!("{} games · {} played · {} in total", self.lib.games.len(), played, fmt_time(total));
+        let mut items: Vec<Item> = names.iter().enumerate().map(|(i, (n, d))| { let mut it = noted(n, d, Act::Nop); it.disabled = !have[i]; it }).collect();
+        items.push(item("Back", Act::MainMenu(0)));
+        Menu::new("STATS & ACHIEVEMENTS", items).text(&text).cancel(Act::MainMenu(0))
     }
 
     fn update_menu(&self, st: &Value) -> Menu {

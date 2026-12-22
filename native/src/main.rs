@@ -29,6 +29,8 @@ use wry::{WebContext, WebViewBuilder};
 /// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
 mod pad;
 mod wifi;
+mod bt;
+mod upload;
 #[cfg(target_os = "linux")]
 mod hw;
 
@@ -564,12 +566,14 @@ const ROM_SYSTEMS: &[RomSys] = &[
     RomSys { key: "gc", ext: &["gcm", "gcz"], folders: &["gc", "gcn", "gamecube", "nintendo gamecube"], thumbs: "Nintendo - GameCube" },
     RomSys { key: "wii", ext: &["wbfs", "wad"], folders: &["wii", "nintendo wii"], thumbs: "Nintendo - Wii" },
     RomSys { key: "wiiu", ext: &["wux", "wud", "wua", "rpx"], folders: &["wiiu", "wii u", "nintendo wii u"], thumbs: "Nintendo - Wii U" },
+    // PC game ports (PortMaster-style): a launch script in a "ports" folder, run on the console itself
+    RomSys { key: "ports", ext: &[], folders: &["ports"], thumbs: "" },
 ];
 
 // systems that are played in an external emulator (too big / heavy for the built-in one)
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu"];
 /// Systems the native player (cartridge-play, Linux handhelds) runs with our own cores.
-const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds"];
+const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "ports"];
 
 /// The native game player, when this is a handheld image that has one (set in cartridge-shelf.service).
 fn native_player() -> Option<PathBuf> {
@@ -762,6 +766,40 @@ fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path, _states:
     Err("The native player is for Linux handhelds.".into())
 }
 
+/// Runs a port's launch script on the shelf's screen, watched like the native player.
+#[cfg(not(windows))]
+fn launch_port(script: &Path) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
+    let mut cmd = std::process::Command::new("/bin/sh");
+    cmd.arg(script);
+    if let Some(d) = script.parent() { cmd.current_dir(d); }
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        if let Some(sock) = fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()) {
+            cmd.env("WAYLAND_DISPLAY", sock).env("SDL_VIDEODRIVER", "wayland");
+        }
+    }
+    cmd.env("XDG_RUNTIME_DIR", &run);
+    let child = cmd.spawn().map_err(|e| format!("Could not start the port: {}", e))?;
+    let pid = child.id();
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || {
+        let mut asked = false;
+        loop {
+            std::thread::sleep(Duration::from_millis(200));
+            let mut c = EMU_CHILD.lock().unwrap();
+            let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+            if done { *c = None; EMU_RUNNING.store(false, Ordering::SeqCst); return; }
+            if EMU_STOP.load(Ordering::SeqCst) && !asked { let _ = std::process::Command::new("kill").arg("-TERM").arg(pid.to_string()).status(); asked = true; }
+        }
+    });
+    Ok(())
+}
+#[cfg(windows)]
+fn launch_port(_script: &Path) -> Res<()> { Err("Ports run on the console.".into()) }
+
 #[cfg(not(windows))]
 fn launch_external(_emu: &Path, _rom: &Path) -> Res<()> {
     Err("This console only plays games that have a built-in emulator.".into())
@@ -860,6 +898,11 @@ fn disc_system(p: &Path) -> Option<&'static str> {
 
 fn rom_system(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_string_lossy().to_lowercase();
+    if ext == "sh" {
+        // a port: only scripts inside a folder called "ports" (or a port's own folder in it)
+        let in_ports = p.ancestors().skip(1).take(3).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ports")).unwrap_or(false));
+        return if in_ports { Some("ports") } else { None };
+    }
     if let Some(r) = ROM_SYSTEMS.iter().find(|r| r.ext.contains(&ext.as_str())) {
         return Some(r.key);
     }
@@ -1411,7 +1454,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             match s(g, "type").as_str() {
                 "rom" => {
                     let sys = s(g, "system");
-                    if let Some(player) = native_player().filter(|_| NATIVE.contains(&sys.as_str())) {
+                    if sys == "ports" && console() && sim().is_none() {
+                        launch_port(Path::new(&s(g, "path")))?;
+                    } else if let Some(player) = native_player().filter(|_| NATIVE.contains(&sys.as_str())) {
                         let save = save_path(&st.paths, &id)?;
                         let states = st.paths.data.join("states").join(&id);
                         let fresh = body.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -1609,6 +1654,8 @@ fn url_decode(s: &str) -> String {
 /// games without a cover or background get them a few at a time, without holding the shelf up.
 /// Nudged by a Wi-Fi connection, a new key, or a scan; otherwise every two minutes.
 static ART_KICK: AtomicBool = AtomicBool::new(true);
+/// Set by the upload page when a file lands, so the next status call rescans.
+static UPLOADED: AtomicBool = AtomicBool::new(false);
 /// A new key or a new network: games already tried get another go.
 static ART_RETRY: AtomicBool = AtomicBool::new(false);
 
@@ -1737,6 +1784,45 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
                 return Ok(hw::status_json(fake));
                 #[allow(unreachable_code)]
                 Ok(json!({ "available": true, "battery": { "percent": 72, "charging": false }, "brightness": 80, "volume": 60, "fake": true }))
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
+        // Bluetooth (handhelds): pairing takes a while, so it runs without holding the shelf's state
+        if name.starts_with("bt-") {
+            let fake = cfg!(windows) || sim().is_some();
+            let mac = s(&body, "mac");
+            let r = match name {
+                "bt-list" => bt::list(fake),
+                "bt-connect" => bt::connect(fake, &mac),
+                "bt-disconnect" => bt::disconnect(fake, &mac),
+                "bt-forget" => bt::forget(fake, &mac),
+                _ => Err("unknown Bluetooth action".to_string()),
+            };
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
+        // copying games over Wi-Fi: the page on port 47901, on while the shelf shows its screen
+        if name.starts_with("upload-") {
+            let r: Result<Value, String> = (|| {
+                match name {
+                    "upload-start" => {
+                        let dir = console_roms().ok_or("no games folder")?;
+                        let addr = upload::start(dir, std::sync::Arc::new(|| { UPLOADED.store(true, Ordering::SeqCst); ART_KICK.store(true, Ordering::SeqCst); }));
+                        Ok(json!({ "address": addr, "code": upload::code(), "on": upload::ON.load(Ordering::SeqCst) }))
+                    }
+                    "upload-status" => {
+                        if UPLOADED.swap(false, Ordering::SeqCst) {
+                            let mut st = state.lock().unwrap();
+                            let _ = import_roms(&mut st);
+                        }
+                        Ok(json!({ "address": upload::address(), "code": upload::code(), "on": upload::ON.load(Ordering::SeqCst) }))
+                    }
+                    "upload-stop" => { upload::stop(); Ok(json!({ "ok": true })) }
+                    _ => Err("unknown".into()),
+                }
             })();
             let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");

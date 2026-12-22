@@ -6,6 +6,7 @@ description = "Plays Game Boy / Color, NES, GBA and DS games full screen on Linu
 
 [dependencies]
 retro-cores = { path = "../../cores" }
+fontdue = "0.9"
 
 [profile.release]
 opt-level = 3
