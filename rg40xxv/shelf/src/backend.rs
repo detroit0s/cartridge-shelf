@@ -9,7 +9,7 @@ pub struct Backend { pub base: String, pub token: String, agent: ureq::Agent }
 #[derive(Clone, Debug, Default)]
 pub struct Game {
     pub id: String, pub name: String, pub system: String, pub path: String,
-    pub cover: Option<String>, pub color: Option<String>,
+    pub cover: Option<String>, pub hero: Option<String>, pub color: Option<String>,
     pub last_played: Option<String>, pub plays: i64, pub playtime: i64,
 }
 
@@ -61,7 +61,7 @@ pub fn parse_library(v: &Value) -> Library {
     let s = |g: &Value, k: &str| g[k].as_str().map(String::from);
     let mut games: Vec<Game> = v["library"]["games"].as_array().into_iter().flatten().map(|g| Game {
         id: s(g, "id").unwrap_or_default(), name: s(g, "name").unwrap_or_default(), system: s(g, "system").unwrap_or_else(|| "pc".into()),
-        path: s(g, "path").unwrap_or_default(), cover: s(g, "cover").filter(|c| !c.is_empty()), color: s(g, "color").filter(|c| !c.is_empty()),
+        path: s(g, "path").unwrap_or_default(), cover: s(g, "cover").filter(|c| !c.is_empty()), hero: s(g, "hero").filter(|c| !c.is_empty()), color: s(g, "color").filter(|c| !c.is_empty()),
         last_played: s(g, "lastPlayed"), plays: g["plays"].as_i64().unwrap_or(0), playtime: g["playtime"].as_i64().unwrap_or(0),
     }).collect();
     let settings = v["library"]["settings"].clone();

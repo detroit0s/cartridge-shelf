@@ -68,6 +68,7 @@ install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
 [ -n "$PLAYER" ] && install -m 755 "$PLAYER" "$ROOT/opt/cartridge-shelf/cartridge-play"
 # the native shelf (the screen itself, no browser); cartridge-kiosk prefers it when present
 [ -n "$SHELF_UI" ] && install -m 755 "$SHELF_UI" "$ROOT/opt/cartridge-shelf/cartridge-shelf-ui"
+mkdir -p "$ROOT/opt/cartridge-shelf/fonts" && cp "$HERE/shelf/fonts/"*.ttf "$HERE/shelf/fonts/"*.txt "$ROOT/opt/cartridge-shelf/fonts/"
 cp -r "$REPO/app" "$ROOT/opt/cartridge-shelf/"
 cp "$REPO/models/README.txt" "$ROOT/opt/cartridge-shelf/models/" 2>/dev/null || true
 chroot "$ROOT" useradd -m -u 1000 -s /bin/bash -G input,video,render,audio cartridge

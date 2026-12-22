@@ -27,7 +27,7 @@ use scene::Scene;
 use serde_json::{json, Value};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use ui::{item, noted, Act, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
+use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
@@ -52,6 +52,7 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
     last_input: Instant,
@@ -107,8 +108,11 @@ fn run() -> Result<(), String> {
         eprintln!("framebuffer probe: 0.5 reads back as {}", px[0]);
         r.set_gamma(px[0] > 160);
     }
-    let font_bytes = text::find_font(true).ok_or("no font found (set CARTRIDGE_FONT to a .ttf)")?;
-    let mut font = text::Font::new(&r.g, font_bytes.clone())?;
+    let fallback = text::find_font(true).ok_or("no font found (set CARTRIDGE_FONT to a .ttf)")?;
+    let term_bytes = text::shelf_font("VT323-Regular.ttf").unwrap_or_else(|| fallback.clone());
+    let pix_bytes = text::shelf_font("PressStart2P-Regular.ttf").unwrap_or_else(|| fallback.clone());
+    let mut fonts = Fonts { pix: text::Font::new(&r.g, pix_bytes)?, term: text::Font::new(&r.g, term_bytes.clone())? };
+    let font_bytes = term_bytes;
     let mut ui = Ui::new(&r);
     let mut scene = Scene::new(&r, font_bytes)?;
 
@@ -118,7 +122,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -177,11 +181,17 @@ fn run() -> Result<(), String> {
             if scene.play_anim.is_none() { scene.play_anim = Some((0.0, i)); }
             if scene.play_anim.map(|(t, _)| t >= 1.0).unwrap_or(false) { app.launching = None; app.launch(i); }
         } else if app.playing.is_none() { scene.play_anim = None; }
-        scene.target = app.sel().min(app.lib.games.len().saturating_sub(1));
+        let view = app.view();
+        scene.target = app.sel().min(view.len().saturating_sub(1));
+        scene.row_focus = app.row_focus;
+        scene.row_target = app.row_sel;
         scene.dim += ((app.menu.is_some() as u8 as f32) - scene.dim) * approach(dt, 10.0);
-        scene.update(dt, &r, &app.backend, &app.lib.games);
-        scene.draw(&r, w, h, &app.lib.games);
-        app.draw_ui(&r, &mut ui, &mut font);
+        let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
+        scene.set_theme(&r, &theme);
+        scene.update(dt, &r, &app.backend, &view, &app.lib.games);
+        scene.draw(&r, w, h, &view);
+        app.row_systems = scene.row_systems.clone();
+        app.draw_ui(&r, &mut ui, &mut fonts);
         unsafe { (s.GL_SwapWindow)(win); }
         if let Some(t) = &app.toast { if app.time > t.until { app.toast = None; } }
         frame_no += 1;
@@ -210,9 +220,13 @@ fn sdl_pad_btn(b: u8) -> Option<Btn> {
 }
 
 impl App {
+    /// The games on the shelf: all of them, or those of the console picked in the row.
+    fn view(&self) -> Vec<Game> {
+        match &self.filter { Some(sys) => self.lib.games.iter().filter(|g| g.system == *sys).cloned().collect(), None => self.lib.games.clone() }
+    }
     fn sel(&self) -> usize { self.lib.settings["__sel"].as_u64().unwrap_or(0) as usize }
-    fn set_sel(&mut self, i: usize) { self.lib.settings["__sel"] = json!(i.min(self.lib.games.len().saturating_sub(1))); }
-    fn game(&self) -> Option<&Game> { self.lib.games.get(self.sel()) }
+    fn set_sel(&mut self, i: usize) { let n = self.view().len(); self.lib.settings["__sel"] = json!(i.min(n.saturating_sub(1))); }
+    fn game(&self) -> Option<Game> { self.view().get(self.sel()).cloned() }
     fn native(&self, g: &Game) -> bool { self.lib.native.iter().any(|s| *s == g.system) }
     fn toast(&mut self, t: &str, err: bool) { if err { self.sfx_q.push("error"); } self.toast = Some(Toast { text: t.into(), err, until: self.time + if err { 4.0 } else { 2.4 } }); }
 
@@ -237,7 +251,7 @@ impl App {
     fn finish(&mut self, then: Then, v: Value) {
         match then {
             Then::Library(keep) => {
-                let sel_id = keep.or_else(|| self.game().map(|g| g.id.clone()));
+                let sel_id = keep.or_else(|| self.game().map(|g| g.id));
                 let s = self.sel();
                 let mut lib = backend::parse_library(&v);
                 lib.settings["__sel"] = json!(sel_id.and_then(|id| lib.games.iter().position(|g| g.id == id)).unwrap_or(s));
@@ -320,8 +334,25 @@ impl App {
             }
             return;
         }
-        let n = self.lib.games.len();
+        let n = self.view().len();
+        if self.row_focus {
+            let rn = self.row_systems.len() + 1;   // + "all"
+            match b {
+                Btn::Left => { if self.row_sel > 0 { self.row_sel -= 1; self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::Right => { if self.row_sel + 1 < rn { self.row_sel += 1; self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::Confirm => {
+                    self.filter = if self.row_sel == 0 { None } else { self.row_systems.get(self.row_sel - 1).cloned() };
+                    self.set_sel(0); self.row_focus = false; self.sfx_q.push("select");
+                    let t = match &self.filter { Some(s) => format!("{} games", system_name(s)), None => "All games".into() };
+                    self.toast(&t, false);
+                }
+                Btn::Back | Btn::Up => { self.row_focus = false; self.sfx_q.push("back"); }
+                _ => {}
+            }
+            return;
+        }
         match b {
+            Btn::Down => { if !self.row_systems.is_empty() { self.row_focus = true; self.sfx_q.push("move"); } }
             Btn::Left => { if n > 0 { let s = self.sel(); self.set_sel(s.saturating_sub(1)); self.sfx_q.push(if s == 0 { "bump" } else { "move" }); } }
             Btn::Right => { if n > 0 { let s = self.sel(); self.set_sel((s + 1).min(n - 1)); self.sfx_q.push(if s + 1 >= n { "bump" } else { "move" }); } }
             Btn::L1 => { let s = self.sel(); self.set_sel(s.saturating_sub(5)); }
@@ -341,17 +372,18 @@ impl App {
             Act::MainMenu(i) => { self.menu = Some(self.main_menu_at(i)); }
             Act::CartMenu => {
                 self.menu = None;
-                if let Some(g) = self.game().cloned() {
+                if let Some(g) = self.game() {
                     if self.native(&g) { self.call("native-state", json!({ "id": g.id }), Then::StateInfo, None); } else { self.has_auto = false; self.menu = Some(self.cart_menu()); }
                 }
             }
             Act::Play { fresh } => {
                 self.menu = None;
-                if let Some(g) = self.game().cloned() {
+                if let Some(g) = self.game() {
                     let i = self.sel();
                     self.lib.settings["__fresh"] = json!(fresh);
                     self.sfx_q.push("launch");
-                    if self.native(&g) { self.launching = Some(i); } else { self.launch(i); }
+                    let _ = &g;
+                    self.launching = Some(i);
                 }
             }
             Act::Rescan => { self.menu = None; self.call("scan-roms", json!({}), Then::Library(None), Some("Looking for games")); }
@@ -396,7 +428,7 @@ impl App {
             Act::Power(what) => { self.menu = None; self.call("power", json!({ "action": what }), Then::Plain, Some(if what == "reboot" { "Restarting" } else { "Turning off" })); }
             Act::Update => self.call("update-check", json!({}), Then::Update, Some("Looking for updates")),
             Act::UpdateApply(path) => self.call("update-apply", json!({ "path": path }), Then::UpdateApplied, Some("Copying the update to the system card")),
-            Act::Remove => { if let Some(g) = self.game().cloned() { self.menu = None; self.call("remove", json!({ "id": g.id }), Then::Library(None), Some("Removing")); } }
+            Act::Remove => { if let Some(g) = self.game() { self.menu = None; self.call("remove", json!({ "id": g.id }), Then::Library(None), Some("Removing")); } }
             Act::Ask(title, text, then) => {
                 self.menu = Some(Menu::new(&title, vec![item("Yes", *then), item("No", Act::CartMenu)]).text(&text).cancel(Act::CartMenu));
             }
@@ -404,7 +436,7 @@ impl App {
     }
 
     fn launch(&mut self, i: usize) {
-        let Some(g) = self.lib.games.get(i).cloned() else { return };
+        let Some(g) = self.view().get(i).cloned() else { return };
         let fresh = self.lib.settings["__fresh"].as_bool().unwrap_or(false);
         if self.native(&g) {
             self.call("launch", json!({ "id": g.id, "fresh": fresh }), Then::Launch, None);
@@ -441,6 +473,7 @@ impl App {
 
     fn cart_menu(&self) -> Menu {
         let Some(g) = self.game() else { return Menu::new("", vec![]) };
+        let g = &g;
         let native = self.native(g);
         let mut items = vec![item(if native && self.has_auto { "Continue" } else { "Play" }, Act::Play { fresh: false })];
         if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
@@ -507,56 +540,79 @@ impl App {
     }
 
     // ---------------------------------------------------------------- 2D layer
-    fn draw_ui(&mut self, r: &Renderer, ui: &mut Ui, f: &mut text::Font) {
+    fn draw_ui(&mut self, r: &Renderer, ui: &mut Ui, fonts: &mut Fonts) {
         let (w, h) = (ui.w, ui.h);
         let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none();
-        if clean { if let Some(t) = &self.toast { ui.draw_toast(r, f, t); } return; }
-        // header: name, count, battery
-        f.draw(r, &ui.proj, "CARTRIDGE", 18.0, 12.0, 12, rgba(INK, 1.0));
-        let w1 = f.width("CARTRIDGE ", 12);
-        f.draw(r, &ui.proj, "SHELF", 18.0 + w1, 12.0, 12, rgba(ACCENT, 1.0));
-        let count = format!("{} games", self.lib.games.len());
-        let w2 = f.width("CARTRIDGE SHELF   ", 12);
-        f.draw(r, &ui.proj, &count, 18.0 + w2, 12.0, 12, rgba(DIM, 1.0));
+        if clean { if let Some(t) = &self.toast { ui.draw_toast(r, fonts, t); } return; }
+        {
+        let Fonts { pix, term } = &mut *fonts;
+        // header: the brand with its hard shadow, the count, the battery
+        pix.draw(r, &ui.proj, "CARTRIDGE", 20.0, 16.0, 11, rgba(0xff4f7b, 1.0));
+        pix.draw(r, &ui.proj, "CARTRIDGE", 18.0, 14.0, 11, rgba(INK, 1.0));
+        let w1 = pix.width("CARTRIDGE ", 11);
+        pix.draw(r, &ui.proj, "SHELF", 20.0 + w1, 16.0, 11, rgba(0xff4f7b, 1.0));
+        pix.draw(r, &ui.proj, "SHELF", 18.0 + w1, 14.0, 11, rgba(ACCENT, 1.0));
+        let count = match &self.filter { Some(sys) => format!("{} · {}", self.view().len(), system_name(sys)), None => format!("{} games", self.lib.games.len()) };
+        term.draw(r, &ui.proj, &count, 30.0 + w1 + pix.width("SHELF", 11), 11.0, 18, rgba(DIM, 1.0));
         if let Some(p) = self.hw["battery"]["percent"].as_i64() {
             let charging = self.hw["battery"]["charging"].as_bool() == Some(true);
             let t = format!("{}{p}%", if charging { "+" } else { "" });
-            let tw = f.width(&t, 14);
-            f.draw(r, &ui.proj, &t, w - 18.0 - tw, 11.0, 14, if p <= 15 && !charging { rgba(0xff5a5a, 1.0) } else { rgba(DIM, 1.0) });
+            let tw = term.width(&t, 18);
+            term.draw(r, &ui.proj, &t, w - 18.0 - tw, 11.0, 18, if p <= 15 && !charging { rgba(0xff5a5a, 1.0) } else { rgba(DIM, 1.0) });
         }
-        // the selected game
-        if let Some(g) = self.game() {
+        // the selected game, or the console under the cursor
+        if self.row_focus {
+            let name = if self.row_sel == 0 { "All games".to_string() } else { self.row_systems.get(self.row_sel - 1).map(|s| system_name(s).to_string()).unwrap_or_default() };
+            let tw = pix.width(&name, 14);
+            pix.draw(r, &ui.proj, &name, (w - tw) / 2.0 + 3.0, h * 0.62 + 3.0, 14, [0.0, 0.0, 0.0, 0.9]);
+            pix.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.62, 14, rgba(INK, 1.0));
+            let n = if self.row_sel == 0 { self.lib.games.len() } else { self.row_systems.get(self.row_sel - 1).map(|s| self.lib.games.iter().filter(|g| g.system == *s).count()).unwrap_or(0) };
+            let meta = format!("{n} {} · A TO SHOW THEM", if n == 1 { "GAME" } else { "GAMES" });
+            let mw = term.width(&meta, 18);
+            term.draw(r, &ui.proj, &meta, (w - mw) / 2.0, h * 0.62 + 26.0, 18, rgba(DIM, 1.0));
+        } else if let Some(g) = self.game() {
             if self.menu.is_none() && self.launching.is_none() {
-                let name = f.fit(&g.name, 16, w * 0.86);
-                let tw = f.width(&name, 16);
-                f.draw(r, &ui.proj, &name, (w - tw) / 2.0 + 2.0, h * 0.70 + 2.0, 16, [0.0, 0.0, 0.0, 0.9]);
-                f.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.70, 16, rgba(INK, 1.0));
-                let meta = format!("{}  ·  {}  ·  {}/{}", system_name(&g.system).to_uppercase(), g.last_played.as_deref().map(|d| format!("PLAYED {}", ago(d).to_uppercase())).unwrap_or_else(|| "NEVER PLAYED".into()), self.sel() + 1, self.lib.games.len());
-                let mw = f.width(&meta, 12);
-                f.draw(r, &ui.proj, &meta, (w - mw) / 2.0, h * 0.70 + 24.0, 12, rgba(DIM, 1.0));
+                let name = pix.fit(&g.name, 14, w * 0.86);
+                let tw = pix.width(&name, 14);
+                pix.draw(r, &ui.proj, &name, (w - tw) / 2.0 + 3.0, h * 0.665 + 3.0, 14, [0.0, 0.0, 0.0, 0.9]);
+                pix.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.665, 14, rgba(INK, 1.0));
+                let played = g.last_played.as_deref().map(|d| format!("PLAYED {}", ago(d).to_uppercase())).unwrap_or_else(|| "NEVER PLAYED".into());
+                let sys = system_name(&g.system).to_uppercase();
+                let rest = format!(" · {played} · {}/{}", self.sel() + 1, self.view().len());
+                let mw = term.width(&sys, 18) + term.width(&rest, 18);
+                let x0 = (w - mw) / 2.0;
+                let sw = term.draw(r, &ui.proj, &sys, x0, h * 0.665 + 26.0, 18, rgba(ACCENT, 1.0));
+                term.draw(r, &ui.proj, &rest, x0 + sw, h * 0.665 + 26.0, 18, rgba(DIM, 1.0));
             }
         } else if self.lib.games.is_empty() {
-            let t = "NO CARTRIDGES"; let tw = f.width(t, 20);
-            f.draw(r, &ui.proj, t, (w - tw) / 2.0, h * 0.42, 20, rgba(INK, 1.0));
-            let t2 = "Put your games on the second card, then MENU → Look for new games"; let tw2 = f.width(t2, 13);
-            f.draw(r, &ui.proj, t2, (w - tw2) / 2.0, h * 0.42 + 32.0, 13, rgba(DIM, 1.0));
+            let t = "NO CARTRIDGES"; let tw = pix.width(t, 18);
+            pix.draw(r, &ui.proj, t, (w - tw) / 2.0 + 3.0, h * 0.42 + 3.0, 18, rgba(0xff4f7b, 1.0));
+            pix.draw(r, &ui.proj, t, (w - tw) / 2.0, h * 0.42, 18, rgba(INK, 1.0));
+            let t2 = "Put your games on the second card, then MENU > Look for new games"; let tw2 = term.width(t2, 20);
+            term.draw(r, &ui.proj, t2, (w - tw2) / 2.0, h * 0.42 + 34.0, 20, rgba(DIM, 1.0));
         }
-        // hints
+        // hints with key caps, like the PC's bar
         if self.menu.is_none() && self.keyboard.is_none() {
-            ui.rect(r, 0.0, h - 34.0, w, 34.0, [0.0, 0.0, 0.0, 0.45]);
-            let hint = "<  > slide     A open     START menu     L1 R1 jump";
-            let hw = f.width(hint, 12);
-            f.draw(r, &ui.proj, hint, (w - hw) / 2.0, h - 24.0, 12, rgba(DIM, 1.0));
+            ui.rect(r, 0.0, h - 40.0, w, 40.0, [0.0, 0.0, 0.0, 0.5]);
+            let hints: &[(&str, &str)] = if self.row_focus { &[("<", ""), (">", "CONSOLE"), ("A", "SHOW"), ("B", "BACK")] } else { &[("<", ""), (">", "SLIDE"), ("A", "OPEN"), ("v", "CONSOLES"), ("START", "MENU")] };
+            let total: f32 = hints.iter().map(|(k, t)| pix.width(k, 7) + 12.0 + 4.0 + term.width(t, 17) + 22.0).sum::<f32>() - 22.0;
+            let mut x = (w - total) / 2.0;
+            for (k, t) in hints {
+                let kw = ui.kbd(r, pix, k, x, h - 29.0);
+                x += kw + 4.0;
+                x += term.draw(r, &ui.proj, t, x, h - 30.0, 17, rgba(DIM, 1.0)) + 22.0;
+            }
         }
-        if let Some(m) = &self.menu { ui.draw_menu(r, f, m); }
-        if let Some(k) = &self.keyboard { ui.draw_keyboard(r, f, k); }
+        }
+        if let Some(m) = &self.menu { ui.draw_menu(r, fonts, m); }
+        if let Some(k) = &self.keyboard { ui.draw_keyboard(r, fonts, k); }
         if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()) {
             let dots = ".".repeat(((self.time * 3.0) as usize % 3) + 1);
-            let t = format!("{b}{dots}"); let tw = f.width(&t, 16) + 40.0;
+            let t = format!("{b}{dots}"); let tw = fonts.pix.width(&t, 10) + 40.0;
             ui.panel(r, (w - tw) / 2.0, 24.0, tw, 40.0);
-            f.draw(r, &ui.proj, &t, (w - tw) / 2.0 + 20.0, 34.0, 16, rgba(INK, 1.0));
+            fonts.pix.draw(r, &ui.proj, &t, (w - tw) / 2.0 + 20.0, 38.0, 10, rgba(INK, 1.0));
         }
-        if let Some(t) = &self.toast { ui.draw_toast(r, f, t); }
+        if let Some(t) = &self.toast { ui.draw_toast(r, fonts, t); }
     }
 }
 

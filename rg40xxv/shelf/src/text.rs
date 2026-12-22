@@ -18,6 +18,18 @@ pub struct Font {
     dirty: bool,
 }
 
+/// The shelf's own fonts (Press Start 2P for titles, VT323 for text; both SIL OFL), looked for
+/// next to the program, in the source tree, or where the image installs them.
+pub fn shelf_font(file: &str) -> Option<Vec<u8>> {
+    let exe = std::env::current_exe().ok()?;
+    let mut dirs: Vec<std::path::PathBuf> = vec![];
+    let mut d = exe.parent();
+    for _ in 0..4 { if let Some(p) = d { dirs.push(p.join("fonts")); d = p.parent(); } }
+    dirs.push("/opt/cartridge-shelf/fonts".into());
+    dirs.push("/usr/share/fonts/truetype/cartridge".into());
+    dirs.iter().find_map(|p| std::fs::read(p.join(file)).ok())
+}
+
 pub fn find_font(prefer_mono: bool) -> Option<Vec<u8>> {
     let mono = ["/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "C:/Windows/Fonts/consolab.ttf", "C:/Windows/Fonts/consola.ttf", "C:/Windows/Fonts/lucon.ttf"];
     let sans = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/arial.ttf"];

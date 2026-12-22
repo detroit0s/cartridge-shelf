@@ -101,10 +101,13 @@ folder on the CARTRIDGE drive from a PC work too. The version is shown in MENU â
 (`/etc/cartridge-version`, e.g. 20261222-a2a01bc). Tested in the simulator with a pretend update.
 
 The native shelf (`shelf/`, installed as `/opt/cartridge-shelf/cartridge-shelf-ui`): the screen itself is now a
-Rust program drawing with SDL2 and OpenGL ES, no browser. The 3D room (cartridges with their covers, one
-shape per console, the shelf and the grid floor, the four room themes), the info line, battery, menus,
-Wi-Fi with the on-screen keyboard, brightness, sleep, updates, Continue / Start over, the insert animation
-and chip-style sounds, all talking to the same backend. `cartridge-kiosk` starts it when it is installed;
+Rust program drawing with SDL2 and OpenGL ES, no browser. The same room as the PC: game cases on the shelf
+with the cover on the lid (the selected one opens to show the cartridge, one shape per console), the
+consoles row below (D-pad down, pick a console to show only its games), the game's SteamGridDB artwork
+as the background, the four room floors (neon grid, wood, arcade carpet, night), the pixel-font header
+and key-cap hints, the panels in the terminal font, the insert animation (the cartridge flies into its
+console) and chip-style sounds. Menus, Wi-Fi with the on-screen keyboard, brightness, sleep, updates and
+Continue / Start over all talk to the same backend. Fonts: Press Start 2P and VT323 (SIL OFL, `shelf/fonts`). `cartridge-kiosk` starts it when it is installed;
 an empty file `/storage/.web-shelf` brings the web shelf back. On a PC: `rg40xxv\shelf\win\SDL2.dll`
 next to the exe, the backend started as `cartridge-shelf.exe --console-sim --serve 47912`, then
 `cartridge-shelf-ui.exe --window` with `CARTRIDGE_BACKEND=http://127.0.0.1:47912` (keys: arrows, X = A,

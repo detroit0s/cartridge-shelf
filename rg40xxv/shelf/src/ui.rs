@@ -5,6 +5,9 @@ use crate::math::{v3, M4};
 use crate::render::{rgba, Mesh, MeshData, Renderer};
 use crate::text::Font;
 
+/// The two fonts of the shelf: `pix` (Press Start 2P) for titles, `term` (VT323) for everything else.
+pub struct Fonts { pub pix: Font, pub term: Font }
+
 pub const ACCENT: u32 = 0xffcc33; pub const INK: u32 = 0xf3f1ff; pub const DIM: u32 = 0x9a95b8;
 pub const PANEL: u32 = 0x15132a; pub const EDGE: u32 = 0x3b3566;
 
@@ -95,21 +98,22 @@ impl Ui {
         self.frame(r, x, y, w, h, 3.0, rgba(EDGE, 1.0));
     }
 
-    pub fn draw_menu(&self, r: &Renderer, f: &mut Font, m: &Menu) {
+    pub fn draw_menu(&self, r: &Renderer, fonts: &mut Fonts, m: &Menu) {
+        let Fonts { pix, term: f } = fonts;
         let (sw, sh) = (self.w, self.h);
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
         let pw = if m.side { (sw * 0.52).min(360.0) } else { (sw * 0.78).min(520.0) };
         let (px, lh, item_h) = (14.0, 24.0, 28.0);
-        let text_lines = if m.text.is_empty() { vec![] } else { f.wrap(&m.text, 18, pw - 2.0 * px) };
+        let text_lines = if m.text.is_empty() { vec![] } else { f.wrap(&m.text, 22, pw - 2.0 * px) };
         let max_items = (((sh * 0.84) - 60.0 - text_lines.len() as f32 * lh) / item_h).floor().max(3.0) as usize;
         let shown = m.items.len().min(max_items);
         let ph = 44.0 + text_lines.len() as f32 * lh + shown as f32 * item_h + 10.0;
         let x = if m.side { sw - pw - 18.0 } else { (sw - pw) / 2.0 };
         let y = (sh - ph) / 2.0;
         self.panel(r, x, y, pw, ph);
-        f.draw(r, &self.proj, &m.title, x + px, y + 12.0, 12, rgba(ACCENT, 1.0));
+        pix.draw(r, &self.proj, &m.title, x + px, y + 12.0, 10, rgba(ACCENT, 1.0));
         let mut cy = y + 34.0;
-        for l in &text_lines { f.draw(r, &self.proj, l, x + px, cy, 18, rgba(INK, 1.0)); cy += lh; }
+        for l in &text_lines { f.draw(r, &self.proj, l, x + px, cy, 22, rgba(INK, 1.0)); cy += lh; }
         cy += 4.0;
         // scroll so the selection is in view
         let first = if m.sel >= shown { m.sel + 1 - shown } else { 0 };
@@ -117,10 +121,10 @@ impl Ui {
             let sel = k == m.sel;
             if sel { self.rect(r, x + 6.0, cy, pw - 12.0, item_h, rgba(ACCENT, 0.12)); self.rect(r, x + 14.0, cy + 9.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
             let col = if it.disabled { rgba(DIM, 0.5) } else if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) };
-            let nw = if it.note.is_empty() { 0.0 } else { f.width(&it.note, 12) + 10.0 };
-            let label = f.fit(&it.label, 20, pw - 44.0 - nw);
-            f.draw(r, &self.proj, &label, x + 30.0, cy + 3.0, 20, col);
-            if !it.note.is_empty() { let w = f.width(&it.note, 12); f.draw(r, &self.proj, &it.note, x + pw - px - w, cy + 8.0, 12, rgba(DIM, 1.0)); }
+            let nw = if it.note.is_empty() { 0.0 } else { f.width(&it.note, 16) + 10.0 };
+            let label = f.fit(&it.label, 24, pw - 44.0 - nw);
+            f.draw(r, &self.proj, &label, x + 30.0, cy + 1.0, 24, col);
+            if !it.note.is_empty() { let w = f.width(&it.note, 16); f.draw(r, &self.proj, &it.note, x + pw - px - w, cy + 6.0, 16, rgba(DIM, 1.0)); }
             cy += item_h;
         }
         if m.items.len() > shown {
@@ -130,18 +134,19 @@ impl Ui {
         }
     }
 
-    pub fn draw_keyboard(&self, r: &Renderer, f: &mut Font, k: &Keyboard) {
+    pub fn draw_keyboard(&self, r: &Renderer, fonts: &mut Fonts, k: &Keyboard) {
+        let Fonts { pix, term: f } = fonts;
         let (sw, sh) = (self.w, self.h);
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
         let pw = (sw * 0.94).min(600.0); let ph = 290.0;
         let (x, y) = ((sw - pw) / 2.0, (sh - ph) / 2.0);
         self.panel(r, x, y, pw, ph);
-        f.draw(r, &self.proj, &k.title, x + 14.0, y + 12.0, 12, rgba(ACCENT, 1.0));
+        pix.draw(r, &self.proj, &k.title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
         // field
         self.rect(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, [0.0, 0.0, 0.0, 1.0]);
         self.frame(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, 2.0, rgba(ACCENT, 1.0));
-        let shown = f.fit(&k.value, 20, pw - 60.0);
-        let tw = f.draw(r, &self.proj, &shown, x + 22.0, y + 40.0, 20, rgba(INK, 1.0));
+        let shown = f.fit(&k.value, 26, pw - 60.0);
+        let tw = f.draw(r, &self.proj, &shown, x + 22.0, y + 37.0, 26, rgba(INK, 1.0));
         self.rect(r, x + 24.0 + tw, y + 41.0, 9.0, 20.0, rgba(ACCENT, 1.0));
         let rows = k.rows();
         let key_w = (pw - 28.0 - 9.0 * 4.0) / 10.0; let key_h = 30.0;
@@ -158,21 +163,33 @@ impl Ui {
                 self.rect(r, kx, ky, w, key_h, if sel { rgba(ACCENT, 1.0) } else { [1.0, 1.0, 1.0, 0.07] });
                 self.frame(r, kx, ky, w, key_h, 1.0, rgba(EDGE, 1.0));
                 let label = if key == " " { "␣".to_string() } else { key.clone() };
-                let tw = f.width(&label, 18);
-                f.draw(r, &self.proj, &label, kx + (w - tw) / 2.0, ky + 5.0, 18, if sel { [0.0, 0.0, 0.0, 1.0] } else if on { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
+                let tw = f.width(&label, 22);
+                f.draw(r, &self.proj, &label, kx + (w - tw) / 2.0, ky + 3.0, 22, if sel { [0.0, 0.0, 0.0, 1.0] } else if on { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
                 kx += w + 4.0;
             }
             ky += key_h + 4.0;
         }
-        f.draw(r, &self.proj, &format!("A type · B delete · X capitals · Y space · START done · SELECT cancel · {} characters", k.value.chars().count()), x + 14.0, y + ph - 22.0, 11, rgba(DIM, 1.0));
+        f.draw(r, &self.proj, &format!("A type · B delete · X capitals · Y space · START done · SELECT cancel · {} characters", k.value.chars().count()), x + 14.0, y + ph - 24.0, 15, rgba(DIM, 1.0));
     }
 
-    pub fn draw_toast(&self, r: &Renderer, f: &mut Font, t: &Toast) {
-        let w = f.width(&t.text, 17) + 36.0;
+    /// A key cap like the web shelf's <kbd>: a small bordered box with a pixel-font label. Returns its width.
+    pub fn kbd(&self, r: &Renderer, pix: &mut Font, label: &str, x: f32, y: f32) -> f32 {
+        let w = pix.width(label, 7) + 12.0;
+        self.rect(r, x + 2.0, y + 2.0, w, 18.0, [0.0, 0.0, 0.0, 0.9]);
+        self.rect(r, x, y, w, 18.0, rgba(PANEL, 1.0));
+        self.frame(r, x, y, w, 18.0, 2.0, rgba(EDGE, 1.0));
+        pix.draw(r, &self.proj, label, x + 6.0, y + 5.0, 7, rgba(INK, 1.0));
+        w
+    }
+
+    pub fn draw_toast(&self, r: &Renderer, fonts: &mut Fonts, t: &Toast) {
+        let Fonts { pix, term: f } = fonts;
+        let _ = &f;
+        let w = pix.width(&t.text, 10) + 36.0;
         let (x, y) = ((self.w - w) / 2.0, self.h - 92.0);
         self.rect(r, x + 4.0, y + 4.0, w, 38.0, [0.0, 0.0, 0.0, 0.8]);
         self.rect(r, x, y, w, 38.0, rgba(PANEL, 0.98));
         self.frame(r, x, y, w, 38.0, 3.0, if t.err { rgba(0xff4f7b, 1.0) } else { rgba(ACCENT, 1.0) });
-        f.draw(r, &self.proj, &t.text, x + 18.0, y + 9.0, 17, rgba(INK, 1.0));
+        pix.draw(r, &self.proj, &t.text, x + 18.0, y + 13.0, 10, rgba(INK, 1.0));
     }
 }
