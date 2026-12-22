@@ -1,0 +1,128 @@
+// A pretend backend inside the page, so the handheld simulator runs anywhere (a phone, a claude.ai
+// artifact) with no Cartridge Shelf backend behind it: sample games with drawn covers, made-up Wi-Fi,
+// Bluetooth, battery and update answers, and games that "play" for a few seconds. Loaded only when
+// the page is opened with ?mock=1; everything stays in the browser.
+(() => {
+  if (!new URLSearchParams(location.search).has('mock')) return;
+  window.LAUNCHER_TOKEN = 'mock';
+  const now = Date.now();
+  const iso = (d) => new Date(d).toISOString();
+  const SAMPLE = [
+    ['Pixel Quest', 'gbc', 'green', 3, 2600, 1], ['Castle of Echoes', 'nes', 'grey', 12, 36000, 2], ['Mega Drift', 'md', 'charcoal', 0, 0, 0],
+    ['Star Runner', 'gba', 'blue', 5, 7200, 3], ['Puzzle Pals', 'nds', 'white', 1, 900, 10], ['Sky Kart', 'n64', 'gold', 2, 1800, 7],
+    ['Moon Harvest', 'gb', 'grey', 8, 12000, 1], ['Neon Circuit', 'snes', 'lightgrey', 0, 0, 0], ['Tide Pool', 'gbc', 'lime', 4, 3000, 4],
+  ];
+  const games = SAMPLE.map(([name, system, color, plays, playtime, daysAgo], i) => ({
+    id: `mock${i}`, type: 'rom', name, system, path: `/games/${system}/${name}.${system}`, color, cover: `mock-cover-${i}.png`, hero: `mock-hero-${i}.png`,
+    plays, playtime, lastPlayed: plays ? iso(now - daysAgo * 86400000) : null, added: iso(now - 20 * 86400000), sgdbId: null, icon: null, artTried: true,
+  }));
+  const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
+  const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
+  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312';
+
+  // drawn covers and backgrounds, one per game
+  const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
+  function cover(g) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256; const q = c.getContext('2d');
+    const h = hue(g.name);
+    const grad = q.createLinearGradient(0, 0, 256, 256); grad.addColorStop(0, `hsl(${h} 60% 40%)`); grad.addColorStop(1, `hsl(${(h + 60) % 360} 60% 22%)`);
+    q.fillStyle = grad; q.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 18; i++) { q.fillStyle = `hsla(${(h + i * 20) % 360} 80% 70% / .35)`; const s = 10 + (i * 37) % 60; q.fillRect((i * 83) % 230, (i * 61) % 230, s, s); }
+    q.fillStyle = 'rgba(0,0,0,.45)'; q.fillRect(0, 150, 256, 106);
+    q.fillStyle = '#fff'; q.font = 'bold 26px sans-serif'; q.textAlign = 'center';
+    const words = g.name.split(' '); let line = '', y = 190; const lines = [];
+    for (const w of words) { const t = line ? line + ' ' + w : w; if (q.measureText(t).width > 230) { lines.push(line); line = w; } else line = t; }
+    lines.push(line); for (const l of lines) { q.fillText(l, 128, y); y += 30; }
+    q.font = '14px sans-serif'; q.fillStyle = 'rgba(255,255,255,.75)'; q.fillText((window.SYSTEMS?.[g.system]?.name || g.system).toUpperCase(), 128, 170);
+    return c;
+  }
+  function hero(g) {
+    const c = document.createElement('canvas'); c.width = 640; c.height = 360; const q = c.getContext('2d');
+    const h = hue(g.name);
+    const grad = q.createLinearGradient(0, 0, 0, 360); grad.addColorStop(0, `hsl(${h} 50% 30%)`); grad.addColorStop(1, `hsl(${(h + 40) % 360} 60% 10%)`);
+    q.fillStyle = grad; q.fillRect(0, 0, 640, 360);
+    q.fillStyle = `hsl(${(h + 180) % 360} 70% 70%)`; q.beginPath(); q.arc(470, 110, 48, 0, Math.PI * 2); q.fill();
+    q.fillStyle = `hsl(${h} 40% 16%)`; q.beginPath(); q.moveTo(0, 360);
+    for (let x = 0; x <= 640; x += 16) q.lineTo(x, 230 + 40 * Math.sin(x / 70) + 25 * Math.sin(x / 23 + 1));
+    q.lineTo(640, 360); q.fill();
+    return c;
+  }
+  const blob = (canvas) => new Promise((r) => canvas.toBlob(r, 'image/png'));
+
+  const realFetch = window.fetch.bind(window);
+  const json = (obj, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const state = (extra = {}) => ({ library: lib, sgdb, firstRun: false, romFolders: [], emulators: {}, console: true, nativePlayer: native, sim: false, simSticks: [], usbDrives: ['/media/usb-games'], backupFolder: null, pocketFolder: null, artMissing: sgdb ? 0 : games.length, ...extra });
+
+  async function api(name, body) {
+    const g = () => games.find((x) => x.id === body.id);
+    switch (name) {
+      case 'library': return state();
+      case 'ping': return { ok: true };
+      case 'settings': for (const k of ['sort', 'sound', 'theme', 'clean', 'filter', 'achievements']) if (k in body) lib.settings[k] = body[k]; return state();
+      case 'scan-roms': await sleep(900); return state({ result: { added: 0, removed: 0 }, message: 'Nothing new on the cards' });
+      case 'launch': { const x = g(); if (x) { x.plays++; x.lastPlayed = iso(Date.now()); } running = Date.now() + 7000; return state(); }
+      case 'external-status': return { running: Date.now() < running, embedded: false };
+      case 'external-stop': running = 0; return { ok: true };
+      case 'native-state': return { auto: (g()?.plays || 0) > 0, quick: false };
+      case 'add-playtime': { const x = g(); if (x) x.playtime += body.seconds || 0; return state(); }
+      case 'update': { const x = g(); if (x && body.name) x.name = body.name; if (x && body.color) x.color = body.color; return state(); }
+      case 'remove': lib.games = games.filter((x) => x.id !== body.id); return state();
+      case 'hw-status': case 'hw-set': if (body.brightness) brightness = body.brightness; if (body.volume != null) volume = body.volume; return { available: true, battery: { percent: 72, charging: false }, brightness, volume, fake: true };
+      case 'power': if (body.action === 'reboot') setTimeout(() => location.reload(), 800); return { ok: true, sim: true };
+      case 'wifi-list': await sleep(900); {
+        const nets = [['Home Wi-Fi', 'psk', 4], ['Neighbours 5G', 'psk', 3], ['Cafe Guest', 'open', 2], ['Printer-Setup', 'open', 1]].map(([n, s, b]) => ({ name: n, security: s, bars: b, connected: wifiConnected === n, known: wifiConnected === n }));
+        nets.sort((a, b) => b.connected - a.connected);
+        return { available: true, connected: wifiConnected, ip: wifiConnected ? '192.168.1.42' : null, networks: nets };
+      }
+      case 'wifi-connect': await sleep(1200); if (['Cafe Guest', 'Printer-Setup'].includes(body.name) || body.passphrase === 'password' || wifiConnected === body.name) { wifiConnected = body.name; return { ok: true, message: `Connected to ${body.name}` }; } throw new Error(`Could not connect to ${body.name}. Check the password and try again. (The password here is "password")`);
+      case 'wifi-disconnect': wifiConnected = null; return { ok: true, message: 'Disconnected' };
+      case 'wifi-forget': if (wifiConnected === body.name) wifiConnected = null; return { ok: true, message: `Forgot ${body.name}` };
+      case 'bt-list': await sleep(1200); return { available: true, devices: [['E4:17:D8:11:22:33', '8BitDo Pro 2', 'controller', true], ['A0:B1:C2:44:55:66', 'Pixel Buds', 'audio', false], ['00:11:22:33:44:55', 'Living room TV', 'other', false]].map(([m, n, k, p]) => ({ mac: m, name: n, kind: k, paired: p || btConnected.has(m), connected: btConnected.has(m) })) };
+      case 'bt-connect': await sleep(1200); btConnected.add(body.mac); return { ok: true, message: 'Connected' };
+      case 'bt-disconnect': case 'bt-forget': btConnected.delete(body.mac); return { ok: true, message: name === 'bt-forget' ? 'Forgotten' : 'Disconnected' };
+      case 'update-check': await sleep(600); return { current: '20261222-61381a2', staged: false, found: [{ version: '20261230-abc1234', path: '/media/usb-games/cartridge-update', same: false }] };
+      case 'update-apply': await sleep(1500); return { ok: true, staged: body.path ? '20261230-abc1234' : '' };
+      case 'lan-hosts': await sleep(1500); return { hosts: [{ name: 'cartridge-2', game: 'Castle of Echoes', system: 'nes', address: '192.168.1.77:47902' }] };
+      case 'lan-join': return { ok: true, fake: true };
+      case 'ra-status': return { user: raUser };
+      case 'ra-login': await sleep(900); if (!body.user || !body.password) throw new Error('User name and password, please.'); raUser = body.user; return { ok: true, user: raUser };
+      case 'ra-logout': raUser = null; return { ok: true };
+      case 'set-key': await sleep(700); if ((body.key || '').length < 8) throw new Error('SteamGridDB rejected that key'); sgdb = true; return state();
+      case 'upload-start': case 'upload-status': return { address: 'http://192.168.1.42:47901', code: uploadCode, on: true };
+      case 'upload-stop': return { ok: true };
+      case 'refresh-covers': case 'fetch-art': case 'download-art': return state({ message: 'Art is drawn here; the console fetches the real one' });
+      case 'client-log': return { ok: true };
+      default: return state();
+    }
+  }
+
+  let seq = 1;
+  window.fetch = async (url, opts) => {
+    const u = String(url);
+    try {
+      if (u.startsWith('/api/') || u.includes('/api/')) {
+        const name = u.split('/api/')[1].split('?')[0];
+        let body = {}; try { body = JSON.parse(opts?.body || '{}'); } catch { /* empty */ }
+        try { return json(await api(name, body)); } catch (e) { return json({ error: e.message }, 400); }
+      }
+      if (u.includes('/padstate/')) { await sleep(3000); return json({ seq: seq++, present: false, buttons: [], axes: [0, 0, 0, 0] }); }
+      if (u.includes('mock-cover-')) { const i = +u.match(/mock-cover-(\d+)/)[1]; return new Response(await blob(cover(games[i] || SAMPLE[0])), { headers: { 'Content-Type': 'image/png' } }); }
+      if (u.includes('mock-hero-')) { const i = +u.match(/mock-hero-(\d+)/)[1]; return new Response(await blob(hero(games[i] || SAMPLE[0])), { headers: { 'Content-Type': 'image/png' } }); }
+      if (u.includes('models.json')) return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+    } catch (e) { return json({ error: e.message }, 500); }
+    return realFetch(url, opts);
+  };
+  // the shelf's <img> tags for covers go through fetch too: an <img> can't, so hand it a data URL
+  const origSet = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+  Object.defineProperty(HTMLImageElement.prototype, 'src', {
+    set(v) { const m = String(v).match(/mock-(cover|hero)-(\d+)/); if (m) { const c = m[1] === 'cover' ? cover(games[+m[2]] || SAMPLE[0]) : hero(games[+m[2]] || SAMPLE[0]); origSet.set.call(this, c.toDataURL('image/png')); } else origSet.set.call(this, v); },
+    get() { return origSet.get.call(this); },
+  });
+  // CSS background images of the heroes: same trick for style.backgroundImage
+  const bgDesc = Object.getOwnPropertyDescriptor(CSSStyleDeclaration.prototype, 'backgroundImage');
+  if (bgDesc?.set) Object.defineProperty(CSSStyleDeclaration.prototype, 'backgroundImage', {
+    set(v) { const m = String(v).match(/mock-(cover|hero)-(\d+)/); if (m) { const c = m[1] === 'cover' ? cover(games[+m[2]] || SAMPLE[0]) : hero(games[+m[2]] || SAMPLE[0]); bgDesc.set.call(this, `url("${c.toDataURL('image/png')}")`); } else bgDesc.set.call(this, v); },
+    get() { return bgDesc.get.call(this); },
+  });
+})();

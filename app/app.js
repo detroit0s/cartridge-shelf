@@ -569,6 +569,110 @@ import { createGfx } from './gfx.js';
   }
 
   // ------------------------------------------------------------------ system updates (handhelds)
+  // ------------------------------------------------------------------ Bluetooth (handhelds)
+  async function btMenu(sel = 0) {
+    closeMenu();
+    showBusy('Looking for Bluetooth devices');
+    let st;
+    try { st = await api('bt-list'); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
+    if (!st.available) {
+      openMenu({ title: 'BLUETOOTH', text: st.message || 'No Bluetooth on this console.', items: [{ label: 'Back', act: () => mainMenu('Bluetooth') }], onCancel: () => mainMenu('Bluetooth') });
+      return;
+    }
+    const devs = st.devices || [];
+    openMenu({
+      title: 'BLUETOOTH', sel,
+      text: devs.length ? 'Controllers and headphones nearby. Put a new device in pairing mode first.' : 'Nothing found. Put the controller or headphones in pairing mode and search again.',
+      items: [
+        ...devs.map((d) => ({ label: d.name, note: `${d.kind === 'controller' ? 'controller · ' : d.kind === 'audio' ? 'audio · ' : ''}${d.connected ? 'connected' : d.paired ? 'paired' : 'new'}`, act: () => btDevice(d) })),
+        { label: 'Search again', act: () => btMenu(devs.length) },
+        { label: 'Back', act: () => mainMenu('Bluetooth') },
+      ],
+      onCancel: () => mainMenu('Bluetooth'),
+    });
+  }
+  function btDevice(d) {
+    openMenu({
+      title: d.name.toUpperCase(),
+      text: d.kind === 'controller' ? 'A controller: once connected it works in the shelf and in games.' : d.kind === 'audio' ? 'Headphones or a speaker: sound goes there while connected.' : '',
+      items: [
+        !d.connected && { label: d.paired ? 'Connect' : 'Pair and connect', act: async () => { await run('bt-connect', { mac: d.mac }, 'Pairing and connecting'); btMenu(); } },
+        d.connected && { label: 'Disconnect', act: async () => { await run('bt-disconnect', { mac: d.mac }, 'Disconnecting'); btMenu(); } },
+        d.paired && { label: 'Forget this device', act: async () => { await run('bt-forget', { mac: d.mac }, 'Forgetting'); btMenu(); } },
+        { label: 'Back', act: () => btMenu() },
+      ],
+      onCancel: () => btMenu(),
+    });
+  }
+
+  // ------------------------------------------------------------------ copy games over Wi-Fi (handhelds)
+  let uploadTimer = null;
+  async function uploadMenu() {
+    closeMenu();
+    let st;
+    try { st = await api('upload-start'); } catch (e) { Sfx.error(); toast(e.message, true); return; }
+    const show = (s) => openMenu({
+      title: 'COPY GAMES OVER WI-FI',
+      text: s.on ? `On a phone or PC on the same Wi-Fi, open\n${s.address}\nand type the code  ${s.code}\nDrop ROM files on the page: they appear here by themselves.` : 'The page could not start. Is Wi-Fi connected?',
+      items: [{ label: 'Done', act: stop }], onCancel: stop,
+    });
+    const stop = async () => { clearInterval(uploadTimer); uploadTimer = null; closeMenu(); api('upload-stop').catch(() => {}); await rescanConsole(true).catch(() => {}); mainMenu('Copy games over Wi-Fi'); };
+    show(st);
+    clearInterval(uploadTimer);
+    uploadTimer = setInterval(async () => { try { const s = await api('upload-status'); if (overlay && $('#panel-title').textContent === 'COPY GAMES OVER WI-FI') show(s); } catch { /* ignore */ } }, 3000);
+  }
+
+  // ------------------------------------------------------------------ online play nearby (handhelds)
+  async function lanMenu() {
+    closeMenu();
+    showBusy('Looking for games nearby');
+    let st;
+    try { st = await api('lan-hosts'); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
+    const hosts = st.hosts || [];
+    openMenu({
+      title: 'JOIN A GAME NEARBY',
+      text: hosts.length ? 'Games friends are hosting on this network. You get the game from them; NES: you are controller 2.' : 'No game is being hosted nearby. On the other console, open a game\'s menu and pick Play online.',
+      items: [
+        ...hosts.map((h) => ({ label: `${h.game} on ${h.name}`, note: SYSTEMS[h.system]?.name || h.system, act: async () => {
+          const r = await run('lan-join', { address: h.address }, 'Joining');
+          if (r && !r.fake) { externalCtx = { g: { id: '', name: h.game, system: h.system }, start: Date.now(), native: true }; document.body.classList.add('playing'); }
+          else if (r) toast('Joining works on the console (the game comes from the host)');
+        } })),
+        { label: 'Search again', act: () => lanMenu() },
+        { label: 'Back', act: () => mainMenu('Join a game nearby') },
+      ],
+      onCancel: () => mainMenu('Join a game nearby'),
+    });
+  }
+
+  // ------------------------------------------------------------------ RetroAchievements (handhelds)
+  async function raMenu() {
+    closeMenu();
+    let st = {};
+    try { st = await api('ra-status'); } catch { /* not a handheld */ }
+    const user = st.user;
+    openMenu({
+      title: 'RETROACHIEVEMENTS',
+      text: user ? `Logged in as ${user}. Achievements are checked while you play (softcore, as save states are allowed) and a banner shows each unlock; they count on retroachievements.org.`
+        : 'Earn the achievements of retroachievements.org while you play Game Boy, Game Boy Color, NES and Game Boy Advance games (free account at retroachievements.org).',
+      items: [
+        !user && { label: 'Log in', act: async () => {
+          closeMenu();
+          const u = await askKeyboard('RETROACHIEVEMENTS USER NAME', { min: 1 });
+          if (u == null) { raMenu(); return; }
+          const p = await askKeyboard(`PASSWORD FOR ${u.toUpperCase()}`, { min: 1 });
+          if (p == null) { raMenu(); return; }
+          const r = await run('ra-login', { user: u, password: p }, 'Logging in');
+          if (r) toast(`Logged in as ${r.user}: achievements count from the next game`);
+          raMenu();
+        } },
+        user && { label: 'Log out', act: async () => { await run('ra-logout', {}, 'Logging out'); raMenu(); } },
+        { label: 'Back', act: () => mainMenu('RetroAchievements') },
+      ],
+      onCancel: () => mainMenu('RetroAchievements'),
+    });
+  }
+
   async function updateMenu() {
     closeMenu();
     showBusy('Looking for updates');
@@ -828,6 +932,7 @@ import { createGfx } from './gfx.js';
       items: [
         { label: NATIVE.includes(g.system) && g.__auto ? '▶ Continue' : '▶ Play', play: true, act: () => { closeMenu(); play(); } },
         NATIVE.includes(g.system) && g.__auto && { label: 'Start over', note: 'from the title', act: () => { closeMenu(); play({ fresh: true }); } },
+        NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
@@ -913,6 +1018,10 @@ import { createGfx } from './gfx.js';
           } },
         (NATIVE.length || SIM) && { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
         (NATIVE.length || SIM) && { label: 'System update', note: 'from a card', act: () => updateMenu() },
+        (NATIVE.length || SIM) && { label: 'Join a game nearby', note: 'online play', act: () => lanMenu() },
+        (NATIVE.length || SIM) && { label: 'RetroAchievements', note: 'log in', act: () => raMenu() },
+        (NATIVE.length || SIM) && { label: 'Bluetooth', note: 'controllers, audio', act: () => btMenu() },
+        (NATIVE.length || SIM) && { label: 'Copy games over Wi-Fi', note: 'from any browser', act: () => uploadMenu() },
         { label: CONSOLE ? 'Turn off console' : 'Turn off', act: CONSOLE ? () => power('poweroff') : quit },
       ],
     });
@@ -1325,7 +1434,7 @@ import { createGfx } from './gfx.js';
     try {
       await gfx.playOpen(target, Sfx);
       await gfx.playInsert(g.system, g.name, Sfx, { dive: false });
-      await api('launch', { id: g.id, fresh: !!opts.fresh }).then((st) => { lib = st.library; });
+      await api('launch', { id: g.id, fresh: !!opts.fresh, host: !!opts.host }).then((st) => { lib = st.library; });
     } catch (e) {
       await gfx.playEject(Sfx).catch(() => {});
       document.body.classList.remove('playing');

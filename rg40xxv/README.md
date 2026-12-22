@@ -35,6 +35,13 @@ the console's built-in controls, with the same A-confirms/B-backs layout. Games 
 (MENU → Look for new games); it plays them in the PC web player, not the native one. Wi-Fi, battery and
 brightness use made-up values there.
 
+The simulator also runs on its own, with a pretend backend (sample games with drawn covers, made-up
+Wi-Fi, Bluetooth, battery, update and online-play answers): `python rg40xxv/tools/build_phone_sim.py`
+builds `rg40xxv/phone-sim/` (plain files; `app/mock-backend.js` answers the shelf's calls in the page),
+which works from any web server or as a claude.ai artifact, on a phone too (the console fills the
+width; tap the buttons, drag the stick; tapping the screen is Start). The web shelf has all the console
+menus too (Wi-Fi, Bluetooth, copy games, join a game, RetroAchievements, updates), so the two match.
+
 ## If something goes wrong
 
 - **Factory reset** (keeps the system, forgets settings and saves stored on the console): create an empty
