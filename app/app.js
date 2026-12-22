@@ -645,6 +645,32 @@ import { createGfx } from './gfx.js';
     });
   }
 
+  // ------------------------------------------------------------------ stick light (handhelds): the RGB ring around the left stick
+  const LED_MODES = [['off', 'Off'], ['solid', 'Solid'], ['breathe', 'Breathe'], ['rainbow', 'Rainbow']];
+  const LED_COLORS = [['#20b4ff', 'Sky blue'], ['#ff2bd6', 'Pink'], ['#ff3030', 'Red'], ['#ff9a00', 'Orange'], ['#ffe600', 'Yellow'], ['#2bff5a', 'Green'], ['#8a4dff', 'Purple'], ['#ffffff', 'White']];
+  async function ledMenu(sel = 0, st = null) {
+    closeMenu();
+    if (!st) { try { st = await api('led-status'); } catch (e) { Sfx.error(); toast(e.message, true); return; } }
+    if (st.error) toast(st.error, true);
+    if (st.available === false) { toast('This console has no stick light', true); mainMenu('Stick light'); return; }
+    const s = st.setting || {};
+    const mode = s.mode || 'solid', color = (s.color || '#20b4ff').toLowerCase(), bright = s.brightness ?? 60;
+    const next = (list, cur) => list[(Math.max(0, list.findIndex((x) => x[0] === cur)) + 1) % list.length][0];
+    const set = async (body, i) => { try { ledMenu(i, await api('led-set', body)); } catch (e) { Sfx.error(); toast(e.message, true); } };
+    window.dispatchEvent(new CustomEvent('sticklight', { detail: s }));
+    openMenu({
+      title: 'STICK LIGHT', sel,
+      text: st.fake ? 'The light ring around the left stick. On a PC this only remembers the setting.' : 'The light ring around the left stick. Remembered, and set again at every start.',
+      items: [
+        { label: 'Effect', note: (LED_MODES.find((m) => m[0] === mode) || LED_MODES[1])[1], act: () => set({ mode: next(LED_MODES, mode) }, 0) },
+        { label: 'Colour', note: (LED_COLORS.find((c) => c[0] === color) || [color, color])[1], act: () => set({ color: next(LED_COLORS, color) }, 1) },
+        { label: 'Brightness', note: `${bright}%`, act: () => set({ brightness: BRIGHTNESS_STEPS.find((x) => x > bright) ?? BRIGHTNESS_STEPS[0] }, 2) },
+        { label: 'Back', act: () => mainMenu('Stick light') },
+      ],
+      onCancel: () => mainMenu('Stick light'),
+    });
+  }
+
   // ------------------------------------------------------------------ get ports (handhelds): PortMaster's catalogue
   let portsQ = { query: '', rtr: true, offset: 0 };
   async function portsMenu(q = portsQ) {
@@ -1066,6 +1092,7 @@ import { createGfx } from './gfx.js';
             await setBrightness(next);
             mainMenu('Brightness');
           } },
+        (NATIVE.length || SIM) && { label: 'Stick light', note: 'colour, effect', act: () => ledMenu() },
         (NATIVE.length || SIM) && { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
         (NATIVE.length || SIM) && { label: 'System update', note: 'from a card', act: () => updateMenu() },
         (NATIVE.length || SIM) && { label: 'Get ports', note: 'PortMaster catalogue', act: () => portsMenu() },

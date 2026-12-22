@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize) }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -54,6 +54,7 @@ struct App {
     wifi_cache: Value,
     row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
     bt_cache: Value, upload_open: Option<Instant>,
+    led: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
@@ -124,7 +125,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -265,6 +266,12 @@ impl App {
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
             Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
             Then::PortsList(q, rtr, off) => { self.ports_cache = v.clone(); self.ports_query = q; self.ports_rtr = rtr; self.ports_offset = off; self.menu = Some(self.ports_menu(&v)); }
+            Then::Led(sel) => {
+                self.led = v.clone();
+                if let Some(e) = v["error"].as_str() { self.toast(e, true); }
+                if v["available"].as_bool() == Some(false) { self.toast("This console has no stick light", true); self.menu = Some(self.main_menu("Stick light")); }
+                else { self.menu = Some(self.led_menu(sel)); }
+            }
             Then::PortsStatus => {
                 if v["done"].as_bool() == Some(true) {
                     self.port_installing = None;
@@ -477,6 +484,11 @@ impl App {
                     self.launching = Some(i);
                 }
             }
+            Act::Led(sel) => self.call("led-status", json!({}), Then::Led(sel), None),
+            Act::LedSet(key, value, sel) => {
+                let body = if key == "brightness" { json!({ "brightness": value.parse::<i64>().unwrap_or(60) }) } else { json!({ key: value }) };
+                self.call("led-set", body, Then::Led(sel), None);
+            }
             Act::Ports(q, rtr, off) => { let body = json!({ "query": q, "rtr": rtr, "offset": off }); self.call("ports-list", body, Then::PortsList(q, rtr, off), Some("Reading PortMaster's catalogue")); }
             Act::PortsSearch => {
                 self.menu = None;
@@ -567,6 +579,7 @@ impl App {
             noted("Wi-Fi", "networks", Act::Wifi),
         ];
         if !bright.is_empty() { items.push(noted("Brightness", &bright, Act::Brightness)); }
+        items.push(noted("Stick light", "colour, effect", Act::Led(0)));
         items.push(noted("Sleep", "power button wakes", Act::Sleep));
         items.push(noted("System update", "from a card", Act::Update));
         let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
@@ -635,6 +648,28 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn led_menu(&self, sel: usize) -> Menu {
+        let s = &self.led["setting"];
+        let mode = s["mode"].as_str().unwrap_or("solid");
+        let color = s["color"].as_str().unwrap_or("#20b4ff").to_lowercase();
+        let bright = s["brightness"].as_i64().unwrap_or(60);
+        let modes = [("off", "Off"), ("solid", "Solid"), ("breathe", "Breathe"), ("rainbow", "Rainbow")];
+        let colors = [("#20b4ff", "Sky blue"), ("#ff2bd6", "Pink"), ("#ff3030", "Red"), ("#ff9a00", "Orange"), ("#ffe600", "Yellow"), ("#2bff5a", "Green"), ("#8a4dff", "Purple"), ("#ffffff", "White")];
+        let mode_name = modes.iter().find(|m| m.0 == mode).map(|m| m.1).unwrap_or("Solid");
+        let color_name = colors.iter().find(|c| c.0 == color).map(|c| c.1.to_string()).unwrap_or(color.clone());
+        let next_mode = modes.iter().cycle().skip_while(|m| m.0 != mode).nth(1).map(|m| m.0).unwrap_or("solid");
+        let next_color = colors.iter().cycle().skip_while(|c| c.0 != color).nth(1).map(|c| c.0).unwrap_or("#20b4ff");
+        let next_bright = [20, 40, 60, 80, 100].into_iter().find(|&x| x > bright).unwrap_or(20);
+        let items = vec![
+            noted("Effect", mode_name, Act::LedSet("mode", next_mode.into(), 0)),
+            noted("Colour", &color_name, Act::LedSet("color", next_color.into(), 1)),
+            noted("Brightness", &format!("{bright}%"), Act::LedSet("brightness", next_bright.to_string(), 2)),
+            item("Back", Act::MainMenu(0)),
+        ];
+        let text = if self.led["fake"].as_bool() == Some(true) { "The light ring around the left stick. On a PC this only remembers the setting." } else { "The light ring around the left stick. Remembered, and set again at every start." };
+        Menu::new("STICK LIGHT", items).text(text).sel_at(sel).cancel(Act::MainMenu(0))
     }
 
     fn ports_menu(&self, st: &Value) -> Menu {

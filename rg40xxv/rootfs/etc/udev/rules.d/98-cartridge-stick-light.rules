@@ -1,0 +1,4 @@
+# The shelf (user cartridge, group video) sets the RGB light ring around the stick.
+# The Anbernic driver's sysfs class, and any plain multicolour LED.
+SUBSYSTEM=="led_anbernic", ACTION=="add", RUN+="/bin/sh -c 'chgrp -R video /sys%p && chmod -R g+w /sys%p'"
+SUBSYSTEM=="leds", ACTION=="add", TEST=="multi_intensity", RUN+="/bin/sh -c 'chgrp video /sys%p/multi_intensity /sys%p/brightness /sys%p/trigger; chmod g+w /sys%p/multi_intensity /sys%p/brightness /sys%p/trigger'"

@@ -42,6 +42,14 @@ which works from any web server or as a claude.ai artifact, on a phone too (the 
 width; tap the buttons, drag the stick; tapping the screen is Start). The web shelf has all the console
 menus too (Wi-Fi, Bluetooth, copy games, join a game, RetroAchievements, updates), so the two match.
 
+- **Stick light** (MENU): the RGB ring around the left stick. Effect (off, solid, breathe,
+  rainbow), colour (eight presets) and brightness, kept in `config.json` under `led` and set
+  again at every start. On this family the ring is driven by the board's controller chip
+  through the ROCKNIX kernel's `led_anbernic` sysfs class; the backend writes whichever of the
+  driver's known files exist (`max_scale_lr`, `effect_rgb_hex_lr`, `effect_enable_lr`, …) and
+  `led-status` reports what it found. The effect numbers are the driver's; the first boot on
+  the real console confirms them. A plain kernel RGB LED (`multi_intensity`) works too.
+
 Offline copies, committed in `rg40xxv/offline/` (`python rg40xxv/tools/build_offline.py`):
 `rg40xxv-page.html` (the page with the 3D model, no internet needed) and `rg40xxv-simulator.html`
 (the handheld simulator with its pretend backend, works from a double-click, phone-friendly).

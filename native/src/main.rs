@@ -32,6 +32,7 @@ mod wifi;
 mod bt;
 mod upload;
 mod ports;
+mod led;
 #[cfg(target_os = "linux")]
 mod hw;
 
@@ -1865,6 +1866,28 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
             return;
         }
+        // the stick's RGB light ring (led.rs): the setting lives in config.json under "led"
+        if name == "led-status" || name == "led-set" {
+            let fake = cfg!(not(target_os = "linux")) || sim().is_some();
+            let r: Result<Value, String> = (|| {
+                let st = state.lock().unwrap();
+                let mut cfg = read_json(&st.paths.cfg).unwrap_or_else(|| json!({}));
+                let mut led = cfg.get("led").cloned().filter(|v| v.is_object()).unwrap_or_else(|| serde_json::from_str(led::DEFAULT).unwrap());
+                if name == "led-set" {
+                    for k in ["mode", "color"] { if let Some(v) = body.get(k).and_then(|v| v.as_str()) { led[k] = json!(v); } }
+                    if let Some(b) = body.get("brightness").and_then(|v| v.as_i64()) { led["brightness"] = json!(b.clamp(0, 100)); }
+                    cfg["led"] = led.clone();
+                    write_json(&st.paths.cfg, &cfg);
+                }
+                let available = fake || led::available();
+                let mut out = json!({ "available": available, "setting": led, "fake": fake });
+                if !fake && available && name == "led-set" { match led::apply(&led) { Ok(d) => out["driver"] = d, Err(e) => out["error"] = json!(e) } }
+                Ok(out)
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         // the port downloader (PortMaster's catalogue): network work, outside the state lock
         if name.starts_with("ports-") {
             let fake = cfg!(windows) || sim().is_some();
@@ -2127,6 +2150,12 @@ fn main() {
     let mut cfg = config(&paths);
     if sim().is_none() { detect_emulators(&mut cfg); }
     write_json(&paths.cfg, &cfg);
+    // the stick light, as it was last set
+    #[cfg(target_os = "linux")]
+    if sim().is_none() && led::available() {
+        let led = cfg.get("led").cloned().filter(|v| v.is_object()).unwrap_or_else(|| serde_json::from_str(led::DEFAULT).unwrap());
+        match led::apply(&led) { Ok(d) => eprintln!("stick light: {}", d), Err(e) => eprintln!("stick light: {e}") }
+    }
     #[cfg_attr(not(windows), allow(unused_variables))]
     let fullscreen = cfg["fullscreen"].as_bool().unwrap_or(true);
     let (lib, first_run) = load_library(&paths);

@@ -801,7 +801,7 @@ body.console { cursor: none; }
   }));
   const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
   const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
-  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null;
+  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 };
 
   // drawn covers and backgrounds, one per game
   const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -866,6 +866,7 @@ body.console { cursor: none; }
       case 'bt-disconnect': case 'bt-forget': btConnected.delete(body.mac); return { ok: true, message: name === 'bt-forget' ? 'Forgotten' : 'Disconnected' };
       case 'update-check': await sleep(600); return { current: '20261222-61381a2', staged: false, found: [{ version: '20261230-abc1234', path: '/media/usb-games/cartridge-update', same: false }] };
       case 'update-apply': await sleep(1500); return { ok: true, staged: body.path ? '20261230-abc1234' : '' };
+      case 'led-status': case 'led-set': if (body.mode) led.mode = body.mode; if (body.color) led.color = body.color; if (body.brightness != null) led.brightness = body.brightness; return { available: true, setting: { ...led }, fake: true };
       case 'ports-list': { await sleep(700); const all = [['cavestory.zip', 'Cave Story', 'A classic free platform adventure.', 'platformer', true, 24e6], ['openttd.zip', 'OpenTTD', 'Build a transport empire.', 'strategy', true, 60e6], ['supertux.zip', 'SuperTux', &quot;A free jump'n'run with a penguin.&quot;, 'platformer', true, 110e6], ['stardew.zip', 'Stardew Valley', 'Farm, mine and make friends.', 'rpg', false, 8e6], ['celeste.zip', 'Celeste', 'A precision platformer about climbing a mountain.', 'platformer', false, 5e6]].map(([name, title, desc, genre, rtr, size]) => ({ name, title, desc, genres: [genre], rtr, size, porter: ['someone'], availability: rtr ? 'free' : 'paid', inst: rtr ? '' : &quot;Needs the game's data files from your own copy.&quot; })).filter((p) => (!body.rtr || p.rtr) &amp;&amp; (!body.query || p.title.toLowerCase().includes(body.query.toLowerCase()))); return { total: all.length, ports: all }; }
       case 'ports-install': portInstall = { name: body.name, start: Date.now() }; return { busy: true, done: false, name: body.name, step: 'starting', got: 0, total: 0, error: '' };
       case 'ports-status': { if (!portInstall) return { done: true, name: '', error: '' }; const t = Date.now() - portInstall.start; if (t > 4000) { const n = portInstall.name; portInstall = null; return { done: true, name: n, error: '', step: 'done', got: 0, total: 0 }; } return { done: false, busy: true, name: portInstall.name, step: t < 3000 ? 'downloading' : 'unpacking', got: Math.min(t, 3000) * 8000, total: 24e6, error: '' }; }
@@ -1946,6 +1947,32 @@ import { createGfx } from 'gfx';
     });
   }
 
+  // ------------------------------------------------------------------ stick light (handhelds): the RGB ring around the left stick
+  const LED_MODES = [['off', 'Off'], ['solid', 'Solid'], ['breathe', 'Breathe'], ['rainbow', 'Rainbow']];
+  const LED_COLORS = [['#20b4ff', 'Sky blue'], ['#ff2bd6', 'Pink'], ['#ff3030', 'Red'], ['#ff9a00', 'Orange'], ['#ffe600', 'Yellow'], ['#2bff5a', 'Green'], ['#8a4dff', 'Purple'], ['#ffffff', 'White']];
+  async function ledMenu(sel = 0, st = null) {
+    closeMenu();
+    if (!st) { try { st = await api('led-status'); } catch (e) { Sfx.error(); toast(e.message, true); return; } }
+    if (st.error) toast(st.error, true);
+    if (st.available === false) { toast('This console has no stick light', true); mainMenu('Stick light'); return; }
+    const s = st.setting || {};
+    const mode = s.mode || 'solid', color = (s.color || '#20b4ff').toLowerCase(), bright = s.brightness ?? 60;
+    const next = (list, cur) => list[(Math.max(0, list.findIndex((x) => x[0] === cur)) + 1) % list.length][0];
+    const set = async (body, i) => { try { ledMenu(i, await api('led-set', body)); } catch (e) { Sfx.error(); toast(e.message, true); } };
+    window.dispatchEvent(new CustomEvent('sticklight', { detail: s }));
+    openMenu({
+      title: 'STICK LIGHT', sel,
+      text: st.fake ? 'The light ring around the left stick. On a PC this only remembers the setting.' : 'The light ring around the left stick. Remembered, and set again at every start.',
+      items: [
+        { label: 'Effect', note: (LED_MODES.find((m) => m[0] === mode) || LED_MODES[1])[1], act: () => set({ mode: next(LED_MODES, mode) }, 0) },
+        { label: 'Colour', note: (LED_COLORS.find((c) => c[0] === color) || [color, color])[1], act: () => set({ color: next(LED_COLORS, color) }, 1) },
+        { label: 'Brightness', note: `${bright}%`, act: () => set({ brightness: BRIGHTNESS_STEPS.find((x) => x > bright) ?? BRIGHTNESS_STEPS[0] }, 2) },
+        { label: 'Back', act: () => mainMenu('Stick light') },
+      ],
+      onCancel: () => mainMenu('Stick light'),
+    });
+  }
+
   // ------------------------------------------------------------------ get ports (handhelds): PortMaster's catalogue
   let portsQ = { query: '', rtr: true, offset: 0 };
   async function portsMenu(q = portsQ) {
@@ -2367,6 +2394,7 @@ import { createGfx } from 'gfx';
             await setBrightness(next);
             mainMenu('Brightness');
           } },
+        (NATIVE.length || SIM) &amp;&amp; { label: 'Stick light', note: 'colour, effect', act: () => ledMenu() },
         (NATIVE.length || SIM) &amp;&amp; { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
         (NATIVE.length || SIM) &amp;&amp; { label: 'System update', note: 'from a card', act: () => updateMenu() },
         (NATIVE.length || SIM) &amp;&amp; { label: 'Get ports', note: 'PortMaster catalogue', act: () => portsMenu() },
@@ -3508,7 +3536,21 @@ import { createGfx } from 'gfx';
   // a phone: no keyboard, so a tap on the screen itself is Start (the menu)
   $('#screen').addEventListener('pointerdown', (e) => { if (innerWidth <= 820 && e.target.id !== 'shelf') { set(9, true); setTimeout(() => set(9, false), 120); } });
   // the stick's light cycles like the real one
-  let hue = 0; setInterval(() => { hue = (hue + 2) % 360; $('#ring').setAttribute('stroke', `hsl(${hue} 80% 60%)`); }, 50);
+  // the stick's light ring follows the shelf's Stick light setting (the frame sends 'sticklight')
+  let led = { mode: 'rainbow', color: '#20b4ff', brightness: 60 }, hue = 0, t = 0;
+  const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) || 0);
+  setInterval(() => {
+    hue = (hue + 2) % 360; t += 0.05;
+    const ring = $('#ring');
+    const b = (led.brightness ?? 60) / 100;
+    if (led.mode === 'off' || b === 0) { ring.setAttribute('stroke', '#2a2c33'); return; }
+    if (led.mode === 'rainbow') { ring.setAttribute('stroke', `hsl(${hue} 80% ${30 + 30 * b}%)`); return; }
+    const k = led.mode === 'breathe' ? (0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t))) * b : b;
+    const [r, g, bl] = hexToRgb(led.color || '#20b4ff').map((x) => Math.round(42 + (x - 42) * k));
+    ring.setAttribute('stroke', `rgb(${r} ${g} ${bl})`);
+  }, 50);
+  const watchLed = () => { try { const w = $('#shelf').contentWindow; if (w && !w.__ledHooked) { w.__ledHooked = true; w.addEventListener('sticklight', (e) => { led = { ...led, ...e.detail }; }); } } catch { /* ignore */ } };
+  setInterval(watchLed, 500);
 }
 </script>
 </body>

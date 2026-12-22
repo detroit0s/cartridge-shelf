@@ -21,6 +21,7 @@ pub enum Act {
     Host, LanHosts, LanJoin(String),
     Ra, RaUser(String), RaPassword(String, String), RaLogout,
     Ports(String, bool, usize), PortsSearch, PortPick(usize), PortInstall(String),
+    Led(usize), LedSet(&'static str, String, usize),
 }
 
 #[derive(Clone)]
