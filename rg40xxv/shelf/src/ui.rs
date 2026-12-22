@@ -23,6 +23,10 @@ pub enum Act {
     Ports(String, bool, usize), PortsSearch, PortPick(usize), PortInstall(String),
     Led(usize), LedSet(&'static str, String, usize),
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
+    CheatsFind, CheatAddFound(usize), CheatAddAllFound,
+    Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
+    Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
+    UpdateOnline, UpdateOnlineApply,
 }
 
 #[derive(Clone)]
@@ -90,7 +94,14 @@ impl Ui {
         md.quad(v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
         Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md) }
     }
-    pub fn resize(&mut self, w: i32, h: i32) { self.w = w as f32; self.h = h as f32; self.proj = M4::ortho(0.0, self.w, self.h, 0.0); }
+    /// The drawable is `w` x `h` pixels. On the console's own screen that is 640 x 480 and the UI
+    /// is drawn 1:1; on a TV (HDMI) the UI keeps a 480-line layout and is scaled up to fill it.
+    pub fn resize(&mut self, w: i32, h: i32) {
+        let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+        let scale = if h > 600.0 { h / 480.0 } else { 1.0 };
+        self.w = w / scale; self.h = h / scale;
+        self.proj = M4::ortho(0.0, self.w, self.h, 0.0);
+    }
     pub fn rect(&self, r: &Renderer, x: f32, y: f32, w: f32, h: f32, color: [f32; 4]) {
         let m = self.proj.mul(&M4::translate(v3(x, y, 0.0))).mul(&M4::scale(v3(w, h, 1.0)));
         r.draw2(&self.quad, &m, color, None);

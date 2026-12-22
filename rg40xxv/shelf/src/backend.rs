@@ -14,7 +14,7 @@ pub struct Game {
 }
 
 #[derive(Clone, Debug, Default)]
-pub struct Library { pub games: Vec<Game>, pub settings: Value, pub native: Vec<String>, pub console: bool, pub sgdb: bool, pub art_missing: usize, pub model_dirs: Vec<String> }
+pub struct Library { pub games: Vec<Game>, pub settings: Value, pub native: Vec<String>, pub console: bool, pub sgdb: bool, pub github: bool, pub art_missing: usize, pub model_dirs: Vec<String> }
 
 impl Backend {
     pub fn connect(base: &str) -> Result<Backend, String> {
@@ -76,6 +76,7 @@ pub fn parse_library(v: &Value) -> Library {
         native: v["nativePlayer"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect(),
         console: v["console"].as_bool().unwrap_or(false),
         sgdb: v["sgdb"].as_bool().unwrap_or(false),
+        github: v["githubToken"].as_bool().unwrap_or(false),
         art_missing: v["artMissing"].as_u64().unwrap_or(0) as usize,
         model_dirs: v["modelsDirs"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect(),
     }

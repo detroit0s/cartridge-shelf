@@ -132,6 +132,7 @@ pub struct Scene {
     consoles: HashMap<String, ConsoleModel>,
     model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>,
     floor: Mesh, floor_tex: Texture, floor_theme: String, wall: Mesh, plank: Mesh, pin: Mesh, case_body: Mesh, case_lid: Mesh, case_front: Mesh, backdrop: Mesh,
+    plank_look: ([f32; 4], f32), pub shelf_name: String, preview: Option<String>,
     pub pos: f32, pub target: usize, pub time: f32, pub theme: Theme,
     pub cam: V3, cam_look: V3,
     pub play_anim: Option<(f32, usize)>,
@@ -155,6 +156,7 @@ impl Scene {
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
             cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![],
+            plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
             play_anim: None, dim: 0.0, row_focus: false, row_pos: 0.0, row_target: 0, row_systems: vec![], label_font,
@@ -168,6 +170,25 @@ impl Scene {
             self.floor_tex = Texture::rgba(&r.g, 128, 128, &floor_tile(name), true);
         }
         self.theme = theme(name);
+    }
+    /// The plank the games stand on: wood (the default), light oak, brushed metal, or holiday red.
+    pub fn set_shelf(&mut self, name: &str) {
+        self.plank_look = match name {
+            "oak" => ([0.58, 0.42, 0.26, 1.0], 0.35),
+            "metal" => ([0.52, 0.55, 0.60, 1.0], 0.85),
+            "holiday" => ([0.62, 0.10, 0.12, 1.0], 0.45),
+            "black" => ([0.06, 0.06, 0.07, 1.0], 0.7),
+            _ => ([0.16, 0.12, 0.11, 1.0], 0.25),
+        };
+        self.shelf_name = name.to_string();
+    }
+    /// A picture shown behind the shelf instead of the selected game's artwork (a screenshot being
+    /// looked at), by its path under /covers/; None goes back to the artwork.
+    pub fn set_preview(&mut self, r: &Renderer, backend: &Backend, path: Option<String>) {
+        if self.preview == path { return; }
+        if let Some(Img::Ready(t)) = self.heroes.remove("__preview") { t.delete(&r.g); } else { self.heroes.remove("__preview"); }
+        if let Some(p) = &path { self.heroes.insert("__preview".into(), Img::Loading(Self::fetch(backend, Some(p.clone()), String::new(), String::new(), self.label_font.clone(), 512, false))); }
+        self.preview = path;
     }
 
     fn fetch(backend: &Backend, file: Option<String>, name: String, sys: String, font: fontdue::Font, max: u32, label: bool) -> Receiver<Option<(u32, u32, Vec<u8>)>> {
@@ -298,7 +319,7 @@ impl Scene {
             }
         }
         // the artwork behind the shelf follows the selection
-        let sel_id = games.get(self.target).map(|g| g.id.clone());
+        let sel_id = if self.preview.is_some() { Some("__preview".to_string()) } else { games.get(self.target).map(|g| g.id.clone()) };
         if sel_id != self.hero_shown { self.hero_fade -= dt * 2.5; if self.hero_fade <= 0.0 { self.hero_fade = 0.0; self.hero_shown = sel_id; } }
         else if self.hero_shown.as_ref().map(|id| matches!(self.heroes.get(id), Some(Img::Ready(_)))).unwrap_or(false) { self.hero_fade = (self.hero_fade + dt * 1.5).min(1.0); }
         // camera
@@ -332,7 +353,7 @@ impl Scene {
         let wall_a = 1.0 - self.hero_fade * 0.85;
         r.draw3(&self.wall, &M4::translate(v3(0.0, 10.0, -16.0)), &vp, [th.wall.x, th.wall.y, th.wall.z, wall_a], None, 0.0, lights, eye);
         r.draw3(&self.floor, &M4::translate(v3(0.0, FLOOR_Y, 6.0)), &vp, [1.0, 1.0, 1.0, 1.0], Some(&self.floor_tex), th.floor_gloss, lights, eye);
-        r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, [0.16, 0.12, 0.11, 1.0], None, 0.25, lights, eye);
+        r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, self.plank_look.0, None, self.plank_look.1, lights, eye);
         // the consoles row (front, below the shelf)
         for (k, sys) in std::iter::once(&"all".to_string()).chain(self.row_systems.iter()).enumerate() {
             let Some(m) = self.consoles.get(sys) else { continue };

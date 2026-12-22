@@ -34,7 +34,8 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize) }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -60,6 +61,9 @@ struct App {
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
     last_input: Instant,
+    found: Value, shots: Value, has_manual: bool, n_shots: usize,
+    sync_open: Option<Instant>, ota_running: Option<Instant>,
+    preview: Option<String>, hdmi: Option<bool>,
 }
 
 fn main() {
@@ -83,6 +87,8 @@ fn run() -> Result<(), String> {
     let shot_frames: u32 = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or(90);
     let script: Vec<(u32, Btn)> = arg("--script").map(|s| s.split(',').filter_map(|p| { let (b, f) = p.split_once('@')?; Some((f.parse().ok()?, match b { "up" => Btn::Up, "down" => Btn::Down, "left" => Btn::Left, "right" => Btn::Right, "confirm" => Btn::Confirm, "back" => Btn::Back, "start" => Btn::Start, "menu" => Btn::Menu, "x" => Btn::X, _ => return None })) }).collect()).unwrap_or_default();
     let mut frame_no = 0u32;
+    // --size WxH: a bigger window, to see the TV layout on a PC
+    let (win_w, win_h) = arg("--size").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((640, 480));
     let title = std::ffi::CString::new("Cartridge Shelf").unwrap();
     let flags = sdl::WINDOW_OPENGL | sdl::WINDOW_SHOWN | if windowed { 0 } else { sdl::WINDOW_FULLSCREEN_DESKTOP };
     // OpenGL ES 2 where the driver offers it (the console; most PC drivers too), else desktop GL 2.1
@@ -93,7 +99,7 @@ fn run() -> Result<(), String> {
             (s.GL_SetAttribute)(sdl::GL_CONTEXT_PROFILE_MASK, profile);
             (s.GL_SetAttribute)(sdl::GL_CONTEXT_MAJOR_VERSION, maj);
             (s.GL_SetAttribute)(sdl::GL_CONTEXT_MINOR_VERSION, min);
-            win = (s.CreateWindow)(title.as_ptr(), sdl::POS_CENTERED, sdl::POS_CENTERED, 640, 480, flags);
+            win = (s.CreateWindow)(title.as_ptr(), sdl::POS_CENTERED, sdl::POS_CENTERED, win_w, win_h, flags);
             if win.is_null() { continue; }
             ctx = (s.GL_CreateContext)(win);
             if !ctx.is_null() { break; }
@@ -126,7 +132,8 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -168,6 +175,7 @@ fn run() -> Result<(), String> {
         if last_hw.elapsed() > Duration::from_secs(30) { last_hw = Instant::now(); app.call("hw-status", json!({}), Then::Hw, None); }
         if let Some(t) = app.upload_open { if t.elapsed() > Duration::from_secs(2) && app.pending.is_empty() { app.upload_open = Some(Instant::now()); app.call("upload-status", json!({}), Then::UploadStatus, None); } }
         if let Some(t) = app.port_installing { if t.elapsed() > Duration::from_millis(700) && app.pending.is_empty() { app.port_installing = Some(Instant::now()); app.call("ports-status", json!({}), Then::PortsStatus, None); } }
+        if let Some(t) = app.ota_running { if t.elapsed() > Duration::from_millis(700) && app.pending.is_empty() { app.ota_running = Some(Instant::now()); app.call("update-online-status", json!({}), Then::Ota, None); } }
 
         // ---- draw
         let now = Instant::now();
@@ -194,6 +202,9 @@ fn run() -> Result<(), String> {
         scene.dim += ((app.menu.is_some() as u8 as f32) - scene.dim) * approach(dt, 10.0);
         let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
         scene.set_theme(&r, &theme);
+        let shelf = app.lib.settings["shelf"].as_str().unwrap_or("wood").to_string();
+        if scene.shelf_name != shelf { scene.set_shelf(&shelf); }
+        scene.set_preview(&r, &app.backend, app.preview.clone());
         scene.set_model_dirs(&app.lib.model_dirs);
         scene.update(dt, &r, &app.backend, &view, &app.lib.games);
         scene.draw(&r, w, h, &view);
@@ -320,8 +331,50 @@ impl App {
                     }
                 }
             }
-            Then::Hw => { self.hw = v; }
-            Then::StateInfo => { self.has_auto = v["auto"].as_bool().unwrap_or(false); self.menu = Some(self.cart_menu()); }
+            Then::Hw => {
+                let hdmi = v["hdmi"].as_bool();
+                if let (Some(now), Some(was)) = (hdmi, self.hdmi) { if now != was { self.toast(if now { "TV connected: the shelf and games show there" } else { "TV disconnected" }, false); } }
+                self.hdmi = hdmi;
+                self.hw = v;
+            }
+            Then::StateInfo => {
+                self.has_auto = v["auto"].as_bool().unwrap_or(false);
+                self.has_manual = v["manual"].as_bool().unwrap_or(false);
+                self.n_shots = v["shots"].as_u64().unwrap_or(0) as usize;
+                self.menu = Some(self.cart_menu());
+            }
+            Then::CheatsFound => { self.found = v; self.menu = Some(self.found_menu(0)); }
+            Then::Manual => { self.menu = Some(self.manual_menu(&v)); }
+            Then::Shots(sel) => {
+                if v["library"].is_object() { self.finish(Then::Library(None), v.clone()); self.toast("Screenshot set as the cover", false); self.act(Act::CartMenu); return; }
+                self.shots = v; self.menu = Some(self.shots_menu(sel));
+            }
+            Then::SyncHost => { self.menu = Some(self.sync_host_menu(&v)); }
+            Then::SyncDone => {
+                self.sync_open = None;
+                let (m, pl, pu) = (v["matched"].as_u64().unwrap_or(0), v["pulled"].as_u64().unwrap_or(0), v["pushed"].as_u64().unwrap_or(0));
+                let text = if m == 0 { format!("No game in common with that device (it has {} games with saves). Games match by console and name.", v["remoteGames"].as_u64().unwrap_or(0)) }
+                    else { format!("{m} games in common.\n{pl} newer files copied here, {pu} sent over.{}", if pl + pu == 0 { " Everything was already the same." } else { "" }) };
+                self.menu = Some(Menu::new("SAVES SYNCED", vec![item("OK", Act::MainMenu(0))]).text(&text).cancel(Act::MainMenu(0)));
+                if pl > 0 { self.reload(None); }
+            }
+            Then::Ota => {
+                if v["done"].as_bool() == Some(true) {
+                    self.ota_running = None;
+                    let err = v["error"].as_str().unwrap_or("").to_string();
+                    if err.is_empty() {
+                        let ver = v["version"].as_str().unwrap_or("?").to_string();
+                        self.menu = Some(Menu::new("UPDATE DOWNLOADED", vec![item(&format!("Install {ver}"), Act::UpdateOnlineApply), item("Not now", Act::MainMenu(0))])
+                            .text(&format!("{ver} is downloaded and checked. Installing stages it for the next restart; your games, saves and settings stay.")).cancel(Act::MainMenu(0)));
+                    } else { self.toast(&err, true); self.menu = Some(self.main_menu("System update")); }
+                } else {
+                    let (got, total) = (v["got"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
+                    let step = v["step"].as_str().unwrap_or("").to_string();
+                    let text = if total > 0 { format!("{step}: {} of {} MB", got / 1_000_000, total / 1_000_000) } else { step };
+                    if let Some(p) = self.pending.iter_mut().find(|p| p.busy.is_some()) { p.busy = Some(text); } else { self.pending.push(Pending { rx: std::sync::mpsc::channel().1, then: Then::Plain, busy: Some(text) }); }
+                }
+            }
+            Then::OtaApplied => { self.finish(Then::UpdateApplied, v); }
             Then::WifiList(sel) => { self.wifi_cache = v.clone(); self.menu = Some(self.wifi_menu(&v, sel)); }
             Then::WifiDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Wifi); }
             Then::Update => { self.menu = Some(self.update_menu(&v)); }
@@ -416,11 +469,12 @@ impl App {
     fn act(&mut self, a: Act) {
         match a {
             Act::Nop => {}
-            Act::Close => { self.menu = None; }
+            Act::Close => { self.menu = None; self.preview = None; }
             Act::Back(inner) => self.act(*inner),
             Act::MainMenu(i) => { self.menu = Some(self.main_menu_at(i)); }
             Act::CartMenu => {
                 self.menu = None;
+                self.preview = None;
                 if let Some(g) = self.game() {
                     if self.native(&g) { self.call("native-state", json!({ "id": g.id }), Then::StateInfo, None); } else { self.has_auto = false; self.menu = Some(self.cart_menu()); }
                 }
@@ -442,6 +496,7 @@ impl App {
                     "sound" => json!({ "sound": s["sound"].as_bool() == Some(false) }),
                     "sort" => { let keys = ["az", "recent", "played", "system"]; let cur = s["sort"].as_str().unwrap_or("az"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "sort": n }) }
                     "theme" => { let keys = ["neon", "bedroom", "arcade", "night"]; let cur = s["theme"].as_str().unwrap_or("neon"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "theme": n }) }
+                    "shelf" => { let keys = ["wood", "oak", "metal", "black", "holiday"]; let cur = s["shelf"].as_str().unwrap_or("wood"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 5]; json!({ "shelf": n }) }
                     _ => json!({}),
                 };
                 self.call("settings", body, Then::Settings(key), None);
@@ -516,6 +571,59 @@ impl App {
                 list.as_array_mut().unwrap().push(json!({ "on": true, "name": name, "code": code }));
                 self.cheats_save(list, n);
             }
+            Act::CheatsFind => { if let Some(g) = self.game() { self.call("cheats-find", json!({ "id": g.id }), Then::CheatsFound, Some("Looking the game up")); } }
+            Act::CheatAddFound(i) => {
+                let c = self.found["found"][i].clone();
+                let mut list = self.cheats["cheats"].clone();
+                if list.as_array().is_none() { list = json!([]); }
+                if !list.as_array().unwrap().iter().any(|x| x["code"] == c["code"]) { list.as_array_mut().unwrap().push(json!({ "on": true, "name": c["name"], "code": c["code"] })); }
+                if let Some(g) = self.game() { self.call("cheats-set", json!({ "id": g.id, "cheats": list }), Then::Cheats(0), None); }
+                self.toast(&format!("{} added", c["name"].as_str().unwrap_or("Cheat")), false);
+                self.menu = Some(self.found_menu(i));
+            }
+            Act::CheatAddAllFound => {
+                let mut list = self.cheats["cheats"].clone();
+                if list.as_array().is_none() { list = json!([]); }
+                let mut n = 0;
+                for c in self.found["found"].as_array().into_iter().flatten() {
+                    if !list.as_array().unwrap().iter().any(|x| x["code"] == c["code"]) { list.as_array_mut().unwrap().push(json!({ "on": false, "name": c["name"], "code": c["code"] })); n += 1; }
+                }
+                self.toast(&format!("{n} cheats added, switched off"), false);
+                self.cheats_save(list, 0);
+            }
+            Act::Manual(page) => { if let Some(g) = self.game() { self.call("manual", json!({ "id": g.id, "page": page }), Then::Manual, if page == 0 { Some("Opening the manual") } else { None }); } }
+            Act::Shots(sel) => { if let Some(g) = self.game() { self.preview = None; self.call("shots-list", json!({ "id": g.id }), Then::Shots(sel), None); } }
+            Act::ShotPick(i) => {
+                let Some(g) = self.game() else { return };
+                let file = self.shots["shots"][i].as_str().unwrap_or("").to_string();
+                self.preview = Some(format!("shots/{}/{file}", g.id));
+                self.menu = Some(Menu::new(&format!("SCREENSHOT {}", file.trim_end_matches(".png")), vec![item("Use as the cover", Act::ShotCover(file.clone())), item("Delete", Act::ShotDelete(file.clone())), item("Back", Act::Shots(i))])
+                    .text("Shown behind the shelf.").side().cancel(Act::Shots(i)));
+            }
+            Act::ShotCover(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-cover", json!({ "id": g.id, "file": file }), Then::Shots(0), Some("Setting the cover")); } }
+            Act::ShotDelete(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-delete", json!({ "id": g.id, "file": file }), Then::Shots(0), None); } }
+            Act::Sync => { self.preview = None; self.menu = Some(self.sync_menu()); }
+            Act::SyncHost => { self.sync_open = Some(Instant::now()); self.call("sync-start", json!({}), Then::SyncHost, Some("Opening")); }
+            Act::SyncStop => { self.sync_open = None; self.call("sync-stop", json!({}), Then::Plain, None); self.menu = Some(self.sync_menu()); }
+            Act::SyncAddr => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "ADDRESS SHOWN ON THE OTHER DEVICE".into(), value: String::new(), x: 0, y: 0, sym: false, shift: false, min: 7,
+                    then: Box::new(|v| match v { Some(a) => Act::SyncCode(a), None => Act::Sync }) });
+            }
+            Act::SyncCode(addr) => {
+                self.menu = None;
+                let a = addr.clone();
+                self.keyboard = Some(Keyboard { title: "ITS 4-DIGIT CODE".into(), value: String::new(), x: 0, y: 0, sym: false, shift: false, min: 4,
+                    then: Box::new(move |v| match v { Some(c) => Act::SyncRun(a.clone(), c), None => Act::Sync }) });
+            }
+            Act::SyncRun(addr, code) => self.call("sync-run", json!({ "address": addr, "code": code }), Then::SyncDone, Some("Comparing saves")),
+            Act::UpdateOnline => {
+                self.menu = None;
+                self.pending.retain(|p| p.busy.is_none());
+                self.call("update-online-start", json!({}), Then::Ota, Some("Looking for the latest build"));
+                self.ota_running = Some(Instant::now());
+            }
+            Act::UpdateOnlineApply => self.call("update-online-apply", json!({}), Then::OtaApplied, Some("Copying the update to the system card")),
             Act::Led(sel) => self.call("led-status", json!({}), Then::Led(sel), None),
             Act::LedSet(key, value, sel) => {
                 let body = if key == "brightness" { json!({ "brightness": value.parse::<i64>().unwrap_or(60) }) } else { json!({ key: value }) };
@@ -603,12 +711,15 @@ impl App {
         let themes = [("neon", "Neon"), ("bedroom", "Bedroom"), ("arcade", "Arcade"), ("night", "Night")];
         let theme = themes.iter().find(|(k, _)| Some(*k) == s["theme"].as_str()).map(|x| x.1).unwrap_or("Neon");
         let bright = self.hw["brightness"].as_i64().map(|b| format!("{b}%")).unwrap_or_default();
+        let shelves = [("wood", "Dark wood"), ("oak", "Light oak"), ("metal", "Brushed metal"), ("black", "Black"), ("holiday", "Holiday red")];
+        let shelf = shelves.iter().find(|(k, _)| Some(*k) == s["shelf"].as_str()).map(|x| x.1).unwrap_or("Dark wood");
         let mut items = vec![
             item("Look for new games", Act::Rescan),
             noted("Sort", sort, Act::Setting("sort")),
             noted("Sound", if s["sound"].as_bool() == Some(false) { "OFF" } else { "ON" }, Act::Setting("sound")),
             noted("Room", theme, Act::Setting("theme")),
             noted("Wi-Fi", "networks", Act::Wifi),
+            noted("Shelf", shelf, Act::Setting("shelf")),
         ];
         if !bright.is_empty() { items.push(noted("Brightness", &bright, Act::Brightness)); }
         items.push(noted("Stick light", "colour, effect", Act::Led(0)));
@@ -621,6 +732,7 @@ impl App {
         items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
+        items.push(noted("Sync saves", "with the PC or another console", Act::Sync));
         let (have, all) = self.achievements();
         items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
         items.push(item("Restart console", Act::Ask("RESTART?".into(), "Restart the console?".into(), Box::new(Act::Power("reboot")))));
@@ -636,6 +748,8 @@ impl App {
         if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
         if native && g.system != "ports" { items.push(noted("Play online", "host, friends join nearby", Act::Host)); }
         if native && matches!(g.system.as_str(), "gb" | "gbc" | "nes" | "gba") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
+        if self.has_manual { items.push(noted("Manual", "read it here", Act::Manual(0))); }
+        if self.n_shots > 0 { items.push(noted("Screenshots", &self.n_shots.to_string(), Act::Shots(0))); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
         let text = format!("{}\n{} · played {} · {}", system_name(&g.system), match g.plays { 0 => "never launched".to_string(), 1 => "launched once".to_string(), n => format!("launched {n} times") },
             fmt_time(g.playtime), g.last_played.as_deref().map(ago).unwrap_or_else(|| "never".into()));
@@ -692,9 +806,62 @@ impl App {
         let list: Vec<&Value> = self.cheats["cheats"].as_array().into_iter().flatten().collect();
         let mut items: Vec<Item> = list.iter().enumerate().map(|(i, c)| noted(c["name"].as_str().unwrap_or("?"), if c["on"].as_bool() == Some(true) { "ON" } else { "off" }, Act::CheatPick(i))).collect();
         items.push(item("Add a code…", Act::CheatCode));
+        items.push(noted("Find cheats online", "libretro database", Act::CheatsFind));
         items.push(item("Back", Act::CartMenu));
         let text = format!("{}\nCheats pause achievements and are off in online play. Rewind: hold L2 in the game.", self.cheats["formats"].as_str().unwrap_or(""));
         Menu::new("CHEATS", items).text(&text).sel_at(sel).cancel(Act::CartMenu)
+    }
+
+    fn found_menu(&self, sel: usize) -> Menu {
+        let list: Vec<&Value> = self.found["found"].as_array().into_iter().flatten().collect();
+        let have: Vec<String> = self.cheats["cheats"].as_array().into_iter().flatten().filter_map(|c| c["code"].as_str().map(String::from)).collect();
+        let mut items: Vec<Item> = list.iter().enumerate().map(|(i, c)| {
+            let added = have.contains(&c["code"].as_str().unwrap_or("").to_string());
+            noted(c["name"].as_str().unwrap_or("?"), if added { "added" } else { c["code"].as_str().unwrap_or("") }, Act::CheatAddFound(i))
+        }).collect();
+        if list.len() > 1 { items.push(item("Add them all (switched off)", Act::CheatAddAllFound)); }
+        items.push(item("Back", Act::Cheats(0)));
+        let file = self.found["file"].as_str().unwrap_or("");
+        let text = if list.is_empty() {
+            let cands: Vec<&str> = self.found["candidates"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect();
+            if !file.is_empty() { format!("The database has {file}, but none of its {} codes are in a form this player can use (it reads GameShark, Game Genie and CodeBreaker codes).", self.found["skipped"].as_u64().unwrap_or(0)) }
+            else if cands.is_empty() { "Nothing in the database under this game's name.".to_string() } else { format!("No exact match. Names nearby: {}", cands.join(", ")) }
+        } else { format!("From {}. A adds one, switched on.{}", self.found["file"].as_str().unwrap_or("the database"), match self.found["skipped"].as_u64() { Some(1) => " 1 code in a form this player can't use was left out.".to_string(), Some(n) if n > 0 => format!(" {n} codes in a form this player can't use were left out."), _ => String::new() }) };
+        Menu::new("CHEATS FOUND", items).text(&text).sel_at(sel).cancel(Act::Cheats(0))
+    }
+
+    fn manual_menu(&self, v: &Value) -> Menu {
+        let (page, pages) = (v["page"].as_u64().unwrap_or(0) as usize, v["pages"].as_u64().unwrap_or(1) as usize);
+        let mut items = vec![];
+        if page + 1 < pages { items.push(noted("Next page", &format!("{} of {pages}", page + 2), Act::Manual(page + 1))); }
+        if page > 0 { items.push(noted("Previous page", &format!("{page} of {pages}"), Act::Manual(page - 1))); }
+        items.push(item("Close", Act::CartMenu));
+        let name = self.game().map(|g| g.name.to_uppercase()).unwrap_or_default();
+        Menu::new(&format!("{name} · PAGE {}/{pages}", page + 1), items).text(v["text"].as_str().unwrap_or("")).cancel(Act::CartMenu)
+    }
+
+    fn shots_menu(&self, sel: usize) -> Menu {
+        let list: Vec<&Value> = self.shots["shots"].as_array().into_iter().flatten().collect();
+        let mut items: Vec<Item> = list.iter().enumerate().map(|(i, f)| noted(&format!("Screenshot {}", f.as_str().unwrap_or("").trim_end_matches(".png")), "", Act::ShotPick(i))).collect();
+        items.push(item("Back", Act::CartMenu));
+        let text = if list.is_empty() { "No screenshots yet. In a game: MENU + X, or Screenshot in the pause menu.".to_string() } else { "A screenshot can be the cover of a game that has none. Pick one to see it behind the shelf.".to_string() };
+        Menu::new("SCREENSHOTS", items).text(&text).sel_at(sel).side().cancel(Act::CartMenu)
+    }
+
+    fn sync_menu(&self) -> Menu {
+        let items = vec![
+            noted("Let the other device connect", "shows an address and a code", Act::SyncHost),
+            noted("Connect to the other device…", "type its address and code", Act::SyncAddr),
+            item("Back", Act::MainMenu(0)),
+        ];
+        Menu::new("SYNC SAVES", items).text("Saves, auto and quick states, cheats and button maps go both ways between this console and the PC app or another console on the same Wi-Fi: the newer copy wins. Games match by console and name.").cancel(Act::MainMenu(0))
+    }
+
+    fn sync_host_menu(&self, st: &Value) -> Menu {
+        let text = if st["on"].as_bool() == Some(true) {
+            format!("On the other device, pick MENU > Sync saves > Sync with another device, and type\n{}\nand the code  {}", st["address"].as_str().unwrap_or("?"), st["code"].as_str().unwrap_or("????"))
+        } else { "The sync page could not start. Is Wi-Fi connected?".to_string() };
+        Menu::new("SYNC SAVES", vec![item("Done", Act::SyncStop)]).text(&text).cancel(Act::SyncStop)
     }
 
     fn led_menu(&self, sel: usize) -> Menu {
@@ -852,6 +1019,8 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         let mut items = vec![];
         if staged { items.push(item("Restart now and install", Act::Power("reboot"))); }
         for u in &found { items.push(item(&format!("Install {}", u["version"].as_str().unwrap_or("?")), Act::UpdateApply(u["path"].as_str().unwrap_or("").to_string()))); }
+        if self.lib.github { items.push(noted("Download the latest build", "over Wi-Fi", Act::UpdateOnline)); }
+        else { items.push(noted("Download the latest build", "needs github.txt on the card", Act::UpdateOnline)); }
         items.push(item("Check again", Act::Update));
         items.push(item("Back", Act::MainMenu(0)));
         Menu::new("SYSTEM UPDATE", items).text(&text).cancel(Act::MainMenu(0))
@@ -874,7 +1043,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         term.draw(r, &ui.proj, &count, 30.0 + w1 + pix.width("SHELF", 11), 11.0, 18, rgba(DIM, 1.0));
         if let Some(p) = self.hw["battery"]["percent"].as_i64() {
             let charging = self.hw["battery"]["charging"].as_bool() == Some(true);
-            let t = format!("{}{p}%", if charging { "+" } else { "" });
+            let t = format!("{}{}{p}%", if self.hdmi == Some(true) { "TV · " } else { "" }, if charging { "+" } else { "" });
             let tw = term.width(&t, 18);
             term.draw(r, &ui.proj, &t, w - 18.0 - tw, 11.0, 18, if p <= 15 && !charging { rgba(0xff5a5a, 1.0) } else { rgba(DIM, 1.0) });
         }

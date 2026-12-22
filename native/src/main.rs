@@ -33,6 +33,10 @@ mod bt;
 mod upload;
 mod ports;
 mod led;
+mod cheatdb;
+mod sync;
+mod ota;
+mod manual;
 #[cfg(target_os = "linux")]
 mod hw;
 
@@ -1163,8 +1167,9 @@ fn model_files(st: &State) -> Vec<String> {
 
 fn state_json(st: &State) -> Value {
     json!({
-        "library": st.lib,
+        "library": library_view(st),
         "sgdb": sgdb_key(&st.paths).is_some(),
+        "githubToken": ota::token(&st.paths.data).is_some(),
         "artMissing": games_missing_art(&st.lib),
         "firstRun": st.first_run,
         "romFolders": config(&st.paths)["romFolders"],
@@ -1613,7 +1618,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean", "theme", "achievements", "piSpeed"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "shelf", "achievements", "piSpeed"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
@@ -1677,7 +1682,41 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let _ = save_path(&st.paths, &id)?;   // checks the id
             let p = st.paths.data.join("states").join(&id);
             let has = |w: &str| { let mut f = p.as_os_str().to_owned(); f.push(format!(".{w}.state")); Path::new(&f).exists() };
-            Ok(json!({ "auto": has("auto"), "quick": has("q") }))
+            let rom = find_game(&mut st.lib, &id).map(|g| s(g, "path")).unwrap_or_default();
+            let shots = shots_of(&st.paths.data, &id).len();
+            Ok(json!({ "auto": has("auto"), "quick": has("q"), "manual": !rom.is_empty() && manual::find(Path::new(&rom)).is_some(), "shots": shots }))
+        }
+        // the manual next to the game, a page at a time
+        "manual" => {
+            let rom = s(find_game(&mut st.lib, &id)?, "path");
+            let _ = save_path(&st.paths, &id)?;
+            let n = body.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            manual::page(Path::new(&rom), &st.paths.data.join("manuals"), &id, n)
+        }
+        // screenshots the player took (data/shots/<id>/NNNN.png), newest first
+        "shots-list" => {
+            let _ = save_path(&st.paths, &id)?;
+            Ok(json!({ "shots": shots_of(&st.paths.data, &id) }))
+        }
+        "shot-cover" | "shot-delete" => {
+            let _ = save_path(&st.paths, &id)?;
+            let file = s(body, "file");
+            if !file.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') { return Err("bad file".into()); }
+            let p = st.paths.data.join("shots").join(&id).join(&file);
+            if !p.is_file() { return Err("That screenshot is gone".into()); }
+            if name == "shot-delete" { fs::remove_file(&p).map_err(|e| e.to_string())?; return Ok(json!({ "ok": true, "shots": shots_of(&st.paths.data, &id) })); }
+            let paths = &st.paths;
+            let g = find_game(&mut st.lib, &id)?;
+            set_art(paths, g, "cover", Src::File(&p))?;
+            write_json(&st.paths.lib, &st.lib);
+            Ok(state_json(st))
+        }
+        // cheats by name from the libretro database
+        "cheats-find" => {
+            let g = find_game(&mut st.lib, &id)?;
+            let (sys, gname) = (s(g, "system"), s(g, "name"));
+            let fake = cfg!(windows) || sim().is_some();
+            cheatdb::find(&st.paths.data, &sys, &gname, fake, &|code| check_cheat_code(&sys, code).is_ok())
         }
         "external-status" => Ok(json!({"running": EMU_RUNNING.load(Ordering::SeqCst), "embedded": EMU_HWND.load(Ordering::SeqCst) != 0})),
         "external-stop" => {
@@ -1831,6 +1870,33 @@ static UPLOADED: AtomicBool = AtomicBool::new(false);
 /// A new key or a new network: games already tried get another go.
 static ART_RETRY: AtomicBool = AtomicBool::new(false);
 
+/// A game's screenshots, newest first.
+fn shots_of(data: &Path, id: &str) -> Vec<String> {
+    let mut v: Vec<String> = fs::read_dir(data.join("shots").join(id)).ok().into_iter().flatten().flatten()
+        .filter_map(|e| { let n = e.file_name().to_string_lossy().to_string(); n.ends_with(".png").then_some(n) }).collect();
+    v.sort(); v.reverse();
+    v
+}
+
+/// The library as the shelves see it: a game without a cover shows its latest screenshot.
+fn library_view(st: &State) -> Value {
+    let mut lib = st.lib.clone();
+    if let Some(games) = lib["games"].as_array_mut() {
+        for g in games.iter_mut() {
+            if s(g, "cover").is_empty() && s(g, "type") == "rom" {
+                let id = s(g, "id");
+                if let Some(f) = shots_of(&st.paths.data, &id).first() { g["cover"] = json!(format!("shots/{id}/{f}")); g["coverIsShot"] = json!(true); }
+            }
+        }
+    }
+    lib
+}
+
+/// (id, system, name) of every ROM game, for save sync.
+fn sync_games(lib: &Value) -> Vec<(String, String, String)> {
+    lib["games"].as_array().into_iter().flatten().filter(|g| s(g, "type") == "rom").map(|g| (s(g, "id"), s(g, "system"), s(g, "name"))).collect()
+}
+
 fn games_missing_art(lib: &Value) -> usize {
     lib["games"].as_array().into_iter().flatten().filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty())).count()
 }
@@ -1978,6 +2044,44 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
                 let mut out = json!({ "available": available, "setting": led, "fake": fake });
                 if !fake && available && name == "led-set" { match led::apply(&led) { Ok(d) => out["driver"] = d, Err(e) => out["error"] = json!(e) } }
                 Ok(out)
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
+        // save sync with another shelf on the network, and updates over Wi-Fi: outside the state lock
+        if name.starts_with("sync-") || name.starts_with("update-online") {
+            let (data, games, current) = { let st = state.lock().unwrap(); (st.paths.data.clone(), sync_games(&st.lib), fs::read_to_string("/etc/cartridge-version").map(|v| v.trim().to_string()).unwrap_or_else(|_| "PC".into())) };
+            let fake = cfg!(windows) || sim().is_some();
+            let r: Result<Value, String> = (|| {
+                match name {
+                    "sync-start" => {
+                        let state2 = state.clone();
+                        let addr = sync::start(data.clone(), std::sync::Arc::new(move || sync_games(&state2.lock().unwrap().lib)));
+                        Ok(json!({ "on": true, "address": addr, "code": sync::code() }))
+                    }
+                    "sync-status" => Ok(json!({ "on": sync::ON.load(Ordering::SeqCst), "address": sync::address(), "code": sync::code() })),
+                    "sync-stop" => { sync::stop(); Ok(json!({ "ok": true })) }
+                    "sync-run" => {
+                        let r = sync::run(&data, &games, &s(&body, "address"), s(&body, "code").trim())?;
+                        ART_KICK.store(true, Ordering::SeqCst);
+                        Ok(r)
+                    }
+                    "update-online-start" => { ota::start(data, current, fake)?; Ok(ota::status()) }
+                    "update-online-status" => Ok(ota::status()),
+                    "update-online-apply" => {
+                        let st = ota::status();
+                        let dir = PathBuf::from(s(&st, "dir"));
+                        if !dir.join("SYSTEM").exists() && !fake { return Err("Nothing downloaded yet".into()); }
+                        let v = s(&st, "version");
+                        if fake { return Ok(json!({ "ok": true, "staged": v, "fake": true })); }
+                        let out = std::process::Command::new("sudo").args(["-n", "/usr/local/bin/cartridge-apply-update"]).arg(&dir).output().map_err(|e| e.to_string())?;
+                        if !out.status.success() { return Err(format!("Could not stage the update: {}", String::from_utf8_lossy(&out.stderr).trim())); }
+                        let _ = fs::remove_dir_all(&dir);
+                        Ok(json!({ "ok": true, "staged": v }))
+                    }
+                    _ => Err("unknown".into()),
+                }
             })();
             let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
@@ -2185,6 +2289,13 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let dir = app_dir.parent().map(|p| p.join("pi").join("files").join("plymouth")).unwrap_or_default();
         match safe_join(&dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
+            None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
+    } else if let Some(rest) = path.strip_prefix("/covers/shots/") {
+        // screenshots standing in as covers (data/shots/<id>/<file>)
+        let shots = state.lock().unwrap().paths.data.join("shots");
+        match safe_join(&shots, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
+            Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=86400"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
     } else if let Some(rest) = path.strip_prefix("/covers/") {

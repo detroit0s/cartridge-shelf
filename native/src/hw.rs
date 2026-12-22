@@ -41,6 +41,7 @@ pub fn status_json(fake: bool) -> Value {
     let h = snapshot();
     json!({
         "available": h.available,
+        "hdmi": hdmi_connected(),
         "battery": if h.percent >= 0 { json!({ "percent": h.percent, "charging": h.charging }) } else { Value::Null },
         "brightness": if h.brightness >= 0 { json!(h.brightness) } else { Value::Null },
         "volume": if h.volume >= 0 { json!(h.volume) } else { Value::Null },
@@ -57,6 +58,13 @@ fn publish() {
 }
 
 // ---------------------------------------------------------------- battery
+/// Is a TV or monitor plugged into the mini-HDMI port? (the kernel's DRM connector status)
+pub fn hdmi_connected() -> bool {
+    std::fs::read_dir("/sys/class/drm").ok().into_iter().flatten().flatten()
+        .filter(|e| e.file_name().to_string_lossy().contains("HDMI"))
+        .any(|e| std::fs::read_to_string(e.path().join("status")).map(|s| s.trim() == "connected").unwrap_or(false))
+}
+
 fn battery_dir() -> Option<std::path::PathBuf> {
     for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
         if std::fs::read_to_string(e.path().join("type")).map(|t| t.trim() == "Battery").unwrap_or(false) { return Some(e.path()); }
