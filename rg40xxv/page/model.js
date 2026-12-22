@@ -6,7 +6,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // ------------------------------------------------------------------ page content
 const LAYERS = [
   ['Your games', 'Second microSD card (TF2), FAT32 or exFAT, any folders', 1],
-  ['Cartridge Shelf', 'The shelf drawn natively (Rust, SDL2, OpenGL ES) against the same backend as the PC app; our Rust emulator cores', 1],
+  ['Cartridge Shelf', 'The shelf drawn natively (Rust, SDL2, OpenGL ES): the 3D room, menus, Wi-Fi, updates, art; our Rust emulator cores in the native player', 1],
   ['Our system', 'Debian trixie: boot screen and chime, controls bridge, Wi-Fi, sound, saves on a separate layer', 1],
   ['Linux kernel 7.2 + drivers', 'Screen, buttons, GPU (Panfrost), sound, Wi-Fi, battery, HDMI. From ROCKNIX', 0],
   ['Bootloader', 'Mainline U-Boot for the H700 (LPDDR4). From ROCKNIX', 0],
@@ -26,7 +26,8 @@ const STATUS = [
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
   ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
-  ['done', 'Native shelf: the 3D room, menus, Wi-Fi, updates and sounds drawn with SDL2 + OpenGL ES, no browser (web shelf kept as fallback)'],
+  ['done', 'Native shelf: the same room as the PC (cases with opening lids, consoles row, artwork background, insert animation, pixel fonts), drawn with SDL2 + OpenGL ES, no browser'],
+  ['done', 'Covers and backgrounds from SteamGridDB download by themselves when the console is online'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];
@@ -135,7 +136,10 @@ mk('Screen glass', slab((b) => rr(W - 4 - 2 * b, GLASS_H - 2 * b, 2.5), FZ - 0.3
   q.fillStyle = '#eef0f3'; q.font = '600 26px Outfit, sans-serif'; q.textAlign = 'center'; q.fillText('Pixel Quest', 320, 392);
   q.fillStyle = '#8b93a3'; q.font = '18px Inter, sans-serif'; q.fillText('Game Boy Color · card 2', 320, 420);
   const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
-  mk('Screen: Cartridge Shelf (4" IPS, 640 × 480)', new THREE.PlaneGeometry(81.3, 61), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }), 0, GY + 0.5, FZ + 0.62);
+  const screenMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
+  mk('Screen: the native Cartridge Shelf (4" IPS, 640 × 480)', new THREE.PlaneGeometry(81.3, 61), screenMat, 0, GY + 0.5, FZ + 0.62);
+  // a real frame of the native shelf (screen.png, rendered by the program itself) replaces the drawing once loaded
+  new THREE.TextureLoader().load('screen.png', (t) => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; screenMat.map = t; screenMat.needsUpdate = true; });
 }
 
 // ---- controls (positions in mm from the top edge, measured on the photos)
