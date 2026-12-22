@@ -42,6 +42,9 @@ import { createGfx } from './gfx.js';
   let backupFolder = '', pocketFolder = '';
   // the Raspberry Pi console build (the backend says so; ?console=1 also lowers the 3D quality)
   let CONSOLE = new URLSearchParams(location.search).has('console');
+  // a handheld (RG40XX V): small screen, small GPU: compact layout and lighter, paced rendering
+  const HANDHELD = new URLSearchParams(location.search).has('handheld');
+  if (HANDHELD) document.documentElement.classList.add('handheld');
   let SIM = new URLSearchParams(location.search).has('sim'); // the console simulator on a PC
   let NATIVE = []; // systems a native player runs on this console (Linux handhelds), instead of play.html
   let simSticks = [];
@@ -242,6 +245,7 @@ import { createGfx } from './gfx.js';
   // ------------------------------------------------------------------ animation loop (3D)
   let activeIdx = -1;
   let last = performance.now();
+  let lastDraw = 0, lastInput = 0;
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
@@ -253,7 +257,10 @@ import { createGfx } from './gfx.js';
     const settled = !drag && Math.abs(pos - target) < 0.04;
     activeIdx = settled ? target : -1;
     document.body.classList.toggle('moving', !settled);
-    if (!emuOpen || previewing) gfx.frame(pos, activeIdx, dt, t);
+    // on a handheld: no 3D while a native game has the screen, and 30 fps once the shelf has settled
+    const nativeGame = HANDHELD && externalCtx?.native;
+    const idle = HANDHELD && settled && !busy && t - lastInput > 1500;
+    if (!nativeGame && (!idle || t - lastDraw >= 33) && (!emuOpen || previewing)) { gfx.frame(pos, activeIdx, dt, t); lastDraw = t; }
     pollGamepad(t);
     requestAnimationFrame(frame);
   }
@@ -1584,6 +1591,7 @@ import { createGfx } from './gfx.js';
 
   document.addEventListener('keydown', (e) => {
     hideCursorSoon(true);
+    lastInput = performance.now();
     Sfx.init();
     if (e.key === 'Backspace' && !overlay && !gallery) { e.preventDefault(); toggleClean(); return; }
     if (wakeUi()) { e.preventDefault(); return; }
@@ -1807,6 +1815,7 @@ import { createGfx } from './gfx.js';
   }
   function padPress(k) {
     hideCursorSoon(true);
+    lastInput = performance.now();
     if ((k === 'l3' || k === 'r3') && !overlay && !gallery) { toggleClean(); return; }
     if (wakeUi()) return;
     if (externalCtx?.native) return;   // the native player reads the buttons itself (MENU brings the shelf back)

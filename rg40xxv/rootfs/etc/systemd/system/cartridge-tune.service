@@ -1,0 +1,11 @@
+[Unit]
+Description=Cartridge Shelf OS performance tuning
+DefaultDependencies=no
+After=sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cartridge-tune
+
+[Install]
+WantedBy=multi-user.target

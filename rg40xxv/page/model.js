@@ -26,6 +26,7 @@ const STATUS = [
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['done', 'Save states: Continue / Start over, quick save and load in a game (all four cores, tested bit for bit)'],
   ['done', 'System updates from the games card, no reflash (old system kept for rollback)'],
+  ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['', 'Speed measurements on the console'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Shows the shelf full screen: WPE WebKit (cog) inside the cage compositor. Started by cartridge-kiosk.service.
-URL="http://127.0.0.1:47900/?console=1"
+URL="http://127.0.0.1:47900/?console=1&handheld=1"
 # wait (up to 20 s) for the backend
 i=0; while [ $i -lt 100 ] && ! curl -s -o /dev/null "$URL"; do sleep 0.2; i=$((i+1)); done
 export COG_PLATFORM_NAME=wl

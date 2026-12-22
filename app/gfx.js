@@ -5,6 +5,16 @@ import { RoundedBoxGeometry } from './vendor/addons/RoundedBoxGeometry.js';
 import { RoomEnvironment } from './vendor/addons/RoomEnvironment.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 
+// Rendering tiers: a PC gets everything; the Raspberry Pi console (?console=1) drops antialiasing and
+// the pixel ratio; a handheld such as the RG40XX V (?handheld=1, a small GPU and a 640x480 screen)
+// also drops shadows and the clearcoat/iridescence materials, which cost the most on a Mali-G31.
+const HANDHELD = new URLSearchParams(location.search).has('handheld');
+function Phys(o) {
+  if (!HANDHELD) return Phys(o);
+  const { clearcoat, clearcoatRoughness, iridescence, iridescenceIOR, transmission, thickness, sheen, ...rest } = o;
+  return new THREE.MeshStandardMaterial(rest);
+}
+
 const U = 0.01;              // shelf pixels -> 3D units
 const FLOOR_Y = -3.7;
 const SPACE = 2.7;            // distance between cases on the shelf
@@ -77,7 +87,7 @@ function profile(w, h, d, corners, bevel = 0.09) {
   return g;
 }
 function plastic(color, o = {}) {
-  return new THREE.MeshPhysicalMaterial({
+  return Phys({
     color, roughness: o.rough ?? 0.42, metalness: 0, clearcoat: o.coat ?? 0.35, clearcoatRoughness: o.coatRough ?? 0.35,
     transparent: !!o.opacity, opacity: o.opacity ?? 1, ...(o.extra || {}),
   });
@@ -127,12 +137,12 @@ const FONT = '"Press Start 2P", Consolas, monospace';
 // ======================================================================== main
 export function createGfx({ canvas, carts, systems, shells }) {
   // the Raspberry Pi console (?console=1) trades a little sharpness for a smooth frame rate
-  const LOW = new URLSearchParams(location.search).has('console');
+  const LOW = new URLSearchParams(location.search).has('console') || HANDHELD;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, alpha: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(LOW ? 1 : Math.min(devicePixelRatio, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !HANDHELD;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
   const scene = new THREE.Scene();
@@ -151,7 +161,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   scene.add(hemi);
   const key = new THREE.DirectionalLight(0xfff1dc, 2.2);
   key.position.set(4, 9, 8);
-  key.castShadow = true;
+  key.castShadow = !HANDHELD;
   key.shadow.mapSize.set(LOW ? 1024 : 2048, LOW ? 1024 : 2048);
   Object.assign(key.shadow.camera, { left: -12, right: 12, top: 10, bottom: -10, near: 1, far: 40 });
   key.shadow.bias = -0.0004;
@@ -387,14 +397,14 @@ export function createGfx({ canvas, carts, systems, shells }) {
     const s = shells[key] || shells.grey;
     const { color, alpha } = parseColor(s.base);
     const clear = alpha < 1;
-    return new THREE.MeshPhysicalMaterial({
+    return Phys({
       color, roughness: clear ? 0.12 : 0.45, metalness: 0, clearcoat: clear ? 1 : 0.3, clearcoatRoughness: 0.3,
       transparent: clear, opacity: clear ? 0.72 : 1,
     });
   }
 
   // optical disc: printed label on the front, shiny rainbow data side on the back
-  const discBackMat = new THREE.MeshPhysicalMaterial({ color: '#d8dde6', metalness: 1, roughness: 0.12, iridescence: 1, iridescenceIOR: 1.6, side: THREE.DoubleSide });
+  const discBackMat = Phys({ color: '#d8dde6', metalness: 1, roughness: 0.12, iridescence: 1, iridescenceIOR: 1.6, side: THREE.DoubleSide });
   function makeDisc(game, sysKey, d) {
     const r = (d.w * U) / 2, hole = r * 0.125, depth = 0.04;
     const group = new THREE.Group();
@@ -413,7 +423,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
       c.beginPath(); c.arc(W / 2, W / 2, W * 0.14, 0, Math.PI * 2); c.fill();
     });
     if (game.cover) loadImg('/covers/' + encodeURIComponent(game.cover), (i) => { img = i; t.redraw(); });
-    const labelMat = new THREE.MeshPhysicalMaterial({ map: t.tex, roughness: 0.4, clearcoat: 0.6, transparent: true });
+    const labelMat = Phys({ map: t.tex, roughness: 0.4, clearcoat: 0.6, transparent: true });
     const front = new THREE.Mesh(new THREE.RingGeometry(hole, r, 96, 1), labelMat);
     front.position.z = depth / 2;
     // ring UVs map the whole texture square onto the disc
@@ -438,7 +448,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     group.add(mesh(cartGeo(sysKey), shellMat));
     const [lx, ly, lw, lh] = d.label;
     const tex = labelTexture(game, sysKey, lw, lh);
-    const label = front(lw * U, lh * U, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.5 }),
+    const label = front(lw * U, lh * U, Phys({ map: tex, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.5 }),
       (lx + lw / 2) * U - w / 2, h / 2 - (ly + lh / 2) * U, depth / 2 + 0.004);
     group.add(label);
     const [gx, gy, gw, gh] = d.grip;
@@ -462,7 +472,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   // ------------------------------------------------------------------ game cases
   const caseMat = plastic('#15151a', { rough: 0.35, coat: 0.6 });
   const caseInnerMat = plastic('#22222a', { rough: 0.6, coat: 0.1 });
-  const sleeveMat = new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.08 });
+  const sleeveMat = Phys({ color: '#ffffff', roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.08 });
   const lidGeo = rb(CASE.w, CASE.h, 0.07, 0.035, 3);
   lidGeo.translate(0, -CASE.h, 0); // hangs down from the hinge
   const backGeo = rb(CASE.w, CASE.h, 0.07, 0.035, 3);
@@ -574,7 +584,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     }
   });
   woodTex.tex.wrapS = THREE.RepeatWrapping;
-  const woodMat = new THREE.MeshPhysicalMaterial({ map: woodTex.tex, roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.4 });
+  const woodMat = Phys({ map: woodTex.tex, roughness: 0.55, clearcoat: 0.35, clearcoatRoughness: 0.4 });
   const metalMat = new THREE.MeshStandardMaterial({ color: '#2a2a30', roughness: 0.35, metalness: 0.8 });
   const glowMat = new THREE.MeshStandardMaterial({ color: '#ffb84a', emissive: '#ffb84a', emissiveIntensity: 2.2 });
   const shelfUnit = new THREE.Group();
@@ -741,7 +751,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     const g = new THREE.Group();
     g.position.set(x, y, z);
     g.add(mesh(new THREE.CylinderGeometry(r * 1.8, r * 1.8, 0.02, 20), rubber('#1a1a1d'), 0, 0, 0));
-    const bulb = mesh(new THREE.SphereGeometry(r, 16, 12), new THREE.MeshPhysicalMaterial({
+    const bulb = mesh(new THREE.SphereGeometry(r, 16, 12), Phys({
       color: '#3a0c0c', roughness: 0.15, clearcoat: 1, emissive: '#ff2020', emissiveIntensity: 0 }), 0, 0.01, 0);
     bulb.scale.y = 0.6;
     g.add(bulb);
@@ -809,7 +819,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
     const m = new THREE.MeshStandardMaterial({ map: t.tex, emissive: '#ffffff', emissiveMap: t.tex, emissiveIntensity: 0, roughness: 0.3 });
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.06, h * 1.06),
-      new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.1 }));
+      Phys({ color: '#ffffff', roughness: 0.02, clearcoat: 1, transparent: true, opacity: 0.1 }));
     glass.position.z = 0.012;
     p.add(glass);
     return { mesh: p, mat: m, tex: t.tex, w, h, draw: (lit, text, k) => { t.redraw(lit, text, k); m.emissiveIntensity = lit ? 0.85 : 0; } };

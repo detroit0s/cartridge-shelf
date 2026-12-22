@@ -1,0 +1,13 @@
+#!/bin/sh
+# Keeps the console responsive: CPU and GPU at full clock while on (the H700 idles cheaply anyway),
+# and a little more read-ahead for the microSD cards. Runs once at boot (cartridge-tune.service).
+for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor; do
+  [ -f "$g" ] && echo performance > "$g" 2>/dev/null
+done
+for g in /sys/class/devfreq/*/governor; do
+  [ -f "$g" ] && echo performance > "$g" 2>/dev/null
+done
+for r in /sys/block/mmcblk*/queue/read_ahead_kb; do
+  [ -f "$r" ] && echo 1024 > "$r" 2>/dev/null
+done
+exit 0

@@ -639,3 +639,36 @@ body.console { cursor: none; }
 .osk button.sel { background: var(--accent); border-color: var(--accent); color: #000; }
 .osk-help { font-size: 15px; color: var(--muted, #9aa); }
 @media (prefers-reduced-motion: reduce) { .osk-caret { animation: none; } }
+
+/* ------------------------------------------------------------ handheld (640x480, RG40XX V) */
+.handheld #top { padding: 12px 18px; gap: 14px; }
+.handheld .brand { font-size: 12px; letter-spacing: 1px; }
+.handheld .brand b { margin-left: 6px; }
+.handheld #count { font-size: 17px; }
+.handheld #battery { font-size: 17px; }
+.handheld .icon-btn { width: 34px; height: 34px; font-size: 12px; border-width: 2px; }
+.handheld #stage { top: 50px; bottom: 100px; }
+.handheld #info { bottom: 27%; height: 64px; }
+.handheld #title { font-size: 14px; max-width: 86vw; text-shadow: 3px 3px 0 #000; }
+.handheld #meta { margin-top: 5px; font-size: 17px; }
+.handheld #press { margin-top: 6px; font-size: 9px; }
+.handheld #hints { height: 40px; gap: 16px; font-size: 15px; }
+.handheld kbd { min-width: 18px; padding: 1px 4px; font-size: 7px; border-width: 1px; }
+.handheld #empty h1 { font-size: 16px; margin-top: 14px; }
+.handheld #empty p { font-size: 18px; margin: 4px 0 12px; }
+.handheld .panel { min-width: 340px; max-width: 94vw; max-height: 88vh; padding: 14px 18px 12px; border-width: 3px; box-shadow: 5px 5px 0 #000, inset 0 0 0 2px #000; }
+.handheld #panel-title { font-size: 10px; margin: 0 0 10px; }
+.handheld #panel-text { font-size: 18px; margin: 0 0 10px; }
+.handheld #panel-input { font-size: 20px; padding: 6px 8px; margin-bottom: 10px; }
+.handheld #panel-list li { font-size: 20px; padding: 3px 8px 3px 22px; margin: 1px 0; gap: 8px; }
+.handheld #panel-list li.sel::before { font-size: 13px; left: 6px; }
+.handheld #panel-list .note { font-size: 13px; }
+.handheld #overlay.docked { padding-right: 2vw; }
+.handheld #overlay.docked .panel { min-width: 300px; }
+.handheld #overlay.wide .panel { width: 380px; max-width: 62vw; }
+.handheld #overlay.wide #panel-title { font-size: 11px; margin: 10px 0 8px; }
+.handheld #toast { font-size: 17px; }
+.handheld .osk { min-width: 90vw; gap: 6px; }
+.handheld .osk-field { font-size: 20px; min-height: 32px; padding: 4px 8px; }
+.handheld .osk button { min-height: 28px; font-size: 18px; }
+.handheld .osk-help { font-size: 12px; }

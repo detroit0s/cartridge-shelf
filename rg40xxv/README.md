@@ -100,4 +100,13 @@ settings are untouched: they live on the STORAGE partition. The same files dropp
 folder on the CARTRIDGE drive from a PC work too. The version is shown in MENU → System update
 (`/etc/cartridge-version`, e.g. 20261222-a2a01bc). Tested in the simulator with a pretend update.
 
-Everything in PLAN.md is built; what is left is the first boot on the real console.
+Made for the handheld: the shelf runs with `?handheld=1` on the console, which gives it a compact layout
+for the 4" 640×480 screen (menus show 14 items instead of 8, smaller header and hints, the cartridge
+panel fits beside the cart) and a lighter 3D scene for the Mali-G31: no shadows, plain materials instead
+of clearcoat/iridescence, 1:1 pixels, 30 fps once the shelf has settled and no 3D at all while a native
+game has the screen. `cartridge-tune.service` keeps the CPU and GPU at full clock and raises the card
+read-ahead. The games themselves, the controls, Wi-Fi, battery and updates are native (Rust/SDL2);
+the shelf's own screen stays a web page in WPE, which is what makes the 3D room and the PC app one code.
+
+Everything in PLAN.md is built; what is left is the first boot on the real console (and measuring how
+smooth the shelf is there: if WPE on the G31 is still not smooth, a flat 2D shelf mode is the next step).
