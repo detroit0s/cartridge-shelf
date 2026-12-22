@@ -29,10 +29,10 @@ use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf> }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -45,6 +45,7 @@ fn args() -> Result<Args, String> {
             "--host" => a.host = true,
             "--join" => a.join = Some(v()?),
             "--ra" => a.ra = Some(v()?.into()),
+            "--window" => a.window = true,
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
@@ -312,7 +313,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
         sdl.hint("SDL_RENDER_SCALE_QUALITY", "0");
         let win = (sdl.CreateWindow)(title.as_ptr(), sdl::POS_UNDEFINED, sdl::POS_UNDEFINED, 640, 480,
-                                     sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN);
+                                     if a.window { sdl::WINDOW_SHOWN } else { sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN });
         if win.is_null() { return Err(format!("no window: {}", sdl.error())); }
         (sdl.ShowCursor)(0);
         let mut ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_ACCELERATED);

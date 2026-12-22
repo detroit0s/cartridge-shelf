@@ -31,9 +31,17 @@ The first start takes longer: the storage partition grows to fill the card.
 RG40XX V's buttons drawn around it (`app/handheld-sim.html`). Click or hold the buttons, drag the stick,
 or use the keyboard (arrows = D-pad, X/Z = A/B, S/A = X/Y, Q/W = L1/R1, E/R = L2/R2, Enter = Start,
 Shift = Select, M = Menu, I/J/K/L = stick, +/− = volume, P = power). The shelf and the games see them as
-the console's built-in controls, with the same A-confirms/B-backs layout. Games go in `console-sim\roms`
-(MENU → Look for new games); it plays them in the PC web player, not the native one. Wi-Fi, battery and
-brightness use made-up values there.
+the console's built-in controls, with the same A-confirms/B-backs layout.
+
+**Test ROMs**: put them in `console-sim\roms` (any subfolders; `.gb`, `.gbc`, `.nes`, `.gba`, `.nds` and the
+other systems' extensions, as on a card), then MENU → Look for new games. Game Boy, Game Boy Color, NES and
+GBA games play in the real native player, in a 640×480 window on the PC (`rg40xxv\player`, built by
+`sim.cmd`; keyboard: arrows, X = A, Z = B, S = X, A = Y, Q / W = L1 / R1, Enter = Start, right Shift =
+Select, Tab = fast-forward, Backspace = rewind, Esc = quit; F5 / F7 quick save / load) with the pause
+menu, save states, cheats, rewind and achievements exactly as on the console. Other systems play in the
+PC web player inside the frame. Saves and states live in `console-sim\data`. Your `.glb` console models
+go in `console-sim\roms\models` (the PC app's `models` folder works too) and show in the consoles row.
+Wi-Fi, battery, brightness and the stick light use made-up values there.
 
 The simulator also runs on its own, with a pretend backend (sample games with drawn covers, made-up
 Wi-Fi, Bluetooth, battery, update and online-play answers): `python rg40xxv/tools/build_phone_sim.py`

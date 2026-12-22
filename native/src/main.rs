@@ -579,7 +579,9 @@ const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "ports"];
 
 /// The native game player, when this is a handheld image that has one (set in cartridge-shelf.service).
 fn native_player() -> Option<PathBuf> {
-    std::env::var_os("CARTRIDGE_PLAYER").map(PathBuf::from).filter(|p| p.exists())
+    if let Some(p) = std::env::var_os("CARTRIDGE_PLAYER").map(PathBuf::from).filter(|p| p.exists()) { return Some(p); }
+    // the simulator on a PC: the player built in this checkout, in a window
+    sim().and_then(|r| r.parent().map(|p| p.join("rg40xxv").join("player").join("target").join("release").join(if cfg!(windows) { "cartridge-play.exe" } else { "cartridge-play" }))).filter(|p| p.exists())
 }
 
 // which emulator program runs each external system (names to look for in Start-menu / desktop shortcuts)
@@ -818,9 +820,28 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     });
     Ok(())
 }
+/// The simulator on Windows: the same player in a 640x480 window (keyboard: arrows, X/Z, S/A, Q/W, Enter, right Shift, Esc).
 #[cfg(windows)]
-fn launch_native(_player: &Path, _sys: &str, _rom: &Path, _save: &Path, _states: &Path, _resume: bool, _host: bool) -> Res<()> {
-    Err("The native player is for Linux handhelds.".into())
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
+    let mut cmd = std::process::Command::new(player);
+    cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states).arg("--window");
+    if resume { cmd.arg("--resume"); }
+    if host { cmd.arg("--host"); }
+    if let Some(ra) = states.parent().and_then(|d| d.parent()).map(|d| d.join("ra.json")) { if ra.exists() { cmd.arg("--ra").arg(ra); } }
+    if let Some(d) = player.parent() { cmd.current_dir(d); }   // SDL2.dll next to it
+    let child = cmd.spawn().map_err(|e| format!("Could not start the game player: {}", e))?;
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let mut c = EMU_CHILD.lock().unwrap();
+        let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+        if done { *c = None; EMU_RUNNING.store(false, Ordering::SeqCst); return; }
+        if EMU_STOP.load(Ordering::SeqCst) { if let Some(ch) = c.as_mut() { let _ = ch.kill(); } }
+    });
+    Ok(())
 }
 
 /// Runs a port's launch script on the shelf's screen, watched like the native player.
@@ -1127,6 +1148,19 @@ fn model_dirs(st: &State) -> Vec<String> {
     d.iter().map(|p| p.to_string_lossy().to_string()).collect()
 }
 
+/// The .glb files (and models.json) across those folders, by name.
+fn model_files(st: &State) -> Vec<String> {
+    let mut names: Vec<String> = vec![];
+    for d in model_dirs(st) {
+        for e in fs::read_dir(&d).into_iter().flatten().flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            let l = n.to_lowercase();
+            if (l.ends_with(".glb") || l == "models.json") && !names.contains(&n) { names.push(n); }
+        }
+    }
+    names
+}
+
 fn state_json(st: &State) -> Value {
     json!({
         "library": st.lib,
@@ -1144,10 +1178,7 @@ fn state_json(st: &State) -> Value {
         "pocketFolder": config(&st.paths)["pocketFolder"],
         // folders the native shelf looks in for <system>.glb: the app's, next to the games, and every card
         "modelsDirs": model_dirs(st),
-        "models": fs::read_dir(&st.paths.models).map(|rd| rd.flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| { let l = n.to_lowercase(); l.ends_with(".glb") || l == "models.json" })
-            .collect::<Vec<_>>()).unwrap_or_default(),
+        "models": model_files(st),
     })
 }
 
@@ -2142,7 +2173,10 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
     } else if let Some(rest) = path.strip_prefix("/models/") {
-        match safe_join(&models_dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
+        let mut dirs = vec![models_dir.clone()];
+        if let Some(r) = console_roms() { dirs.push(r.join("models")); }
+        for u in usb_drives() { dirs.push(u.join("models")); }
+        match dirs.iter().find_map(|d| safe_join(d, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p)))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
