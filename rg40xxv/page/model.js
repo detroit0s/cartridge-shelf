@@ -58,7 +58,7 @@ const STATUS = [
   ['done', 'Rewind (hold L2) and cheats (GameShark, Game Genie, CodeBreaker, raw), with a Cheats screen on the shelf and in the pause menu'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['done', 'Simulator for a phone or a PC, plus offline HTML copies of the simulator and this page in the repository'],
-  ['done', 'Final image 20261222-1bba6f9 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded: everything above is in it'],
+  ['done', 'Final image 20261222-904298e built, tested in the cloud (cores, save states, cheat codes, controls, player, online play, achievements engine, shelf render) and downloaded: everything above is in it'],
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['', 'Speed measurements and HDMI out on the console'],
 ];
