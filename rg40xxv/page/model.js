@@ -15,7 +15,7 @@ $('layers').innerHTML = LAYERS.map(([t, d, ours]) =>
   `<div class="${ours ? 'ours' : ''}"><strong>${esc(t)}</strong><span>${esc(d)}<small>${ours ? 'ours' : 'reused, tested on this console'}</small></span></div>`).join('');
 
 const FEATS = [
-  ['Native 3D shelf', 'The same room as the PC, drawn with SDL2 + OpenGL ES, no browser: game cases with the cover on the lid (the selected one opens on its cartridge), the consoles row to filter by system, the game\'s artwork behind, four room themes, pixel fonts, the insert animation when a game starts, chip-style sounds.'],
+  ['Native 3D shelf', 'The same room as the PC, drawn with SDL2 + OpenGL ES, no browser: game cases with the cover on the lid (the selected one opens on its cartridge), the consoles row to filter by system (your own .glb console models from the PC app work here too, read from the games card), the game\'s artwork behind, four room themes, pixel fonts, the insert animation when a game starts, chip-style sounds.'],
   ['Our emulators, native', 'Game Boy, Game Boy Color, NES, Game Boy Advance and DS on our own Rust cores, full screen, paced by the sound card. Pixel-perfect, fit or stretched; sharp or smooth; scanlines or LCD grid; all per game. Fast-forward on R2.'],
   ['Save states, rewind, cheats', 'Quick save and load in the pause menu; leaving a game keeps an auto state, so the shelf offers Continue or Start over. Hold L2 to rewind the last half minute. Cheats per game (GameShark, Game Genie, CodeBreaker, raw address:value), typed on the console, toggled in the pause menu.'],
   ['Art by itself', 'With a SteamGridDB key (a file on the card, or typed in), covers and backgrounds for games without them download in the background whenever the console is online.'],
@@ -55,6 +55,7 @@ const STATUS = [
   ['done', 'RetroAchievements: log in on the console, achievements checked every frame in GB / GBC / NES / GBA games, unlock banners'],
   ['done', 'Get ports: built-in PortMaster downloader (catalogue, search, progress, runtime fetched once)'],
   ['done', 'Stick light: the RGB ring (effect, colour, brightness), remembered across boots'],
+  ['done', 'Your own .glb console models (the PC app\'s models folder) on the native shelf: read from the card, turned, scaled and textured like on the PC'],
   ['done', 'Rewind (hold L2) and cheats (GameShark, Game Genie, CodeBreaker, raw), with a Cheats screen on the shelf and in the pause menu'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['done', 'Simulator for a phone or a PC, plus offline HTML copies of the simulator and this page in the repository'],

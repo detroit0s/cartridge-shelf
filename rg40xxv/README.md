@@ -42,6 +42,27 @@ which works from any web server or as a claude.ai artifact, on a phone too (the 
 width; tap the buttons, drag the stick; tapping the screen is Start). The web shelf has all the console
 menus too (Wi-Fi, Bluetooth, copy games, join a game, RetroAchievements, updates), so the two match.
 
+- **Rewind**: hold L2 in a game (Backspace on a PC) to go back through the last half minute or so
+  at 3x, silently; let go to carry on from there. The player keeps a state every other frame, as
+  many as fit in about 40 MB. Off in online play.
+- **Cheats**: open a cartridge → Cheats. Add a code with the on-screen keyboard (name optional),
+  switch each on or off, remove. GB / GBC: GameShark `01VVLLHH`, Game Genie `ABC-DEF(-GHI)`;
+  NES: Game Genie 6 or 8 letters; GBA: CodeBreaker `3AAAAAAA 00VV` (8-bit) and `8AAAAAAA VVVV`
+  (16-bit); any system: `address:value` in hex, several joined with `+`. Stored next to the save
+  states as `<id>.cheats` (`on|name|code` per line) and also toggled in the game's pause menu.
+  RAM codes are written after every frame; Game Genie codes patch the ROM in memory (undone when
+  switched off). While any cheat is on, achievements are paused for that session; online play
+  starts with every cheat off.
+- **Your own console models**: the same `.glb` files the PC app uses (`models/<system>.glb`:
+  nes, snes, md, n64, gb, gbc, gba, nds) work on the console. Put them in a `models` folder on
+  the games card, next to the games (`~/roms/models`), or drop them on the Copy games page
+  (`.glb` files land there). The native shelf reads them on a thread (binary glTF: triangles, base
+  colour and its texture; textures shrunk to 512 px), turns them the way the PC app does
+  (handhelds: thinnest side to the front, GB / GBC upright, GBA wide; home consoles: flattest side
+  down), scales them to the built-in console's width and stands them on the floor; the built-in
+  block shows until the file is read. The cartridge flies into the model's top (handhelds: a bit
+  behind the front edge; NES: the front). Skins, animations and other glTF extras are ignored.
+  The models themselves are not in the image: copy yours over (check their licences).
 - **Stick light** (MENU): the RGB ring around the left stick. Effect (off, solid, breathe,
   rainbow), colour (eight presets) and brightness, kept in `config.json` under `led` and set
   again at every start. On this family the ring is driven by the board's controller chip
