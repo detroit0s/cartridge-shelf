@@ -203,7 +203,8 @@ mk('Menu button', cyl(2.6, 1.8), keys, 0, Y(80), FZ + 0.6);
 { // analog stick in a round well, with its RGB light ring
   const [x, y] = STICK;
   mk('Shell', new THREE.TorusGeometry(11.2, 0.8, 10, 60), recess, x, y, FZ + 0.05);
-  var ring = mk('Stick light (RGB, 16 million colours)', new THREE.TorusGeometry(9.6, 0.9, 14, 72), S(0x000000, { emissive: 0x5dcaa5, emissiveIntensity: 1.6, roughness: 0.3, transparent: true, opacity: 0.95 }), x, y, FZ + 0.3);
+  var ring = mk('Stick light (RGB ring: effect, colour and brightness from the shelf\'s menu)', new THREE.TorusGeometry(9.6, 0.9, 14, 72), S(0x000000, { emissive: 0x5dcaa5, emissiveIntensity: 1.6, roughness: 0.3, transparent: true, opacity: 0.95 }), x, y, FZ + 0.3);
+  var glow = new THREE.PointLight(0x5dcaa5, 0, 40, 2); glow.position.set(x, y, FZ + 4); root.add(glow);
   mk('Analog stick', cyl(4.2, 5), black, x, y, FZ + 2);
   mk('Analog stick', cyl(7.8, 2.2), keys, x, y, FZ + 5);
   mk('Analog stick', new THREE.TorusGeometry(7.2, 0.9, 12, 48), keys, x, y, FZ + 6.1);
@@ -239,9 +240,20 @@ function paint(c) {
   for (const m of [shell, keys, recess]) m.envMapIntensity = c.env;
   for (const n in faceLabels) { const old = faceLabels[n].material; faceLabels[n].material = label(n, 6, 6, LETTERS[c.letters][n], 150); old.map.dispose(); old.dispose(); }
   inner.visible = c.inner;
-  ring.userData.on = c.ring;
   shell.needsUpdate = true;
 }
+// the stick light, the same choices as the console's MENU → Stick light
+const LED_MODES = [['off', 'Off'], ['solid', 'Solid'], ['breathe', 'Breathe'], ['rainbow', 'Rainbow']];
+const LED_COLORS = [['#20b4ff', 'Sky blue'], ['#ff2bd6', 'Pink'], ['#ff3030', 'Red'], ['#ff9a00', 'Orange'], ['#ffe600', 'Yellow'], ['#2bff5a', 'Green'], ['#8a4dff', 'Purple'], ['#ffffff', 'White']];
+const led = { mode: 'rainbow', color: '#20b4ff' };
+$('led-modes').innerHTML = LED_MODES.map(([k, n]) => `<button type="button" data-k="${k}" aria-pressed="${k === led.mode}">${n}</button>`).join('');
+$('led-colors').innerHTML = LED_COLORS.map(([k, n]) => `<button type="button" data-k="${k}" aria-pressed="${k === led.color}" title="${n}" aria-label="${n}"><i style="background:${k};--glow:${k}"></i></button>`).join('');
+for (const id of ['led-modes', 'led-colors']) $(id).addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  led[id === 'led-modes' ? 'mode' : 'color'] = b.dataset.k;
+  if (id === 'led-colors' && (led.mode === 'off' || led.mode === 'rainbow')) { led.mode = 'solid'; for (const x of $('led-modes').children) x.setAttribute('aria-pressed', x.dataset.k === 'solid'); }
+  for (const x of $(id).children) x.setAttribute('aria-pressed', x === b);
+});
 $('colors').innerHTML = COLORS.map((c, i) => `<button type="button" data-i="${i}" aria-pressed="${i === 0}"><i style="background:${c.swatch}"></i>${esc(c.name)}</button>`).join('');
 $('colors').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -270,8 +282,13 @@ const hue = new THREE.Color();
 renderer.setAnimationLoop(() => {
   tick += 1;
   if (!still && idle >= 0) { idle += 1; if (idle > 30) root.rotation.y = Math.sin(idle / 240) * 0.5; }
-  if (ring.userData.on) { hue.setHSL(still ? 0.45 : (tick / 400) % 1, 0.85, 0.55); ring.material.emissive.copy(hue); ring.material.emissiveIntensity = 1.6; }
-  else { ring.material.emissive.setHex(0xffffff); ring.material.emissiveIntensity = 0.25; }
+  if (led.mode === 'off') { ring.material.emissive.setHex(0xffffff); ring.material.emissiveIntensity = 0.12; glow.intensity = 0; }
+  else {
+    if (led.mode === 'rainbow') hue.setHSL(still ? 0.45 : (tick / 400) % 1, 0.85, 0.55); else hue.set(led.color);
+    const k = led.mode === 'breathe' && !still ? 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(tick / 45)) : 1;
+    ring.material.emissive.copy(hue); ring.material.emissiveIntensity = 1.8 * k;
+    glow.color.copy(hue); glow.intensity = 60 * k;
+  }
   controls.update(); renderer.render(scene, camera);
 });
 }

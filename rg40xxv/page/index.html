@@ -28,6 +28,8 @@ header p{color:var(--dim);max-width:70ch;margin:.3em 0 0}
 .colors button{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--band);color:var(--ink);font:500 15px Inter,sans-serif;cursor:pointer}
 .colors button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc) inset}
 .colors i{width:16px;height:16px;border-radius:50%;border:1px solid #fff4}
+.colors.swatches button{min-height:36px;padding:0 10px;gap:0}
+.colors.swatches i{width:22px;height:22px;box-shadow:0 0 8px var(--glow,transparent)}
 .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .facts div{background:var(--band);border-radius:12px;padding:12px 14px}
 .facts b{display:block;font:600 22px Outfit,sans-serif}
@@ -77,6 +79,9 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
   <div>
     <h3>Shell colour</h3>
     <div class="colors" id="colors"></div>
+    <h3>Stick light <small style="color:var(--dim);font-weight:400">· the MENU → Stick light setting</small></h3>
+    <div class="colors" id="led-modes"></div>
+    <div class="colors swatches" id="led-colors"></div>
     <div class="facts">
       <div><b>4.0"</b><span>640 × 480 IPS, laminated</span></div>
       <div><b>H700</b><span>4 × Cortex-A53 1.5 GHz, Mali-G31</span></div>
