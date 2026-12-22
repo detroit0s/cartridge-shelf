@@ -1418,13 +1418,13 @@ const FEATS = [
   ['The console\'s own things', 'Battery in the corner, volume rocker, MENU + volume for brightness, sleep on the power button, screen off when idle, the stick\'s RGB ring on consoles that have one (effect, colour, brightness; the RG35XX Pro\'s sticks are unlit), mini-HDMI from the kernel, CPU and GPU kept at full clock.'],
   ['Updates from a card', 'Every build also makes an update folder: copy it to the games card, pick System update, restart. Checksums first; the previous system stays on the card for a rollback.'],
   ['PC game ports', 'MENU → Get ports reads PortMaster\'s catalogue (1500+ ports), downloads the one you pick over Wi-Fi with PortMaster\'s runtime, and it appears on the shelf as a PC port. Experimental: each port may or may not run on this OS.'],
-  ['Try it before it arrives', 'A simulator with the console\'s buttons around the real shelf: on a PC, on a phone (tap the buttons), or as one offline HTML file that works from a double-click, with a pretend console behind it (sample games, Wi-Fi, ports, stick light). This page exists as an offline file too.'],
+  ['Try it before it arrives', 'A simulator with the RG35XX Pro\'s buttons and two sticks around the real shelf: on a PC, on a phone (tap the buttons), or as one offline HTML file that works from a double-click, with a pretend console behind it (sample games, Wi-Fi, ports, cheats). This page exists as an offline file too.'],
   ['Also', 'Stats & achievements of the shelf itself, factory reset from a file, SSH for development, and the web shelf kept as a fallback.'],
 ];
 $('feats').innerHTML = FEATS.map(([t, d]) => `<div><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
 
 const KEYS_SHELF = [['◀ ▶', 'slide along the shelf'], ['L1 / R1', 'jump five games'], ['A', 'open the cartridge: Play / Continue, Start over, Play online, Remove'], ['▼', 'the consoles row: pick one to show only its games'], ['START or MENU', 'the main menu'], ['B', 'back'], ['Volume keys', 'volume; with MENU held, brightness'], ['Power', 'short press: sleep; 5 s: off']];
-const KEYS_GAME = [['D-pad, A, B, X, Y, L1, R1, Start, Select', 'the game (A confirms, B cancels, as printed)'], ['MENU (tap)', 'pause menu: resume, save / load state, cheats, scaling, filter, overlay, quit'], ['L2 (hold)', 'rewind, 3x backwards'], ['MENU held + R1 / L1', 'quick save / quick load'], ['R2 (hold)', 'fast-forward, 4×'], ['SELECT + START held 1 s', 'back to the shelf'], ['Volume keys', 'volume; with MENU held, brightness']];
+const KEYS_GAME = [['D-pad, A, B, X, Y, L1, R1, Start, Select', 'the game (A confirms, B cancels, as printed)'], ['Left stick', 'the D-pad as well, for games that want one; the right stick is free for ports'], ['MENU (tap)', 'pause menu: resume, save / load state, cheats, scaling, filter, overlay, quit'], ['L2 (hold)', 'rewind, 3x backwards'], ['MENU held + R1 / L1', 'quick save / quick load'], ['R2 (hold)', 'fast-forward, 4×'], ['SELECT + START held 1 s', 'back to the shelf'], ['Volume keys', 'volume; with MENU held, brightness']];
 $('keys-shelf').innerHTML = KEYS_SHELF.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 $('keys-game').innerHTML = KEYS_GAME.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('');
 
@@ -1432,7 +1432,7 @@ const STATUS = [
   ['done', 'Card image builds automatically on GitHub (about 300 MB)'],
   ['done', 'GPU, joypad and screen drivers checked in every build'],
   ['done', 'Boots into the shelf with the Cartridge boot screen and chime (built, not yet run on the console)'],
-  ['done', 'Built-in buttons and stick work as a standard gamepad (tested with a virtual gamepad)'],
+  ['done', 'Built-in buttons and sticks work as a standard gamepad (tested with a virtual gamepad; the Pro\'s tree declares four stick axes)'],
   ['done', 'Games from the second card, Wi-Fi from a file, factory reset'],
   ['done', 'Native game player: our cores full screen with sound and saves (tested in CI, not yet on the console)'],
   ['done', 'Wi-Fi settings screen with an on-screen keyboard (tested in the PC simulator)'],
@@ -1450,11 +1450,13 @@ const STATUS = [
   ['done', 'Your own .glb console models (the PC app\'s models folder) on the native shelf: read from the card, turned, scaled and textured like on the PC'],
   ['done', 'Rewind (hold L2) and cheats (GameShark, Game Genie, CodeBreaker, raw), with a Cheats screen on the shelf and in the pause menu'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
-  ['done', 'Simulator for a phone or a PC, plus offline HTML copies of the simulator and this page in the repository'],
-  ['done', 'Final image 20261222-904298e built, tested in the cloud (cores, save states, cheat codes, controls, player, online play, achievements engine, shelf render) and downloaded: everything above is in it'],
+  ['done', 'Simulator for a phone or a PC drawn as the RG35XX Pro (two draggable sticks), plus offline HTML copies of the simulator and this page in the repository'],
+  ['done', 'Image 20261222-904298e built, tested in the cloud (cores, save states, cheat codes, controls, player, online play, achievements engine, shelf render): everything above is in it'],
   ['done', 'The console: an RG35XX Pro (same chip and screen resolution as the RG40XX V, ordered for 24 Dec after the V was cancelled). The image is built for it; the RG40XX V stays a build option'],
-  ['now', 'RG35XX Pro image (build b78cfac) on CI, then first boot on the real console as soon as it arrives'],
-  ['', 'Speed measurements and HDMI out on the console'],
+  ['done', 'RG35XX Pro image 20261222-b78cfac built on CI with the Pro\'s device tree (sun50i-h700-anbernic-rg35xx-pro, already in the ROCKNIX base), checksums verified, downloaded and ready to flash'],
+  ['done', 'This page and the simulator redrawn as the RG35XX Pro from product photos: body, screen, two sticks, side-by-side shoulders, three shell colours'],
+  ['now', 'The console is on its way: ordered 22 Dec at JustinGames (PostNL, address correction requested; PostNL warns of delays until 23 Dec). First boot as soon as it arrives'],
+  ['', 'Speed measurements, HDMI out and the stick calibration (stock firmware snaps the sticks to the axes) on the console'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
 
