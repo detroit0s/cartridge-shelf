@@ -31,6 +31,7 @@ mod pad;
 mod wifi;
 mod bt;
 mod upload;
+mod ports;
 #[cfg(target_os = "linux")]
 mod hw;
 
@@ -1859,6 +1860,38 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
                 return Ok(hw::status_json(fake));
                 #[allow(unreachable_code)]
                 Ok(json!({ "available": true, "battery": { "percent": 72, "charging": false }, "brightness": 80, "volume": 60, "fake": true }))
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
+        // the port downloader (PortMaster's catalogue): network work, outside the state lock
+        if name.starts_with("ports-") {
+            let fake = cfg!(windows) || sim().is_some();
+            let data = state.lock().unwrap().paths.data.clone();
+            let r: Result<Value, String> = (|| {
+                match name {
+                    "ports-list" => {
+                        let cat = ports::catalog(&data.join("ports.json"), fake)?;
+                        let rtr = body.get("rtr").and_then(|v| v.as_bool()).unwrap_or(true);
+                        let all = ports::list(&cat, &s(&body, "query"), rtr);
+                        let offset = body.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                        Ok(json!({ "total": all.len(), "ports": all.iter().skip(offset).take(60).collect::<Vec<_>>() }))
+                    }
+                    "ports-install" => {
+                        if ports::status()["busy"].as_bool() == Some(true) { return Err("A port is already being installed.".into()); }
+                        let cat = ports::catalog(&data.join("ports.json"), fake)?;
+                        let dir = console_roms().ok_or("no games folder")?.join("ports");
+                        ports::install(cat, s(&body, "name"), dir, fake);
+                        Ok(ports::status())
+                    }
+                    "ports-status" => {
+                        let st = ports::status();
+                        if st["done"].as_bool() == Some(true) && st["error"].as_str() == Some("") && !s(&st, "name").is_empty() { ART_KICK.store(true, Ordering::SeqCst); }
+                        Ok(st)
+                    }
+                    _ => Err("unknown".into()),
+                }
             })();
             let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");

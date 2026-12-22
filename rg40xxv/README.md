@@ -42,6 +42,10 @@ which works from any web server or as a claude.ai artifact, on a phone too (the 
 width; tap the buttons, drag the stick; tapping the screen is Start). The web shelf has all the console
 menus too (Wi-Fi, Bluetooth, copy games, join a game, RetroAchievements, updates), so the two match.
 
+Offline copies, committed in `rg40xxv/offline/` (`python rg40xxv/tools/build_offline.py`):
+`rg40xxv-page.html` (the page with the 3D model, no internet needed) and `rg40xxv-simulator.html`
+(the handheld simulator with its pretend backend, works from a double-click, phone-friendly).
+
 ## If something goes wrong
 
 - **Factory reset** (keeps the system, forgets settings and saves stored on the console): create an empty
@@ -143,8 +147,13 @@ More, all in the native shelf's menu:
   folder, sorted by system, and appear on the shelf by themselves. On only while the screen is open.
 - **Stats & achievements**: the shelf's own achievements, the same 15 as on the PC.
 - **PC game ports**: a launch script (`.sh`) inside a `ports` folder on a card shows up as a "PC port"
-  and runs on the console's screen when played (PortMaster-style; only ports built for arm64 Linux
-  with SDL2 run as they are, no gl4es / box86 layer yet).
+  and runs on the console's screen when played. **Get ports** (MENU) is a built-in downloader: it reads
+  PortMaster's public catalogue (1500+ ports; ready-to-run ones first, search, all ports), downloads the
+  one you pick over Wi-Fi into `~/roms/ports/` with a progress line, fetches PortMaster's own runtime
+  (control.txt, gptokeyb, libs) the first time plus any extra runtime the port lists, unpacks it and
+  rescans; the port is then on the shelf as a PC port. `/roms` is a link to the games folder so the
+  ports' scripts find `/roms/ports/PortMaster`. Experimental: Cartridge Shelf OS is not a system
+  PortMaster knows, so each port may or may not run; no gl4es / box86 layer is bundled.
 - Video settings are kept per game next to its save states (`<game id>.video`).
 
 - **Online play on the local network**: in a game's menu, Play online hosts it; on the other console

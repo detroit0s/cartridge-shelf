@@ -25,7 +25,7 @@ const FEATS = [
   ['RetroAchievements', 'Log in on the console; GB, GBC, NES and GBA games are looked up by ROM hash and their achievements checked every frame, with a banner on each unlock. Softcore, since save states are allowed.'],
   ['The console\'s own things', 'Battery in the corner, volume rocker, MENU + volume for brightness, sleep on the power button, screen off when idle, mini-HDMI from the kernel, CPU and GPU kept at full clock.'],
   ['Updates from a card', 'Every build also makes an update folder: copy it to the games card, pick System update, restart. Checksums first; the previous system stays on the card for a rollback.'],
-  ['PC game ports', 'A launch script in a ports folder shows up as a PC port and runs on the console\'s screen (ports built for arm64 Linux with SDL2; no gl4es / box86 layer).'],
+  ['PC game ports', 'MENU → Get ports reads PortMaster\'s catalogue (1500+ ports), downloads the one you pick over Wi-Fi with PortMaster\'s runtime, and it appears on the shelf as a PC port. Experimental: each port may or may not run on this OS.'],
   ['Also', 'Stats & achievements of the shelf itself, factory reset from a file, SSH for development, a PC simulator with the console\'s buttons, and the web shelf kept as a fallback.'],
 ];
 $('feats').innerHTML = FEATS.map(([t, d]) => `<div><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
@@ -52,6 +52,7 @@ const STATUS = [
   ['done', 'Bluetooth controllers and headphones; copy games over Wi-Fi from any browser; PC game ports folder; stats & achievements'],
   ['done', 'Online play on the local network: host from a game, join from the menu, lockstep with checksums'],
   ['done', 'RetroAchievements: log in on the console, achievements checked every frame in GB / GBC / NES / GBA games, unlock banners'],
+  ['done', 'Get ports: built-in PortMaster downloader (catalogue, search, progress, runtime fetched once)'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
   ['done', 'Final image 20261222-61381a2 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded'],
   ['now', 'First boot on the real console, as soon as it arrives'],

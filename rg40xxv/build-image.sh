@@ -31,7 +31,7 @@ PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl 
       iwd bluez avahi-daemon openssh-server zram-tools
       cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
       cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
-      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth)
+      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip)
 rm -rf "$ROOT"
 mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
   --components=main,non-free-firmware trixie "$ROOT" http://deb.debian.org/debian
@@ -74,6 +74,8 @@ cp "$REPO/models/README.txt" "$ROOT/opt/cartridge-shelf/models/" 2>/dev/null || 
 chroot "$ROOT" useradd -m -u 1000 -s /bin/bash -G input,video,render,audio cartridge
 mkdir -p "$ROOT/home/cartridge/data" "$ROOT/home/cartridge/roms"
 ln -s /home/cartridge/data "$ROOT/opt/cartridge-shelf/data"
+# PortMaster's launch scripts look for /roms/ports/PortMaster: the console's games folder
+ln -s /home/cartridge/roms "$ROOT/roms"
 chroot "$ROOT" chown -R cartridge:cartridge /home/cartridge
 # boot screen and chime (same as the Pi console)
 mkdir -p "$ROOT/usr/share/plymouth/themes/cartridge"

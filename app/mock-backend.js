@@ -18,7 +18,7 @@
   }));
   const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
   const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
-  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312';
+  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null;
 
   // drawn covers and backgrounds, one per game
   const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -83,6 +83,9 @@
       case 'bt-disconnect': case 'bt-forget': btConnected.delete(body.mac); return { ok: true, message: name === 'bt-forget' ? 'Forgotten' : 'Disconnected' };
       case 'update-check': await sleep(600); return { current: '20261222-61381a2', staged: false, found: [{ version: '20261230-abc1234', path: '/media/usb-games/cartridge-update', same: false }] };
       case 'update-apply': await sleep(1500); return { ok: true, staged: body.path ? '20261230-abc1234' : '' };
+      case 'ports-list': { await sleep(700); const all = [['cavestory.zip', 'Cave Story', 'A classic free platform adventure.', 'platformer', true, 24e6], ['openttd.zip', 'OpenTTD', 'Build a transport empire.', 'strategy', true, 60e6], ['supertux.zip', 'SuperTux', "A free jump'n'run with a penguin.", 'platformer', true, 110e6], ['stardew.zip', 'Stardew Valley', 'Farm, mine and make friends.', 'rpg', false, 8e6], ['celeste.zip', 'Celeste', 'A precision platformer about climbing a mountain.', 'platformer', false, 5e6]].map(([name, title, desc, genre, rtr, size]) => ({ name, title, desc, genres: [genre], rtr, size, porter: ['someone'], availability: rtr ? 'free' : 'paid', inst: rtr ? '' : "Needs the game's data files from your own copy." })).filter((p) => (!body.rtr || p.rtr) && (!body.query || p.title.toLowerCase().includes(body.query.toLowerCase()))); return { total: all.length, ports: all }; }
+      case 'ports-install': portInstall = { name: body.name, start: Date.now() }; return { busy: true, done: false, name: body.name, step: 'starting', got: 0, total: 0, error: '' };
+      case 'ports-status': { if (!portInstall) return { done: true, name: '', error: '' }; const t = Date.now() - portInstall.start; if (t > 4000) { const n = portInstall.name; portInstall = null; return { done: true, name: n, error: '', step: 'done', got: 0, total: 0 }; } return { done: false, busy: true, name: portInstall.name, step: t < 3000 ? 'downloading' : 'unpacking', got: Math.min(t, 3000) * 8000, total: 24e6, error: '' }; }
       case 'lan-hosts': await sleep(1500); return { hosts: [{ name: 'cartridge-2', game: 'Castle of Echoes', system: 'nes', address: '192.168.1.77:47902' }] };
       case 'lan-join': return { ok: true, fake: true };
       case 'ra-status': return { user: raUser };

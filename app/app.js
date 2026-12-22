@@ -645,6 +645,56 @@ import { createGfx } from './gfx.js';
     });
   }
 
+  // ------------------------------------------------------------------ get ports (handhelds): PortMaster's catalogue
+  let portsQ = { query: '', rtr: true, offset: 0 };
+  async function portsMenu(q = portsQ) {
+    portsQ = q;
+    closeMenu();
+    showBusy('Reading PortMaster\'s catalogue');
+    let st;
+    try { st = await api('ports-list', q); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
+    const ports = st.ports || [];
+    openMenu({
+      title: 'GET PORTS', sel: 2,
+      text: `${st.total} ports from PortMaster, downloaded over Wi-Fi into the ports folder. Ready-to-run ones need nothing else; the others need the game's own files. Experimental: whether a port runs depends on the port.`,
+      items: [
+        { label: q.query ? 'Search again…' : 'Search…', note: q.query, act: async () => { closeMenu(); const s = await askKeyboard('SEARCH PORTS', { min: 1 }); portsMenu(s == null ? q : { query: s, rtr: false, offset: 0 }); } },
+        { label: q.rtr ? 'Showing: ready to run' : 'Showing: all ports', note: q.rtr ? 'A: show all' : 'A: ready-to-run only', act: () => portsMenu({ ...q, rtr: !q.rtr, offset: 0 }) },
+        ...ports.map((p) => ({ label: p.title, note: `${p.rtr ? '' : 'needs game files · '}${Math.round(p.size / 1e6)} MB`, act: () => portMenu(p) })),
+        q.offset + ports.length < st.total && { label: 'More…', note: `${q.offset + ports.length} of ${st.total}`, act: () => portsMenu({ ...q, offset: q.offset + 60 }) },
+        q.offset > 0 && { label: 'Previous page', act: () => portsMenu({ ...q, offset: Math.max(0, q.offset - 60) }) },
+        { label: 'Back', act: () => mainMenu('Get ports') },
+      ],
+      onCancel: () => mainMenu('Get ports'),
+    });
+  }
+  function portMenu(p) {
+    const text = `${(p.desc || '').slice(0, 260)}${(p.desc || '').length > 260 ? '…' : ''}\n${Math.round(p.size / 1e6)} MB · ${(p.genres || []).join(', ')} · by ${(p.porter || []).join(', ')}` + (p.rtr ? '' : `\nNeeds game files: ${p.inst || 'see the port\'s notes'}`);
+    openMenu({
+      title: p.title.toUpperCase(), text,
+      items: [{ label: 'Install', act: () => installPort(p) }, { label: 'Back', act: () => portsMenu() }],
+      onCancel: () => portsMenu(),
+    });
+  }
+  async function installPort(p) {
+    closeMenu();
+    try { await api('ports-install', { name: p.name }); } catch (e) { Sfx.error(); toast(e.message, true); return; }
+    showBusy('Starting the download');
+    for (;;) {
+      await sleep(700);
+      let st;
+      try { st = await api('ports-status'); } catch { continue; }
+      if (st.done) {
+        hideBusy();
+        if (st.error) { Sfx.error(); toast(`${p.title}: ${st.error}`, true); }
+        else { toast(`${p.title} installed: it is on the shelf as a PC port`); await rescanConsole(true).catch(() => {}); }
+        portsMenu();
+        return;
+      }
+      showBusy(st.total ? `${st.step}: ${Math.round(st.got / 1e6)} of ${Math.round(st.total / 1e6)} MB` : st.step);
+    }
+  }
+
   // ------------------------------------------------------------------ RetroAchievements (handhelds)
   async function raMenu() {
     closeMenu();
@@ -1018,6 +1068,7 @@ import { createGfx } from './gfx.js';
           } },
         (NATIVE.length || SIM) && { label: 'Sleep', note: 'power button wakes', act: () => power('suspend') },
         (NATIVE.length || SIM) && { label: 'System update', note: 'from a card', act: () => updateMenu() },
+        (NATIVE.length || SIM) && { label: 'Get ports', note: 'PortMaster catalogue', act: () => portsMenu() },
         (NATIVE.length || SIM) && { label: 'Join a game nearby', note: 'online play', act: () => lanMenu() },
         (NATIVE.length || SIM) && { label: 'RetroAchievements', note: 'log in', act: () => raMenu() },
         (NATIVE.length || SIM) && { label: 'Bluetooth', note: 'controllers, audio', act: () => btMenu() },

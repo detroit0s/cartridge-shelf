@@ -33,7 +33,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin }
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -54,6 +54,7 @@ struct App {
     wifi_cache: Value,
     row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
     bt_cache: Value, upload_open: Option<Instant>,
+    ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
     sfx: sfx::Sfx,
     sfx_q: Vec<&'static str>,
     last_input: Instant,
@@ -123,7 +124,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now() };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -164,6 +165,7 @@ fn run() -> Result<(), String> {
         for q in std::mem::take(&mut app.sfx_q) { match q { "move" => app.sfx.moved(&s), "select" => app.sfx.select(&s), "back" => app.sfx.back(&s), "bump" => app.sfx.bump(&s), "launch" => app.sfx.launch(&s), _ => app.sfx.error(&s) } }
         if last_hw.elapsed() > Duration::from_secs(30) { last_hw = Instant::now(); app.call("hw-status", json!({}), Then::Hw, None); }
         if let Some(t) = app.upload_open { if t.elapsed() > Duration::from_secs(2) && app.pending.is_empty() { app.upload_open = Some(Instant::now()); app.call("upload-status", json!({}), Then::UploadStatus, None); } }
+        if let Some(t) = app.port_installing { if t.elapsed() > Duration::from_millis(700) && app.pending.is_empty() { app.port_installing = Some(Instant::now()); app.call("ports-status", json!({}), Then::PortsStatus, None); } }
 
         // ---- draw
         let now = Instant::now();
@@ -262,6 +264,21 @@ impl App {
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
             Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
+            Then::PortsList(q, rtr, off) => { self.ports_cache = v.clone(); self.ports_query = q; self.ports_rtr = rtr; self.ports_offset = off; self.menu = Some(self.ports_menu(&v)); }
+            Then::PortsStatus => {
+                if v["done"].as_bool() == Some(true) {
+                    self.port_installing = None;
+                    let name = v["name"].as_str().unwrap_or("").trim_end_matches(".zip").to_string();
+                    if v["error"].as_str().unwrap_or("").is_empty() { self.toast(&format!("{name} installed: it is on the shelf as a PC port"), false); self.reload(None); }
+                    else { self.toast(&format!("{}: {}", name, v["error"].as_str().unwrap_or("")), true); }
+                    self.menu = Some(self.ports_menu(&self.ports_cache.clone()));
+                } else {
+                    let (got, total) = (v["got"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
+                    let step = v["step"].as_str().unwrap_or("").to_string();
+                    let text = if total > 0 { format!("{step}: {} of {} MB", got / 1_000_000, total / 1_000_000) } else { step };
+                    if let Some(p) = self.pending.iter_mut().find(|p| p.busy.is_some()) { p.busy = Some(text); } else { self.pending.push(Pending { rx: std::sync::mpsc::channel().1, then: Then::Plain, busy: Some(text) }); }
+                }
+            }
             Then::RaStatus => { self.menu = Some(self.ra_menu(v["user"].as_str())); }
             Then::RaLogin => { let u = v["user"].as_str().unwrap_or("").to_string(); self.toast(&format!("Logged in as {u}: achievements count from the next game"), false); self.menu = Some(self.ra_menu(Some(&u))); }
             Then::Joined => { if v["fake"].as_bool() == Some(true) { self.toast("Joining works on the console (the game comes from the host)", false); } else { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); } }
@@ -460,6 +477,20 @@ impl App {
                     self.launching = Some(i);
                 }
             }
+            Act::Ports(q, rtr, off) => { let body = json!({ "query": q, "rtr": rtr, "offset": off }); self.call("ports-list", body, Then::PortsList(q, rtr, off), Some("Reading PortMaster's catalogue")); }
+            Act::PortsSearch => {
+                self.menu = None;
+                let rtr = self.ports_rtr;
+                self.keyboard = Some(Keyboard { title: "SEARCH PORTS".into(), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 1,
+                    then: Box::new(move |v| match v { Some(q) => Act::Ports(q, false, 0), None => Act::Ports(String::new(), rtr, 0) }) });
+            }
+            Act::PortPick(i) => { let v = self.ports_cache.clone(); self.menu = Some(self.port_menu(&v, i)); }
+            Act::PortInstall(name) => {
+                self.menu = None;
+                self.pending.retain(|p| p.busy.is_none());
+                self.call("ports-install", json!({ "name": name }), Then::PortsStatus, Some("Starting the download"));
+                self.port_installing = Some(Instant::now());
+            }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {
                 self.menu = None;
@@ -540,6 +571,7 @@ impl App {
         items.push(noted("System update", "from a card", Act::Update));
         let art = if !self.lib.sgdb { "set up".to_string() } else if self.lib.art_missing > 0 { format!("{} to fetch", self.lib.art_missing) } else { "connected".to_string() };
         items.push(noted("SteamGridDB", &art, Act::Sgdb));
+        items.push(noted("Get ports", "PortMaster catalogue", Act::Ports(String::new(), true, 0)));
         items.push(noted("Join a game nearby", "online play", Act::LanHosts));
         items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
@@ -603,6 +635,37 @@ impl App {
         items.push(item("Back", Act::Wifi));
         let text = if connected { format!("Connected{}", st["ip"].as_str().map(|ip| format!(". Address: {ip}")).unwrap_or_default()) } else { "Saved network.".into() };
         Menu::new(&name.to_uppercase(), items).text(&text).cancel(Act::Wifi)
+    }
+
+    fn ports_menu(&self, st: &Value) -> Menu {
+        let ports: Vec<&Value> = st["ports"].as_array().into_iter().flatten().collect();
+        let total = st["total"].as_u64().unwrap_or(0) as usize;
+        let mut items: Vec<Item> = vec![];
+        items.push(noted(if self.ports_query.is_empty() { "Search…" } else { "Search again…" }, &self.ports_query, Act::PortsSearch));
+        items.push(noted(if self.ports_rtr { "Showing: ready to run" } else { "Showing: all ports" }, if self.ports_rtr { "A: show all" } else { "A: ready-to-run only" }, Act::Ports(self.ports_query.clone(), !self.ports_rtr, 0)));
+        for (i, p) in ports.iter().enumerate() {
+            let mb = p["size"].as_u64().unwrap_or(0) / 1_000_000;
+            let note = format!("{}{} MB", if p["rtr"].as_bool() == Some(true) { "" } else { "needs game files · " }, mb);
+            items.push(noted(p["title"].as_str().unwrap_or("?"), &note, Act::PortPick(i)));
+        }
+        if self.ports_offset + ports.len() < total { items.push(noted("More…", &format!("{} of {}", self.ports_offset + ports.len(), total), Act::Ports(self.ports_query.clone(), self.ports_rtr, self.ports_offset + 60))); }
+        if self.ports_offset > 0 { items.push(item("Previous page", Act::Ports(self.ports_query.clone(), self.ports_rtr, self.ports_offset.saturating_sub(60)))); }
+        items.push(item("Back", Act::MainMenu(0)));
+        let text = format!("{total} ports from PortMaster, downloaded over Wi-Fi into the ports folder. Ready-to-run ones need nothing else; the others need the game's own files. Experimental: whether a port runs depends on the port.");
+        Menu::new("GET PORTS", items).text(&text).sel_at(2).cancel(Act::MainMenu(0))
+    }
+
+    fn port_menu(&self, st: &Value, i: usize) -> Menu {
+        let p = &st["ports"][i];
+        let name = p["name"].as_str().unwrap_or("").to_string();
+        let genres: Vec<&str> = p["genres"].as_array().into_iter().flatten().filter_map(|g| g.as_str()).collect();
+        let porter: Vec<&str> = p["porter"].as_array().into_iter().flatten().filter_map(|g| g.as_str()).collect();
+        let mut text = p["desc"].as_str().unwrap_or("").chars().take(260).collect::<String>();
+        if p["desc"].as_str().map(|d| d.chars().count() > 260).unwrap_or(false) { text.push('…'); }
+        text.push_str(&format!("\n{} MB · {} · by {}", p["size"].as_u64().unwrap_or(0) / 1_000_000, genres.join(", "), porter.join(", ")));
+        if p["rtr"].as_bool() != Some(true) { text.push_str(&format!("\nNeeds game files: {}", p["inst"].as_str().unwrap_or("see the port's notes"))); }
+        Menu::new(&p["title"].as_str().unwrap_or("").to_uppercase(), vec![item("Install", Act::PortInstall(name)), item("Back", Act::Ports(self.ports_query.clone(), self.ports_rtr, self.ports_offset))])
+            .text(&text).cancel(Act::Ports(self.ports_query.clone(), self.ports_rtr, self.ports_offset))
     }
 
     fn ra_menu(&self, user: Option<&str>) -> Menu {
