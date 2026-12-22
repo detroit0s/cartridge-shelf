@@ -14,7 +14,8 @@ pub struct Video { pub scaling: Scaling, pub smooth: bool, pub overlay: Overlay 
 
 impl Video {
     pub fn default_for(system: &str) -> Video {
-        Video { scaling: Scaling::Pixel, smooth: system == "gba", overlay: Overlay::None }
+        // the DS's two stacked screens (256 x 384) only fit a 480-line screen once: "fit" gives 1.25x
+        Video { scaling: if system == "nds" { Scaling::Fit } else { Scaling::Pixel }, smooth: matches!(system, "gba" | "nds"), overlay: Overlay::None }
     }
     pub fn load(prefix: &Path, system: &str) -> Video {
         let mut v = Video::default_for(system);
@@ -43,8 +44,8 @@ impl Video {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Item { Resume, SaveState, LoadState, Cheats, Scaling, Smooth, Overlay, Quit }
-pub const ITEMS: [Item; 8] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Scaling, Item::Smooth, Item::Overlay, Item::Quit];
+pub enum Item { Resume, SaveState, LoadState, Cheats, Buttons, Screenshot, Scaling, Smooth, Overlay, Quit }
+pub const ITEMS: [Item; 10] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Buttons, Item::Screenshot, Item::Scaling, Item::Smooth, Item::Overlay, Item::Quit];
 
 pub struct Menu { pub sel: usize, pub font: Option<fontdue::Font>, pub pix: Option<fontdue::Font> }
 
@@ -67,12 +68,14 @@ impl Menu {
         Menu { sel: 0, font, pix }
     }
 
-    pub fn labels(&self, v: &Video, has_state: bool, cheats: (usize, usize)) -> Vec<(String, String)> {
+    pub fn labels(&self, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool) -> Vec<(String, String)> {
         ITEMS.iter().map(|it| match it {
             Item::Resume => ("Resume".into(), String::new()),
             Item::SaveState => ("Save state".into(), String::new()),
             Item::LoadState => ("Load state".into(), if has_state { String::new() } else { "none yet".into() }),
             Item::Cheats => ("Cheats".into(), match cheats { (0, _) => "none: add them on the shelf".into(), (n, on) => format!("{on} of {n} on") }),
+            Item::Buttons => ("Buttons".into(), if remapped { "changed · turbo" } else { "as printed" }.into()),
+            Item::Screenshot => ("Screenshot".into(), "also MENU + X".into()),
             Item::Scaling => ("Scaling".into(), match v.scaling { Scaling::Pixel => "pixel-perfect", Scaling::Fit => "fit screen", Scaling::Stretch => "stretch" }.into()),
             Item::Smooth => ("Filter".into(), if v.smooth { "smooth" } else { "sharp" }.into()),
             Item::Overlay => ("Overlay".into(), match v.overlay { Overlay::None => "none", Overlay::Scanlines => "scanlines", Overlay::Grid => "LCD grid" }.into()),
@@ -91,9 +94,14 @@ impl Menu {
     }
 
     /// Renders the menu: an RGBA image of w x h with the panel in the middle.
-    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, cheats: (usize, usize), title: &str) -> Vec<u8> {
-        let labels = self.labels(v, has_state, cheats);
+    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool, title: &str) -> Vec<u8> {
+        let labels = self.labels(v, has_state, cheats, remapped);
         self.render_list(w, h, title, &labels, "A choose · < > change · B / MENU resume")
+    }
+
+    /// The buttons page: what each button plays, and turbo.
+    pub fn render_buttons(&self, w: usize, h: usize, b: &crate::buttons::Buttons) -> Vec<u8> {
+        self.render_list(w, h, "BUTTONS", &b.labels(), "< > what it plays · Y turbo on / off · B back")
     }
 
     /// The cheats page: one line per cheat, A toggles.

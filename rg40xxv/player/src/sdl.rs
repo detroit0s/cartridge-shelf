@@ -62,6 +62,9 @@ pub const AUDIO_F32: u16 = 0x8120;
 pub const EV_QUIT: u32 = 0x100;
 pub const EV_KEYDOWN: u32 = 0x300;
 pub const EV_KEYUP: u32 = 0x301;
+pub const EV_MOUSEMOTION: u32 = 0x400;
+pub const EV_MOUSEBUTTONDOWN: u32 = 0x401;
+pub const EV_MOUSEBUTTONUP: u32 = 0x402;
 
 macro_rules! api {
     ($($name:ident : fn($($a:ty),*) $(-> $r:ty)?;)*) => {

@@ -20,7 +20,10 @@
 #[path = "../../../native/src/pad.rs"]
 #[allow(dead_code)]
 mod pad;
+mod buttons;
 mod menu;
+mod patch;
+mod shot;
 mod net;
 mod ra;
 mod sdl;
@@ -114,6 +117,45 @@ fn state_load(a: &Args, core: &mut dyn Core, which: &str) -> (u32, [u8; 3]) {
 }
 
 fn pad_l2() -> bool { pad::PAD.lock().unwrap().buttons[6] }
+/// The right stick (x, y in -1..1) and whether it is pressed in (R3), for the DS stylus.
+fn pad_right_stick() -> (f32, f32, bool) { let p = pad::PAD.lock().unwrap(); (p.axes[2], p.axes[3], p.buttons[11]) }
+/// Physical X held (with MENU: screenshot).
+fn pad_x() -> bool { pad::PAD.lock().unwrap().buttons[3] }
+
+/// The battery, as a percentage and whether it is charging (Linux handhelds; None elsewhere).
+fn battery() -> Option<(i32, bool)> {
+    let d = std::fs::read_dir("/sys/class/power_supply").ok()?.flatten().map(|e| e.path())
+        .find(|p| std::fs::read_to_string(p.join("type")).map(|t| t.trim() == "Battery").unwrap_or(false))?;
+    let cap = std::fs::read_to_string(d.join("capacity")).ok()?.trim().parse::<i32>().ok()?;
+    let st = std::fs::read_to_string(d.join("status")).unwrap_or_default();
+    Some((cap.clamp(0, 100), matches!(st.trim(), "Charging" | "Full")))
+}
+
+/// The DS stylus, driven by the right stick: a cursor on the bottom screen, R3 (or a mouse) taps.
+struct Stylus { x: f32, y: f32, down: bool, shown: Instant, mouse: Option<(i32, i32, bool)> }
+impl Stylus {
+    fn new() -> Stylus { Stylus { x: 128.0, y: 96.0, down: false, shown: Instant::now() - Duration::from_secs(10), mouse: None } }
+    /// Moves by the stick, taps with R3; `bottom` = where the bottom screen is drawn (x, y, w, h).
+    fn frame(&mut self, core: &mut dyn Core, bottom: (i32, i32, i32, i32)) {
+        let (sx, sy, r3) = pad_right_stick();
+        if sx.abs() > 0.15 || sy.abs() > 0.15 {
+            self.x = (self.x + sx * 4.0).clamp(0.0, 255.0); self.y = (self.y + sy * 4.0).clamp(0.0, 191.0);
+            self.shown = Instant::now();
+        }
+        let mut down = r3;
+        if let Some((mx, my, md)) = self.mouse {
+            let (bx, by, bw, bh) = bottom;
+            if bw > 0 && bh > 0 && mx >= bx && mx < bx + bw && my >= by && my < by + bh {
+                self.x = (mx - bx) as f32 * 256.0 / bw as f32; self.y = (my - by) as f32 * 192.0 / bh as f32;
+                if md { down = true; self.shown = Instant::now(); }
+            }
+        }
+        if down { self.shown = Instant::now(); }
+        if down != self.down || down { core.set_touch(self.x as i32, self.y as i32, down); }
+        self.down = down;
+    }
+    fn visible(&self) -> bool { self.shown.elapsed() < Duration::from_secs(3) }
+}
 
 /// The rewind buffer: a state every other frame, as many as fit in about 40 MB.
 struct Rewind { buf: std::collections::VecDeque<Vec<u8>>, cap: usize, tick: u32 }
@@ -182,7 +224,14 @@ fn main() {
         link = Some(l);
         (core, Saver::load(None, core_dummy()))
     } else {
-        let rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
+        let mut rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
+        // a patch next to the game (translation, hack) is applied in memory
+        if let Some(p) = patch::find(&a.rom) {
+            match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| patch::apply(&rom, &d)) {
+                Ok(patched) => { eprintln!("patched with {}", p.display()); rom = patched; }
+                Err(e) => eprintln!("patch {} not applied: {e}", p.display()),
+            }
+        }
         RA_ROM.set(rom.clone()).ok();
         let Some(mut core) = retro_cores::create(&a.system, rom.clone()) else {
             eprintln!("no built-in core can play this {} game", a.system);
@@ -307,7 +356,16 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut rewind = Rewind::new();
     let mut rewinding = false;
     let mut cheat_page = false;
+    let mut buttons_page = false;
     let mut key_rw = false;
+    let mut bmap = a.states.as_ref().map(|p| buttons::Buttons::load(p)).unwrap_or_default();
+    let is_ds = a.system == "nds";
+    let mut stylus = Stylus::new();
+    let mut want_shot = false;
+    let (mut x_was, mut key_shot) = (false, false);
+    let mut low_battery: Option<Instant> = None;
+    let mut bat_checked = Instant::now() - Duration::from_secs(60);
+    let mut notice: Option<(String, Instant)> = None;
     unsafe {
         if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
@@ -378,9 +436,19 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                         if scan == 42 { key_rw = down; }
                         if scan == 62 && down { flash = state_save(a, core, "q"); }     // F5
                         if scan == 64 && down { flash = state_load(a, core, "q"); }     // F7
+                        if scan == 69 && down && !repeat { key_shot = true; }             // F12: screenshot
                         let bit = key_bit(scan);
                         if down { keys |= bit } else { keys &= !bit }
                         if down && !repeat { key_event = Some((scan, true)); }
+                    }
+                    sdl::EV_MOUSEMOTION => {
+                        let (mx, my) = (i32::from_ne_bytes(b[20..24].try_into().unwrap()), i32::from_ne_bytes(b[24..28].try_into().unwrap()));
+                        let held = stylus.mouse.map(|m| m.2).unwrap_or(false);
+                        stylus.mouse = Some((mx, my, held));
+                    }
+                    sdl::EV_MOUSEBUTTONDOWN | sdl::EV_MOUSEBUTTONUP => {
+                        let (mx, my) = (i32::from_ne_bytes(b[20..24].try_into().unwrap()), i32::from_ne_bytes(b[24..28].try_into().unwrap()));
+                        stylus.mouse = Some((mx, my, kind == sdl::EV_MOUSEBUTTONDOWN));
                     }
                     _ => {}
                 }
@@ -396,8 +464,21 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
             if menu && r1 && !r1_was { menu_combo = true; flash = state_save(a, core, "q"); }
             if menu && l1 && !l1_was { menu_combo = true; flash = state_load(a, core, "q"); }
             (l1_was, r1_was) = (l1, r1);
+            // MENU held + X (or F12): a screenshot of the frame
+            let x_now = pad_x();
+            if (menu && x_now && !x_was) || key_shot { menu_combo = true; want_shot = true; key_shot = false; }
+            x_was = x_now;
             menu_was = menu;
-            let b = pb | keys;
+            // the battery: at 3% save everything and quit to the shelf, which turns the console off
+            if bat_checked.elapsed() > Duration::from_secs(30) {
+                bat_checked = Instant::now();
+                match battery() {
+                    Some((p, false)) if p <= 3 => { if low_battery.is_none() { low_battery = Some(Instant::now()); notice = Some(("Battery empty: saving and closing the game".into(), Instant::now())); } }
+                    _ => low_battery = None,
+                }
+            }
+            if low_battery.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) { quit = true; }
+            let b = bmap.apply(pb | keys, frame);
             if b & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
                 if combo.get_or_insert(Instant::now()).elapsed() > Duration::from_secs(1) { quit = true; }
             } else {
@@ -409,7 +490,22 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 // ---- the pause menu: new presses only
                 let pressed = b & !pad_prev;
                 let confirm = pressed & btn::A != 0 || key_event.is_some_and(|(s, _)| s == 40);
-                if cheat_page {
+                if buttons_page {
+                    // ---- the buttons page: one line per button; < > picks what it plays, Y toggles turbo
+                    let n = buttons::ROLES.len() + 2;
+                    if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
+                    if pressed & btn::DOWN != 0 { pause_sel = (pause_sel + 1) % n; menu_dirty = true; }
+                    if pause_sel < buttons::ROLES.len() {
+                        if pressed & btn::LEFT != 0 { bmap.cycle(pause_sel, -1); menu_dirty = true; }
+                        if pressed & btn::RIGHT != 0 || (confirm) { bmap.cycle(pause_sel, 1); menu_dirty = true; }
+                        if pressed & btn::Y != 0 { bmap.turbo ^= bmap.to[pause_sel]; menu_dirty = true; }
+                    }
+                    if confirm && pause_sel == n - 2 { bmap = buttons::Buttons::default(); menu_dirty = true; }
+                    if pressed & btn::B != 0 || (confirm && pause_sel == n - 1) {
+                        buttons_page = false; pause_sel = 4; menu_dirty = true;
+                        if let Some(p) = &a.states { bmap.save(p); }
+                    }
+                } else if cheat_page {
                     // ---- the cheats page: the list, then Back
                     let n = cheats.list.len().max(1) + 1;
                     if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
@@ -436,6 +532,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                         Item::SaveState => { flash = state_save(a, core, "q"); paused = false; }
                         Item::LoadState => { flash = state_load(a, core, "q"); paused = false; }
                         Item::Cheats => { cheat_page = true; pause_sel = 0; menu_dirty = true; }
+                        Item::Buttons => { buttons_page = true; pause_sel = 0; menu_dirty = true; }
+                        Item::Screenshot => { want_shot = true; paused = false; }
                         Item::Quit => quit = true,
                         _ => { m.cycle(&mut video, 1); menu_dirty = true; }
                     }
@@ -495,7 +593,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 }
             } else {
                 pad_prev = b;
-                core.set_buttons(if menu { b & !(btn::L | btn::R) } else { b });
+                core.set_buttons(if menu { b & !(btn::L | btn::R | btn::X) } else { b });
+                if is_ds {
+                    // the bottom screen's place on the window, for the mouse (the stick needs no geometry)
+                    let (sw, sh) = (core.width() as i32, core.height() as i32);
+                    let bottom = match video.scaling {
+                        Scaling::Stretch => (0, out_h / 2, out_w, out_h / 2),
+                        Scaling::Fit => { let k = (out_w as f32 / sw as f32).min(out_h as f32 / sh as f32); let (dw, dh) = ((sw as f32 * k) as i32, (sh as f32 * k) as i32); ((out_w - dw) / 2, (out_h - dh) / 2 + dh / 2, dw, dh / 2) }
+                        Scaling::Pixel => { let k = ((out_w / sw).min(out_h / sh)).max(1); let (dw, dh) = (sw * k, sh * k); ((out_w - dw) / 2, (out_h - dh) / 2 + dh / 2, dw, dh / 2) }
+                    };
+                    stylus.frame(core, bottom);
+                }
                 let ff = pad_ff || key_ff;
                 rewinding = (pad_l2() || key_rw) && !ff;
                 if rewinding {
@@ -540,6 +648,24 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
             (sdl.UpdateTexture)(tex, std::ptr::null(), core.framebuffer().as_ptr() as *const _, (w * 4) as i32);
             (sdl.RenderClear)(ren);
             (sdl.RenderCopy)(ren, tex, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+            if want_shot {
+                want_shot = false;
+                match a.states.as_ref().and_then(|p| shot::dir(p)).map(|d| shot::save(&d, core.framebuffer(), w, h)) {
+                    Some(Ok(p)) => { eprintln!("screenshot {}", p.display()); flash = (12, [255, 255, 255]); notice = Some(("Screenshot saved".into(), Instant::now())); }
+                    Some(Err(e)) => { eprintln!("screenshot: {e}"); flash = (12, [255, 60, 60]); }
+                    None => { flash = (12, [255, 60, 60]); }
+                }
+            }
+            if is_ds && stylus.visible() && !paused {
+                // the stylus cursor on the bottom screen: a small cross
+                let (cx, cy) = (dst.x + (stylus.x * dst.w as f32 / 256.0) as i32, dst.y + dst.h / 2 + (stylus.y * (dst.h / 2) as f32 / 192.0) as i32);
+                let s = (dst.w / 64).max(3);
+                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
+                for rc in [sdl::Rect { x: cx - s - 1, y: cy - 1, w: 2 * s + 3, h: 3 }, sdl::Rect { x: cx - 1, y: cy - s - 1, w: 3, h: 2 * s + 3 }] { (sdl.RenderFillRect)(ren, &rc); }
+                (sdl.SetRenderDrawColor)(ren, if stylus.down { 255 } else { 255 }, if stylus.down { 90 } else { 230 }, if stylus.down { 90 } else { 80 }, 255);
+                for rc in [sdl::Rect { x: cx - s, y: cy, w: 2 * s + 1, h: 1 }, sdl::Rect { x: cx, y: cy - s, w: 1, h: 2 * s + 1 }] { (sdl.RenderFillRect)(ren, &rc); }
+                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
+            }
             if video.overlay != Overlay::None {
                 if overlay_kind != video.overlay || overlay_tex.is_null() {
                     if !overlay_tex.is_null() { (sdl.DestroyTexture)(overlay_tex); }
@@ -575,6 +701,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     (sdl.DestroyTexture)(bt);
                 } else if let Some(r) = ra_session.as_mut() { r.popup = None; }
             }
+            if let Some((text, since)) = notice.clone() {
+                if since.elapsed() < Duration::from_secs(3) {
+                    let img = menu::banner(out_w as usize, 36, &pause, &text);
+                    let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
+                    (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
+                    (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
+                    let dst = sdl::Rect { x: 0, y: 0, w: out_w, h: 36 };
+                    (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+                    (sdl.DestroyTexture)(bt);
+                } else { notice = None; }
+            }
             if link.is_some() && !paused && wait_since.map(|t| t.elapsed() > Duration::from_millis(400)).unwrap_or(false) {
                 let text = if remote_paused { "Your friend opened their menu…" } else { "Waiting for your friend…" };
                 let img = menu::banner(out_w as usize, 36, &pause, text);
@@ -588,7 +725,9 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
             if paused {
                 if menu_dirty {
                     let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
-                    let img = if cheat_page { m.render_cheats(out_w as usize, out_h as usize, &cheats, "CHEATS") } else { m.render(out_w as usize, out_h as usize, &video, has_state(a), (cheats.list.len(), cheats.list.iter().filter(|c| c.on).count()), &name.to_uppercase()) };
+                    let img = if cheat_page { m.render_cheats(out_w as usize, out_h as usize, &cheats, "CHEATS") }
+                        else if buttons_page { m.render_buttons(out_w as usize, out_h as usize, &bmap) }
+                        else { m.render(out_w as usize, out_h as usize, &video, has_state(a), (cheats.list.len(), cheats.list.iter().filter(|c| c.on).count()), !bmap.is_default(), &name.to_uppercase()) };
                     (sdl.UpdateTexture)(menu_tex, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
                     menu_dirty = false;
                 }
