@@ -26,7 +26,8 @@ const FEATS = [
   ['The console\'s own things', 'Battery in the corner, volume rocker, MENU + volume for brightness, sleep on the power button, screen off when idle, the stick\'s RGB ring (effect, colour, brightness), mini-HDMI from the kernel, CPU and GPU kept at full clock.'],
   ['Updates from a card', 'Every build also makes an update folder: copy it to the games card, pick System update, restart. Checksums first; the previous system stays on the card for a rollback.'],
   ['PC game ports', 'MENU → Get ports reads PortMaster\'s catalogue (1500+ ports), downloads the one you pick over Wi-Fi with PortMaster\'s runtime, and it appears on the shelf as a PC port. Experimental: each port may or may not run on this OS.'],
-  ['Also', 'Stats & achievements of the shelf itself, factory reset from a file, SSH for development, a PC simulator with the console\'s buttons, and the web shelf kept as a fallback.'],
+  ['Try it before it arrives', 'A simulator with the console\'s buttons around the real shelf: on a PC, on a phone (tap the buttons), or as one offline HTML file that works from a double-click, with a pretend console behind it (sample games, Wi-Fi, ports, stick light). This page exists as an offline file too.'],
+  ['Also', 'Stats & achievements of the shelf itself, factory reset from a file, SSH for development, and the web shelf kept as a fallback.'],
 ];
 $('feats').innerHTML = FEATS.map(([t, d]) => `<div><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('');
 
@@ -55,7 +56,8 @@ const STATUS = [
   ['done', 'Get ports: built-in PortMaster downloader (catalogue, search, progress, runtime fetched once)'],
   ['done', 'Stick light: the RGB ring (effect, colour, brightness), remembered across boots'],
   ['done', 'Handheld mode: compact 640×480 menus, lighter 3D (no shadows, plain materials, 30 fps idle), CPU/GPU tuning'],
-  ['done', 'Final image 20261222-61381a2 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded'],
+  ['done', 'Simulator for a phone or a PC, plus offline HTML copies of the simulator and this page in the repository'],
+  ['done', 'Final image 20261222-1bba6f9 built, tested in the cloud (cores, save states, controls, player, online play, achievements engine, shelf render) and downloaded: everything above is in it'],
   ['now', 'First boot on the real console, as soon as it arrives'],
   ['', 'Speed measurements and HDMI out on the console'],
 ];
