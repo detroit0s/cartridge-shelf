@@ -1642,13 +1642,13 @@ fn auto_art(state: Arc<Mutex<State>>) {
                 tried.insert(id.clone());
                 complete_art(&paths, &mut cache, &mut g);   // network calls happen here, with the shelf free
                 let mut st = state.lock().unwrap();
+                let mut changed = false;
                 if let Some(target) = games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id) {
-                    let mut changed = false;
                     for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && target[f] != g[f] { target[f] = g[f].clone(); changed = true; } }
-                    if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); }
                     target["artTried"] = json!(true);
-                    write_json(&st.paths.lib, &st.lib);
                 }
+                if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); }
+                write_json(&st.paths.lib, &st.lib);
             }
             ART_KICK.store(true, Ordering::SeqCst);   // straight on to the next few
         }
