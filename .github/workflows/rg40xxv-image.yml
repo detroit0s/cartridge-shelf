@@ -31,6 +31,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -118,7 +120,24 @@ jobs:
           sudo mv /mnt/cartridge-shelf-rg40xxv.img.update /mnt/cartridge-update && sudo chown -R "$USER" /mnt/cartridge-update
           ls -la /mnt/cartridge-update
 
+      # the image also goes on the rolling "image-<device>" release of the repository: release files
+      # are not counted in the Actions storage quota, which the artifacts below can hit
+      - name: Put the image on the image release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DEVICE="${{ github.event.inputs.device || 'rg35xx-pro' }}"
+          TAG="image-$DEVICE"
+          cd /mnt
+          tar -cf cartridge-update.tar cartridge-update
+          cp cartridge-update/VERSION IMAGE-VERSION.txt
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Card image ($DEVICE), latest build" --notes "Replaced by every build of the rg40xxv-os branch: the card image to flash and the cartridge-update folder (as a tar) for MENU → System update. IMAGE-VERSION.txt says which build."
+          gh release upload "$TAG" cartridge-shelf-rg40xxv.img.xz cartridge-update.tar IMAGE-VERSION.txt /tmp/native-shelf.png --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes "Build $(cat IMAGE-VERSION.txt) of ${GITHUB_SHA::7}: the card image to flash and the cartridge-update folder (as a tar) for MENU → System update. Replaced by every build of the rg40xxv-os branch."
+
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: cartridge-shelf-rg40xxv
           path: /mnt/cartridge-shelf-rg40xxv.img.xz
@@ -127,6 +146,7 @@ jobs:
 
       # the same system as an update: copy the folder to the games card as "cartridge-update"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: cartridge-shelf-rg40xxv-update
           path: /mnt/cartridge-update
@@ -134,6 +154,7 @@ jobs:
           retention-days: 5
 
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: native-shelf-screenshot
           path: /tmp/native-shelf.png
