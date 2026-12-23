@@ -35,4 +35,35 @@ build handy             libretro-handy            .                  Makefile
 build prosystem         prosystem-libretro        .                  Makefile
 build picodrive         picodrive                 .                  Makefile.libretro  ARCH=aarch64
 build fbneo             FBNeo                     src/burner/libretro Makefile
+
+# ---- the cores that render with the GPU (OpenGL ES): N64 and PSP. They link against GLES and EGL,
+# so the arm64 development files come from Ubuntu's ports archive through multiarch; if that part
+# of the runner setup fails, these two are skipped and the rest stands.
+gles_ok=0
+if sudo dpkg --add-architecture arm64; then
+  # the runner's own sources stay amd64; Ubuntu's ports archive brings the arm64 packages
+  for f in /etc/apt/sources.list.d/*.sources; do [ -f "$f" ] && grep -q '^Architectures:' "$f" || sudo sed -i '/^Suites:/a Architectures: amd64' "$f"; done
+  [ -f /etc/apt/sources.list ] && sudo sed -i 's/^deb /deb [arch=amd64] /' /etc/apt/sources.list
+  printf 'Types: deb\nURIs: http://ports.ubuntu.com/ubuntu-ports\nSuites: noble noble-updates\nComponents: main universe\nArchitectures: arm64\n' | sudo tee /etc/apt/sources.list.d/arm64-ports.sources >/dev/null
+  sudo apt-get update || true
+  sudo apt-get install -y --no-install-recommends libgles-dev:arm64 libegl-dev:arm64 zlib1g-dev:arm64 libpng-dev:arm64 cmake && gles_ok=1
+fi
+if [ "$gles_ok" = 1 ]; then
+  build mupen64plus_next mupen64plus-libretro-nx . Makefile ARCH=aarch64 WITH_DYNAREC=aarch64 FORCE_GLES=1 HAVE_PARALLEL_RDP=0 HAVE_PARALLEL_RSP=0 HAVE_THR_AL=1
+  # PPSSPP builds with CMake (its own ffmpeg for aarch64 comes with it)
+  echo "=== ppsspp"; t=$SECONDS
+  if git clone --depth 1 --recursive -q https://github.com/hrydgard/ppsspp ppsspp \
+     && cmake -S ppsspp -B ppsspp/build -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSING_GLES2=ON -DUSING_EGL=ON -DUSE_SYSTEM_FFMPEG=OFF \
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+          -DARM64=ON -DUSE_WAYLAND_WSI=OFF -DUSE_VULKAN=OFF -DUSE_DISCORD=OFF -DHEADLESS=OFF > ppsspp-cmake.log 2>&1 \
+     && cmake --build ppsspp/build -j"$J" --target ppsspp_libretro > ppsspp-build.log 2>&1; then
+    so=$(find ppsspp/build -name 'ppsspp_libretro.so' | head -1)
+    aarch64-linux-gnu-strip "$so" && cp "$so" "$OUT/" && echo "ppsspp ok ($((SECONDS - t)) s, $(du -h "$so" | cut -f1))" | tee -a "$OUT/BUILT.txt"
+  else
+    echo "ppsspp FAILED" | tee -a "$OUT/BUILT.txt"; tail -40 ppsspp-cmake.log ppsspp-build.log 2>/dev/null || true
+  fi
+  rm -rf ppsspp
+else
+  echo "no arm64 GLES development files: mupen64plus_next and ppsspp skipped" | tee -a "$OUT/BUILT.txt"
+fi
 echo; cat "$OUT/BUILT.txt"; ls -la "$OUT"

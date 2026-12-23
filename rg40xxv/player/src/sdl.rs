@@ -44,6 +44,7 @@ pub struct AudioSpec {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Debug)]
 pub struct Rect { pub x: c_int, pub y: c_int, pub w: c_int, pub h: c_int }
 
 pub const INIT_VIDEO: u32 = 0x20;
@@ -55,7 +56,15 @@ pub const RENDERER_ACCELERATED: u32 = 0x2;
 pub const RENDERER_SOFTWARE: u32 = 0x1;
 pub const PIXELFORMAT_RGBA32: u32 = 0x1676_2004; // ABGR8888 = bytes R,G,B,A on little-endian
 pub const TEXTUREACCESS_STREAMING: c_int = 1;
+pub const BLENDMODE_NONE: c_int = 0;
 pub const BLENDMODE_BLEND: c_int = 1;
+pub const FLIP_VERTICAL: c_int = 2;
+pub const WINDOW_OPENGL: u32 = 0x2;
+// SDL_GLattr
+pub const GL_DEPTH_SIZE: c_int = 6; pub const GL_DOUBLEBUFFER: c_int = 5; pub const GL_STENCIL_SIZE: c_int = 7;
+pub const GL_CONTEXT_MAJOR_VERSION: c_int = 17; pub const GL_CONTEXT_MINOR_VERSION: c_int = 18;
+pub const GL_CONTEXT_PROFILE_MASK: c_int = 21;
+pub const GL_CONTEXT_PROFILE_CORE: c_int = 1; pub const GL_CONTEXT_PROFILE_COMPATIBILITY: c_int = 2; pub const GL_CONTEXT_PROFILE_ES: c_int = 4;
 pub const SCALEMODE_NEAREST: c_int = 0;
 pub const SCALEMODE_LINEAR: c_int = 1;
 pub const AUDIO_F32: u16 = 0x8120;
@@ -69,6 +78,7 @@ pub const EV_MOUSEBUTTONUP: u32 = 0x402;
 macro_rules! api {
     ($($name:ident : fn($($a:ty),*) $(-> $r:ty)?;)*) => {
         #[allow(non_snake_case)]
+        #[derive(Clone)]
         pub struct Sdl { $(pub $name: unsafe extern "C" fn($($a),*) $(-> $r)?,)* }
         impl Sdl {
             pub fn load() -> Result<Sdl, String> {
@@ -99,6 +109,19 @@ api! {
     UpdateTexture: fn(P, *const c_void, *const c_void, c_int) -> c_int;
     RenderClear: fn(P) -> c_int;
     RenderCopy: fn(P, P, *const c_void, *const c_void) -> c_int;
+    RenderCopyEx: fn(P, P, *const c_void, *const c_void, f64, *const c_void, c_int) -> c_int;
+    RenderReadPixels: fn(P, *const c_void, u32, *mut c_void, c_int) -> c_int;
+    SetRenderDrawBlendMode: fn(P, c_int) -> c_int;
+    DestroyRenderer: fn(P);
+    DestroyWindow: fn(P);
+    GL_SetAttribute: fn(c_int, c_int) -> c_int;
+    GL_CreateContext: fn(P) -> P;
+    GL_DeleteContext: fn(P);
+    GL_MakeCurrent: fn(P, P) -> c_int;
+    GL_GetProcAddress: fn(*const c_char) -> P;
+    GL_SetSwapInterval: fn(c_int) -> c_int;
+    GL_SwapWindow: fn(P);
+    GL_GetDrawableSize: fn(P, *mut c_int, *mut c_int);
     RenderPresent: fn(P);
     RenderFillRect: fn(P, *const Rect) -> c_int;
     SetTextureBlendMode: fn(P, c_int) -> c_int;
@@ -120,5 +143,9 @@ impl Sdl {
     pub fn hint(&self, k: &str, v: &str) {
         let (k, v) = (CString::new(k).unwrap(), CString::new(v).unwrap());
         unsafe { (self.SetHint)(k.as_ptr(), v.as_ptr()) };
+    }
+    pub fn proc_address(&self, name: &str) -> *mut c_void {
+        let c = CString::new(name).unwrap();
+        unsafe { (self.GL_GetProcAddress)(c.as_ptr()) }
     }
 }

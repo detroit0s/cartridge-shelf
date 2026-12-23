@@ -21,7 +21,9 @@
 #[allow(dead_code)]
 mod pad;
 mod buttons;
+mod canvas;
 mod dual;
+mod gl;
 mod libretro;
 mod menu;
 mod shot;
@@ -29,14 +31,15 @@ mod net;
 mod ra;
 mod sdl;
 
+use canvas::Canvas;
 use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool, link: bool, core: Option<PathBuf>, bios: Option<PathBuf> }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool, link: bool, core: Option<PathBuf>, bios: Option<PathBuf>, gl: bool }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false, link: false, core: None, bios: None };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false, link: false, core: None, bios: None, gl: false };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -51,6 +54,7 @@ fn args() -> Result<Args, String> {
             "--ra" => a.ra = Some(v()?.into()),
             "--window" => a.window = true,
             "--link" => a.link = true,
+            "--gl" => a.gl = true,                        // draw with OpenGL even for software cores (tests)
             "--core" => a.core = Some(v()?.into()),      // a libretro core (.so / .dll) instead of our own
             "--bios" => a.bios = Some(v()?.into()),      // the games card's bios folder, for cores that need one
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
@@ -450,23 +454,56 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
         if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
         sdl.hint("SDL_RENDER_SCALE_QUALITY", "0");
-        let win = (sdl.CreateWindow)(title.as_ptr(), sdl::POS_UNDEFINED, sdl::POS_UNDEFINED, 640, 480,
-                                     if a.window { sdl::WINDOW_SHOWN } else { sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN });
+        // a GL window when the core renders with the GPU (or --gl); SDL's renderer otherwise
+        let hw = libretro::hw();
+        let use_gl = hw.is_some() || a.gl;
+        let mut flags = if a.window { sdl::WINDOW_SHOWN } else { sdl::WINDOW_FULLSCREEN_DESKTOP | sdl::WINDOW_SHOWN };
+        if use_gl {
+            flags |= sdl::WINDOW_OPENGL;
+            // 1 = OpenGL (compatibility), 2 = ES 2, 3 = OpenGL core of the given version, 4 = ES 3, 5 = ES of the given version
+            let (profile, major, minor) = match hw.map(|x| (x.context_type, x.major, x.minor)) {
+                Some((2, ..)) => (sdl::GL_CONTEXT_PROFILE_ES, 2, 0),
+                Some((4, ..)) => (sdl::GL_CONTEXT_PROFILE_ES, 3, 0),
+                Some((5, ma, mi)) => (sdl::GL_CONTEXT_PROFILE_ES, ma as i32, mi as i32),
+                Some((3, ma, mi)) => (sdl::GL_CONTEXT_PROFILE_CORE, ma as i32, mi as i32),
+                Some((1, ..)) => (sdl::GL_CONTEXT_PROFILE_COMPATIBILITY, 2, 1),
+                _ => if cfg!(windows) { (sdl::GL_CONTEXT_PROFILE_COMPATIBILITY, 2, 1) } else { (sdl::GL_CONTEXT_PROFILE_ES, 2, 0) },
+            };
+            (sdl.GL_SetAttribute)(sdl::GL_CONTEXT_PROFILE_MASK, profile);
+            (sdl.GL_SetAttribute)(sdl::GL_CONTEXT_MAJOR_VERSION, major);
+            (sdl.GL_SetAttribute)(sdl::GL_CONTEXT_MINOR_VERSION, minor);
+            (sdl.GL_SetAttribute)(sdl::GL_DOUBLEBUFFER, 1);
+            (sdl.GL_SetAttribute)(sdl::GL_DEPTH_SIZE, 0);
+        }
+        let win = (sdl.CreateWindow)(title.as_ptr(), sdl::POS_UNDEFINED, sdl::POS_UNDEFINED, 640, 480, flags);
         if win.is_null() { return Err(format!("no window: {}", sdl.error())); }
         (sdl.ShowCursor)(0);
-        let mut ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_ACCELERATED);
-        if ren.is_null() { ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_SOFTWARE); }
-        if ren.is_null() { return Err(format!("no renderer: {}", sdl.error())); }
+        let mut canvas: Box<dyn Canvas> = if use_gl {
+            let ctx = (sdl.GL_CreateContext)(win);
+            if ctx.is_null() { return Err(format!("no OpenGL: {}", sdl.error())); }
+            (sdl.GL_MakeCurrent)(win, ctx);
+            (sdl.GL_SetSwapInterval)(0);
+            let mut c = canvas::GlCanvas::new(sdl.clone(), win, ctx)?;
+            if let Some(x) = hw {
+                let (fw, fh) = (x.max_w.clamp(core.width() as u32, 2048) as i32, x.max_h.clamp(core.height() as u32, 2048) as i32);
+                let fbo = c.make_fbo(fw, fh, x.depth, x.stencil)?;
+                libretro::hw_start(fbo, sdl.GL_GetProcAddress);
+            }
+            Box::new(c)
+        } else {
+            let mut ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_ACCELERATED);
+            if ren.is_null() { ren = (sdl.CreateRenderer)(win, -1, sdl::RENDERER_SOFTWARE); }
+            if ren.is_null() { return Err(format!("no renderer: {}", sdl.error())); }
+            Box::new(canvas::SdlCanvas { sdl: sdl.clone(), ren, win })
+        };
+        let hw_flip = hw.map(|x| x.bottom_left).unwrap_or(false);
         let (mut w, mut h) = (core.width(), core.height());
-        (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
-        let mut tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
-        let (mut out_w, mut out_h) = (640, 480);
-        (sdl.GetRendererOutputSize)(ren, &mut out_w, &mut out_h);
+        let mut tex = canvas.texture(w as i32, h as i32);
+        let (mut out_w, mut out_h) = canvas.output_size();
         // the overlay (scanlines / grid) at 3x the game's resolution, and the pause menu at the screen's
-        let mut overlay_tex: sdl::P = std::ptr::null_mut();
+        let mut overlay_tex: canvas::Tex = 0;
         let mut overlay_kind = Overlay::None;
-        let menu_tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, out_h);
-        (sdl.SetTextureBlendMode)(menu_tex, sdl::BLENDMODE_BLEND);
+        let menu_tex = canvas.texture(out_w, out_h);
 
         let mut dev = 0;
         if sound_ok {
@@ -719,24 +756,37 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
 
             if (core.width(), core.height()) != (w, h) {
                 (w, h) = (core.width(), core.height());
-                (sdl.DestroyTexture)(tex);
-                tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, w as i32, h as i32);
-                if !overlay_tex.is_null() { (sdl.DestroyTexture)(overlay_tex); overlay_tex = std::ptr::null_mut(); overlay_kind = Overlay::None; }
+                canvas.destroy(tex);
+                tex = canvas.texture(w as i32, h as i32);
+                if overlay_tex != 0 { canvas.destroy(overlay_tex); overlay_tex = 0; overlay_kind = Overlay::None; }
+                // a GPU core whose picture outgrew its framebuffer gets a bigger one
+                if let (Some(x), Some(g)) = (hw, canvas.gl()) {
+                    if g.fbo.as_ref().map(|f| (f.w as usize) < w || (f.h as usize) < h).unwrap_or(false) {
+                        let (fw, fh) = (w.max(x.max_w as usize).min(2048) as i32, h.max(x.max_h as usize).min(2048) as i32);
+                        if let Ok(id) = g.make_fbo(fw, fh, x.depth, x.stencil) { libretro::hw_set_fbo(id); }
+                    }
+                }
             }
             // ---- where the picture goes: pixel-perfect (whole multiples), fit (same shape), or stretched
-            (sdl.GetRendererOutputSize)(ren, &mut out_w, &mut out_h);
+            (out_w, out_h) = canvas.output_size();
             let dst = match video.scaling {
                 Scaling::Stretch => sdl::Rect { x: 0, y: 0, w: out_w, h: out_h },
                 Scaling::Fit => { let k = (out_w as f32 / w as f32).min(out_h as f32 / h as f32); let (dw, dh) = ((w as f32 * k) as i32, (h as f32 * k) as i32); sdl::Rect { x: (out_w - dw) / 2, y: (out_h - dh) / 2, w: dw, h: dh } }
                 Scaling::Pixel => { let k = ((out_w / w as i32).min(out_h / h as i32)).max(1); let (dw, dh) = (w as i32 * k, h as i32 * k); sdl::Rect { x: (out_w - dw) / 2, y: (out_h - dh) / 2, w: dw, h: dh } }
             };
-            (sdl.SetTextureScaleMode)(tex, if video.smooth { sdl::SCALEMODE_LINEAR } else { sdl::SCALEMODE_NEAREST });
-            (sdl.UpdateTexture)(tex, std::ptr::null(), core.framebuffer().as_ptr() as *const _, (w * 4) as i32);
-            (sdl.RenderClear)(ren);
-            (sdl.RenderCopy)(ren, tex, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+            canvas.clear();
+            if hw.is_some() {
+                // the core drew into our framebuffer: its texture is the picture (the top-left w x h of it)
+                if let Some(g) = canvas.gl() { g.copy_fbo(w as i32, h as i32, dst, video.smooth, hw_flip); }
+            } else {
+                canvas.update(tex, core.framebuffer(), (w * 4) as i32);
+                canvas.copy(tex, Some(dst), video.smooth, false, false);
+            }
             if want_shot {
                 want_shot = false;
-                match a.states.as_ref().and_then(|p| shot::dir(p)).map(|d| shot::save(&d, core.framebuffer(), w, h)) {
+                let hw_pixels = if hw.is_some() { canvas.gl().map(|g| { let mut p = g.read_fbo(w as i32, h as i32); if hw_flip { let row = w * 4; let mut o = vec![0u8; p.len()]; for y in 0..h { o[y * row..(y + 1) * row].copy_from_slice(&p[(h - 1 - y) * row..(h - y) * row]); } p = o; } p }).unwrap_or_default() } else { vec![] };
+                let pixels: &[u8] = if hw.is_some() { &hw_pixels } else { core.framebuffer() };
+                match a.states.as_ref().and_then(|p| shot::dir(p)).map(|d| shot::save(&d, pixels, w, h)) {
                     Some(Ok(p)) => { eprintln!("screenshot {}", p.display()); flash = (12, [255, 255, 255]); notice = Some(("Screenshot saved".into(), Instant::now())); }
                     Some(Err(e)) => { eprintln!("screenshot: {e}"); flash = (12, [255, 60, 60]); }
                     None => { flash = (12, [255, 60, 60]); }
@@ -746,67 +796,55 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 // the stylus cursor on the bottom screen: a small cross
                 let (cx, cy) = (dst.x + (stylus.x * dst.w as f32 / 256.0) as i32, dst.y + dst.h / 2 + (stylus.y * (dst.h / 2) as f32 / 192.0) as i32);
                 let s = (dst.w / 64).max(3);
-                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
-                for rc in [sdl::Rect { x: cx - s - 1, y: cy - 1, w: 2 * s + 3, h: 3 }, sdl::Rect { x: cx - 1, y: cy - s - 1, w: 3, h: 2 * s + 3 }] { (sdl.RenderFillRect)(ren, &rc); }
-                (sdl.SetRenderDrawColor)(ren, if stylus.down { 255 } else { 255 }, if stylus.down { 90 } else { 230 }, if stylus.down { 90 } else { 80 }, 255);
-                for rc in [sdl::Rect { x: cx - s, y: cy, w: 2 * s + 1, h: 1 }, sdl::Rect { x: cx, y: cy - s, w: 1, h: 2 * s + 1 }] { (sdl.RenderFillRect)(ren, &rc); }
-                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
+                for rc in [sdl::Rect { x: cx - s - 1, y: cy - 1, w: 2 * s + 3, h: 3 }, sdl::Rect { x: cx - 1, y: cy - s - 1, w: 3, h: 2 * s + 3 }] { canvas.fill(rc, [0, 0, 0, 255]); }
+                let col = if stylus.down { [255, 90, 90, 255] } else { [255, 230, 80, 255] };
+                for rc in [sdl::Rect { x: cx - s, y: cy, w: 2 * s + 1, h: 1 }, sdl::Rect { x: cx, y: cy - s, w: 1, h: 2 * s + 1 }] { canvas.fill(rc, col); }
             }
             if video.overlay != Overlay::None {
-                if overlay_kind != video.overlay || overlay_tex.is_null() {
-                    if !overlay_tex.is_null() { (sdl.DestroyTexture)(overlay_tex); }
+                if overlay_kind != video.overlay || overlay_tex == 0 {
+                    if overlay_tex != 0 { canvas.destroy(overlay_tex); }
                     let img = menu::overlay_image(video.overlay, w, h, 3);
-                    overlay_tex = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, (w * 3) as i32, (h * 3) as i32);
-                    (sdl.UpdateTexture)(overlay_tex, std::ptr::null(), img.as_ptr() as *const _, (w * 3 * 4) as i32);
-                    (sdl.SetTextureBlendMode)(overlay_tex, sdl::BLENDMODE_BLEND);
-                    (sdl.SetTextureScaleMode)(overlay_tex, sdl::SCALEMODE_LINEAR);
+                    overlay_tex = canvas.texture((w * 3) as i32, (h * 3) as i32);
+                    canvas.update(overlay_tex, &img, (w * 3 * 4) as i32);
                     overlay_kind = video.overlay;
                 }
-                (sdl.RenderCopy)(ren, overlay_tex, std::ptr::null(), &dst as *const sdl::Rect as *const _);
+                canvas.copy(overlay_tex, Some(dst), true, true, false);
             }
             if flash.0 > 0 {
                 // a coloured frame around the picture for a moment: green = state saved, blue = loaded, red = failed
                 flash.0 -= 1;
                 let [r, g, bl] = flash.1;
-                (sdl.SetRenderDrawColor)(ren, r, g, bl, 255);
                 let t = (dst.h / 48).max(2);
                 for rc in [sdl::Rect { x: dst.x, y: dst.y, w: dst.w, h: t }, sdl::Rect { x: dst.x, y: dst.y + dst.h - t, w: dst.w, h: t }, sdl::Rect { x: dst.x, y: dst.y, w: t, h: dst.h }, sdl::Rect { x: dst.x + dst.w - t, y: dst.y, w: t, h: dst.h }] {
-                    (sdl.RenderFillRect)(ren, &rc);
+                    canvas.fill(rc, [r, g, bl, 255]);
                 }
-                (sdl.SetRenderDrawColor)(ren, 0, 0, 0, 255);
             }
             if !paused { if let Some(l) = link.as_mut() { if pad_prev & 0x8000_0000 != 0 { l.send(&net::Msg::Pause(false)); pad_prev &= !0x8000_0000; } } }
             if let Some((text, since)) = ra_session.as_ref().and_then(|r| r.popup.clone()) {
                 if since.elapsed() < Duration::from_secs(4) {
                     let img = menu::banner(out_w as usize, 36, &pause, &format!("Achievement unlocked: {text}"));
-                    let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
-                    (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
-                    (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
-                    let dst = sdl::Rect { x: 0, y: out_h - 36, w: out_w, h: 36 };
-                    (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
-                    (sdl.DestroyTexture)(bt);
+                    let bt = canvas.texture(out_w, 36);
+                    canvas.update(bt, &img, out_w * 4);
+                    canvas.copy(bt, Some(sdl::Rect { x: 0, y: out_h - 36, w: out_w, h: 36 }), false, true, false);
+                    canvas.destroy(bt);
                 } else if let Some(r) = ra_session.as_mut() { r.popup = None; }
             }
             if let Some((text, since)) = notice.clone() {
                 if since.elapsed() < Duration::from_secs(3) {
                     let img = menu::banner(out_w as usize, 36, &pause, &text);
-                    let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
-                    (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
-                    (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
-                    let dst = sdl::Rect { x: 0, y: 0, w: out_w, h: 36 };
-                    (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
-                    (sdl.DestroyTexture)(bt);
+                    let bt = canvas.texture(out_w, 36);
+                    canvas.update(bt, &img, out_w * 4);
+                    canvas.copy(bt, Some(sdl::Rect { x: 0, y: 0, w: out_w, h: 36 }), false, true, false);
+                    canvas.destroy(bt);
                 } else { notice = None; }
             }
             if link.is_some() && !paused && wait_since.map(|t| t.elapsed() > Duration::from_millis(400)).unwrap_or(false) {
                 let text = if remote_paused { "Your friend opened their menu…" } else { "Waiting for your friend…" };
                 let img = menu::banner(out_w as usize, 36, &pause, text);
-                let bt = (sdl.CreateTexture)(ren, sdl::PIXELFORMAT_RGBA32, sdl::TEXTUREACCESS_STREAMING, out_w, 36);
-                (sdl.SetTextureBlendMode)(bt, sdl::BLENDMODE_BLEND);
-                (sdl.UpdateTexture)(bt, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
-                let dst = sdl::Rect { x: 0, y: 0, w: out_w, h: 36 };
-                (sdl.RenderCopy)(ren, bt, std::ptr::null(), &dst as *const sdl::Rect as *const _);
-                (sdl.DestroyTexture)(bt);
+                let bt = canvas.texture(out_w, 36);
+                canvas.update(bt, &img, out_w * 4);
+                canvas.copy(bt, Some(sdl::Rect { x: 0, y: 0, w: out_w, h: 36 }), false, true, false);
+                canvas.destroy(bt);
             }
             if paused {
                 if menu_dirty {
@@ -814,12 +852,12 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     let img = if cheat_page { m.render_cheats(out_w as usize, out_h as usize, &cheats, "CHEATS") }
                         else if buttons_page { m.render_buttons(out_w as usize, out_h as usize, &bmap) }
                         else { m.render(out_w as usize, out_h as usize, &video, has_state(a), (cheats.list.len(), cheats.list.iter().filter(|c| c.on).count()), !bmap.is_default(), &name.to_uppercase()) };
-                    (sdl.UpdateTexture)(menu_tex, std::ptr::null(), img.as_ptr() as *const _, out_w * 4);
+                    canvas.update(menu_tex, &img, out_w * 4);
                     menu_dirty = false;
                 }
-                (sdl.RenderCopy)(ren, menu_tex, std::ptr::null(), std::ptr::null());
+                canvas.copy(menu_tex, None, false, true, false);
             }
-            (sdl.RenderPresent)(ren);
+            canvas.present();
 
             // pacing: by the sound card when there is one, otherwise by the clock
             let ff = (pad_ff || key_ff) && link.is_none();
@@ -849,6 +887,15 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
         saver.flush(core);
         if let Some(l) = link.as_mut() { l.send(&net::Msg::Bye); }
         if let Some(p) = &a.states { if !a.link { write_state(p, "auto", &core.save_state()); } }
+        if a.frames.is_some() {
+            // tests: the window's picture
+            let (pw, ph, px) = canvas.read_back();
+            let n = (pw * ph).max(1) as u64;
+            let (r, g, b) = px.chunks_exact(4).fold((0u64, 0u64, 0u64), |(r, g, b), p| (r + p[0] as u64, g + p[1] as u64, b + p[2] as u64));
+            println!("window {pw}x{ph}, average colour {} {} {}", r / n, g / n, b / n);
+        }
+        if hw.is_some() { libretro::hw_stop(); }
+        drop(canvas);
         (sdl.Quit)();
         println!("played {frame} frames");
     }

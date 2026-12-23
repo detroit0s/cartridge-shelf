@@ -96,6 +96,14 @@ PY
   grep -q "picture 256x192" bench.txt
   grep -E "average colour (2[0-9][0-9]|1[89][0-9]) [0-9] [0-9]$" bench.txt     # red, no green, no blue
   echo "libretro core ok"
+  # the same through a window: SDL's renderer, then the OpenGL canvas (what GPU cores use), under Xvfb
+  if command -v xvfb-run >/dev/null; then
+    for extra in "" "--gl"; do
+      SDL_VIDEODRIVER=x11 xvfb-run -a -s "-screen 0 800x600x24" "$BIN" --system sms --rom red.sms --core "$CORE" --bios "$T" --window --frames 30 $extra | tee win.txt
+      grep -E "window 640x480, average colour (1[5-7][0-9]) [0-9] [0-9]$" win.txt   # red at 2x in a 640x480 window
+    done
+    echo "window and OpenGL canvas ok"
+  fi
 else
   echo "no genesis_plus_gx core on this machine: libretro test skipped"
 fi

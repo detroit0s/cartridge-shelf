@@ -7,6 +7,10 @@
 //! cores that insist on OpenGL (`SET_HW_RENDER`) are refused for now, the rest draw into a buffer
 //! that is converted to RGBA8888 here. Sound is resampled to [`SAMPLE_RATE`].
 //!
+//! GPU rendering (`SET_HW_RENDER`, N64 / PSP / Dreamcast cores): the player opens an OpenGL window
+//! instead of SDL's renderer, makes a framebuffer the core draws into, and composes that texture
+//! like any other; the core's `context_reset` runs once the window is there.
+//!
 //! Save RAM = `RETRO_MEMORY_SAVE_RAM`; states = `retro_serialize`; `peek` / `poke` read and write
 //! `RETRO_MEMORY_SYSTEM_RAM` (the console's work RAM, where RetroAchievements' layouts start for
 //! the consoles listed in [`ra_console`]); cheats go to `retro_cheat_set` in the core's own formats.
@@ -64,6 +68,8 @@ const ENV_GET_MESSAGE_INTERFACE_VERSION: c_uint = 59;
 const ENV_SET_MESSAGE_EXT: c_uint = 60;
 const ENV_SET_CORE_OPTIONS_V2: c_uint = 67;
 const ENV_SET_CORE_OPTIONS_V2_INTL: c_uint = 68;
+const ENV_GET_PREFERRED_HW_RENDER: c_uint = 56;
+const RETRO_HW_FRAME_BUFFER_VALID: *const c_void = usize::MAX as *const c_void;
 const ENV_GET_SAVESTATE_CONTEXT: c_uint = 72;
 const ENV_EXPERIMENTAL: c_uint = 0x10000;
 
@@ -97,6 +103,15 @@ struct CoreOptionsV2 { categories: *const c_void, definitions: *const CoreOption
 struct CoreOptionsIntl { us: *const CoreOptionDefinition, local: *const CoreOptionDefinition }
 #[repr(C)]
 struct CoreOptionsV2Intl { us: *const CoreOptionsV2, local: *const CoreOptionsV2 }
+#[repr(C)]
+struct HwRenderCallback {
+    context_type: c_uint, context_reset: Option<unsafe extern "C" fn()>, get_current_framebuffer: Option<unsafe extern "C" fn() -> usize>,
+    get_proc_address: Option<unsafe extern "C" fn(*const c_char) -> *const c_void>, depth: bool, stencil: bool, bottom_left_origin: bool,
+    version_major: c_uint, version_minor: c_uint, cache_context: bool, context_destroy: Option<unsafe extern "C" fn()>, debug_context: bool,
+}
+/// What a core asked for with SET_HW_RENDER.
+#[derive(Clone, Copy, Debug)]
+pub struct Hw { pub context_type: u32, pub major: u32, pub minor: u32, pub depth: bool, pub stencil: bool, pub bottom_left: bool, pub max_w: u32, pub max_h: u32 }
 
 type EnvFn = unsafe extern "C" fn(c_uint, *mut c_void) -> bool;
 type VideoFn = unsafe extern "C" fn(*const c_void, c_uint, c_uint, usize);
@@ -156,7 +171,11 @@ struct Host {
     vars: Vec<(String, String)>, vars_changed: bool, options_seen: Vec<(String, String)>,
     maps: Vec<(usize, usize, *mut u8)>,                        // (start, len, ptr) of RAM descriptors
     render: bool, shutdown: bool, fast: bool,
+    hw: Option<Hw>, hw_reset: Option<unsafe extern "C" fn()>, hw_destroy: Option<unsafe extern "C" fn()>,
+    hw_fbo: usize, hw_proc: Option<unsafe extern "C" fn(*const c_char) -> *mut c_void>, hw_frame: bool,
 }
+unsafe extern "C" fn hw_fbo_cb() -> usize { host().hw_fbo }
+unsafe extern "C" fn hw_proc_cb(name: *const c_char) -> *const c_void { match host().hw_proc { Some(f) => f(name) as *const c_void, None => std::ptr::null() } }
 static mut HOST: Option<Host> = None;
 #[allow(static_mut_refs)]
 unsafe fn host() -> &'static mut Host { HOST.as_mut().expect("libretro host") }
@@ -179,7 +198,17 @@ unsafe extern "C" fn env_cb(cmd: c_uint, data: *mut c_void) -> bool {
         ENV_GET_LIBRETRO_PATH => { *(data as *mut *const c_char) = h.core_path.as_ptr(); true }
         ENV_SET_PIXEL_FORMAT => { let f = *(data as *const c_uint); if f <= 2 { h.pixel = f; true } else { false } }
         ENV_SET_INPUT_DESCRIPTORS | ENV_SET_SUBSYSTEM_INFO | ENV_SET_CONTROLLER_INFO | ENV_SET_SUPPORT_ACHIEVEMENTS | ENV_SET_SUPPORT_NO_GAME => true,
-        ENV_SET_HW_RENDER => false,       // software rendering only, for now
+        ENV_SET_HW_RENDER => {
+            // OpenGL (ES) only; the player opens a GL window and calls context_reset once it exists
+            let cb = &mut *(data as *mut HwRenderCallback);
+            if !(1..=5).contains(&cb.context_type) { return false; }
+            cb.get_current_framebuffer = Some(hw_fbo_cb);
+            cb.get_proc_address = Some(hw_proc_cb);
+            h.hw = Some(Hw { context_type: cb.context_type, major: cb.version_major, minor: cb.version_minor, depth: cb.depth, stencil: cb.stencil, bottom_left: cb.bottom_left_origin, max_w: 0, max_h: 0 });
+            h.hw_reset = cb.context_reset; h.hw_destroy = cb.context_destroy;
+            true
+        }
+        ENV_GET_PREFERRED_HW_RENDER => { *(data as *mut c_uint) = if cfg!(windows) { 1 } else { 2 }; true }
         ENV_SET_FRAME_TIME_CALLBACK => false,
         ENV_GET_INPUT_DEVICE_CAPABILITIES => { *(data as *mut u64) = (1 << RETRO_DEVICE_JOYPAD) | (1 << RETRO_DEVICE_ANALOG); true }
         ENV_GET_LOG_INTERFACE => false,   // the core prints to stderr instead
@@ -209,7 +238,7 @@ unsafe extern "C" fn env_cb(cmd: c_uint, data: *mut c_void) -> bool {
         ENV_SET_CORE_OPTIONS_V2 => { let mut p = (*(data as *const CoreOptionsV2)).definitions; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
         ENV_SET_CORE_OPTIONS_V2_INTL => { let mut p = (*(*(data as *const CoreOptionsV2Intl)).us).definitions; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
         ENV_SET_CORE_OPTIONS_DISPLAY => true,
-        ENV_SET_SYSTEM_AV_INFO => { let av = &*(data as *const SystemAvInfo); h.core_rate = av.timing.sample_rate; h.w = av.geometry.base_width as usize; h.h = av.geometry.base_height as usize; h.frame.clear(); true }
+        ENV_SET_SYSTEM_AV_INFO => { let av = &*(data as *const SystemAvInfo); h.core_rate = av.timing.sample_rate; h.w = av.geometry.base_width as usize; h.h = av.geometry.base_height as usize; h.frame.clear(); if let Some(hw) = h.hw.as_mut() { hw.max_w = av.geometry.max_width; hw.max_h = av.geometry.max_height; } true }
         ENV_SET_GEOMETRY => { let g = &*(data as *const GameGeometry); h.w = g.base_width as usize; h.h = g.base_height as usize; true }
         ENV_SET_MEMORY_MAPS => {
             let m = &*(data as *const MemoryMap);
@@ -228,6 +257,7 @@ unsafe extern "C" fn video_cb(data: *const c_void, w: c_uint, h: c_uint, pitch: 
     let host = host();
     let (w, h) = (w as usize, h as usize);
     if data.is_null() || w == 0 || h == 0 { return; }   // a duplicate frame: keep the last one
+    if data == RETRO_HW_FRAME_BUFFER_VALID { host.hw_frame = true; host.w = w; host.h = h; return; }   // drawn into our framebuffer
     if !host.render && !host.frame.is_empty() && (host.w, host.h) == (w, h) { return; }
     host.w = w; host.h = h;
     host.frame.resize(w * h * 4, 0);
@@ -312,6 +342,25 @@ pub fn set_analog(lx: f32, ly: f32, rx: f32, ry: f32) {
 }
 #[allow(static_mut_refs)]
 pub fn set_fast(on: bool) { unsafe { if let Some(h) = HOST.as_mut() { h.fast = on; } } }
+/// What the core asked for with SET_HW_RENDER, if it renders with the GPU.
+#[allow(static_mut_refs)]
+pub fn hw() -> Option<Hw> { unsafe { HOST.as_ref().and_then(|h| h.hw) } }
+/// The GL window is up: the framebuffer the core draws into, the function loader, then the
+/// core's context_reset.
+#[allow(static_mut_refs)]
+pub fn hw_start(fbo: u32, get_proc: unsafe extern "C" fn(*const c_char) -> *mut c_void) {
+    unsafe {
+        let Some(h) = HOST.as_mut() else { return };
+        h.hw_fbo = fbo as usize; h.hw_proc = Some(get_proc);
+        if let Some(f) = h.hw_reset { f(); }
+    }
+}
+/// A new framebuffer (the picture grew).
+#[allow(static_mut_refs)]
+pub fn hw_set_fbo(fbo: u32) { unsafe { if let Some(h) = HOST.as_mut() { h.hw_fbo = fbo as usize; } } }
+/// Before the GL context goes: the core's context_destroy.
+#[allow(static_mut_refs)]
+pub fn hw_stop() { unsafe { if let Some(h) = HOST.as_mut() { if let Some(f) = h.hw_destroy { f(); } h.hw_destroy = None; } } }
 /// The core asked to stop (a game's own exit).
 #[allow(static_mut_refs)]
 pub fn wants_quit() -> bool { unsafe { HOST.as_ref().map(|h| h.shutdown).unwrap_or(false) } }
@@ -395,6 +444,7 @@ impl Libretro {
                 frame: vec![], w: 0, h: 0, pixel: 0, audio: Vec::with_capacity(8192), core_rate: 44100.0, resample_pos: 0.0, last: (0.0, 0.0),
                 buttons: 0, analog: [0; 4], system_dir: cs(system_dir), save_dir: cs(save_dir), core_path: cs(core),
                 vars: options(core, system), vars_changed: false, options_seen: vec![], maps: vec![], render: true, shutdown: false, fast: false,
+                hw: None, hw_reset: None, hw_destroy: None, hw_fbo: 0, hw_proc: None, hw_frame: false,
             });
             (api.retro_set_environment)(env_cb);
             (api.retro_set_video_refresh)(video_cb);
@@ -417,6 +467,7 @@ impl Libretro {
             let h = host();
             h.core_rate = av.timing.sample_rate;
             h.w = av.geometry.base_width as usize; h.h = av.geometry.base_height as usize;
+            if let Some(hw) = h.hw.as_mut() { hw.max_w = av.geometry.max_width.max(av.geometry.base_width); hw.max_h = av.geometry.max_height.max(av.geometry.base_height); eprintln!("the core renders with the GPU: {hw:?}"); }
             h.frame = vec![0; h.w.max(1) * h.h.max(1) * 4];
             (api.retro_set_controller_port_device)(0, RETRO_DEVICE_JOYPAD);
             (api.retro_set_controller_port_device)(1, RETRO_DEVICE_JOYPAD);
