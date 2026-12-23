@@ -411,11 +411,27 @@ pub fn find_core(dir: &Path, system: &str) -> Option<PathBuf> {
 }
 /// Core options for a core: `<core>.opt` next to it (`key=value` lines), on top of our defaults.
 fn options(core: &Path, system: &str) -> Vec<(String, String)> {
+    // speed first on a 1.5 GHz A53: dynarecs on, native resolutions, automatic frame skip, the
+    // expensive accuracy options off; a <core>.opt file next to the core changes any of them
     let mut v: Vec<(String, String)> = match system {
-        "psx" => vec![("pcsx_rearmed_show_bios_bootlogo", "disabled"), ("pcsx_rearmed_neon_enhancement_enable", "disabled"), ("pcsx_rearmed_drc", "enabled"), ("pcsx_rearmed_duping_enable", "enabled")],
-        "snes" => vec![("snes9x_2010_overclock", "disabled"), ("snes9x_overclock_superfx", "100%")],
-        "md" | "sms" | "gg" | "segacd" => vec![("genesis_plus_gx_system_hw", "auto"), ("genesis_plus_gx_region_detect", "auto")],
-        "n64" => vec![("mupen64plus-43screensize", "320x240"), ("mupen64plus-cpucore", "dynamic_recompiler")],
+        "psx" => vec![("pcsx_rearmed_show_bios_bootlogo", "disabled"), ("pcsx_rearmed_neon_enhancement_enable", "disabled"), ("pcsx_rearmed_neon_enhancement_no_main", "enabled"),
+                      ("pcsx_rearmed_drc", "enabled"), ("pcsx_rearmed_duping_enable", "enabled"), ("pcsx_rearmed_gpu_thread_rendering", "async"),
+                      ("pcsx_rearmed_frameskip_type", "auto"), ("pcsx_rearmed_frameskip_threshold", "33"), ("pcsx_rearmed_spu_reverb", "enabled"), ("pcsx_rearmed_spu_interpolation", "simple"),
+                      ("pcsx_rearmed_dithering", "disabled"), ("pcsx_rearmed_psxclock", "57")],
+        "snes" => vec![("snes9x_2010_overclock", "disabled"), ("snes9x_overclock_superfx", "100%"), ("snes9x_up_down_allowed", "disabled")],
+        "md" | "sms" | "gg" | "segacd" => vec![("genesis_plus_gx_system_hw", "auto"), ("genesis_plus_gx_region_detect", "auto"), ("genesis_plus_gx_frameskip", "auto"), ("genesis_plus_gx_frameskip_threshold", "33")],
+        "32x" => vec![("picodrive_frameskip", "auto"), ("picodrive_frameskip_threshold", "33"), ("picodrive_drc", "enabled")],
+        "neogeo" | "arcade" => vec![("fbneo-frameskip-type", "Auto"), ("fbneo-frameskip-threshold", "33"), ("fbneo-cpu-speed-adjust", "100"), ("fbneo-vertical-mode", "disabled"), ("fbneo-allow-depth-32", "disabled"), ("fbneo-samplerate", "44100"), ("fbneo-sample-interpolation", "2-point 1st order"), ("fbneo-fm-interpolation", "disabled")],
+        "n64" => vec![("mupen64plus-43screensize", "320x240"), ("mupen64plus-169screensize", "640x360"), ("mupen64plus-cpucore", "dynamic_recompiler"), ("mupen64plus-rdp-plugin", "gliden64"), ("mupen64plus-rsp-plugin", "hle"),
+                      ("mupen64plus-ThreadedRenderer", "True"), ("mupen64plus-Framerate", "Fullspeed"), ("mupen64plus-BilinearMode", "standard"), ("mupen64plus-EnableFBEmulation", "False"),
+                      ("mupen64plus-EnableCopyColorToRDRAM", "Off"), ("mupen64plus-EnableCopyDepthToRDRAM", "Off"), ("mupen64plus-EnableLegacyBlending", "True"), ("mupen64plus-EnableFragmentDepthWrite", "False"),
+                      ("mupen64plus-EnableHWLighting", "False"), ("mupen64plus-EnableNativeResTexrects", "Disabled"), ("mupen64plus-MaxTxCacheSize", "4000"), ("mupen64plus-EnableOverscan", "Disabled"), ("mupen64plus-astick-deadzone", "15")],
+        "psp" => vec![("ppsspp_internal_resolution", "480x272"), ("ppsspp_cpu_core", "JIT"), ("ppsspp_frameskip", "1"), ("ppsspp_frameskiptype", "Number of frames"), ("ppsspp_auto_frameskip", "enabled"),
+                      ("ppsspp_skip_buffer_effects", "enabled"), ("ppsspp_skip_gpu_readbacks", "enabled"), ("ppsspp_lazy_texture_caching", "enabled"), ("ppsspp_software_skinning", "enabled"), ("ppsspp_gpu_hardware_transform", "enabled"),
+                      ("ppsspp_vertex_cache", "enabled"), ("ppsspp_lower_resolution_for_effects", "aggressive"), ("ppsspp_texture_filtering", "auto"), ("ppsspp_texture_anisotropic_filtering", "off"), ("ppsspp_texture_scaling_level", "off"),
+                      ("ppsspp_spline_quality", "low"), ("ppsspp_fast_memory", "enabled"), ("ppsspp_ignore_bad_memory_access", "enabled"), ("ppsspp_io_timing_method", "Fast"), ("ppsspp_rendering_mode", "buffered")],
+        "dc" => vec![("reicast_internal_resolution", "640x480"), ("reicast_threaded_rendering", "enabled"), ("reicast_synchronous_rendering", "disabled"), ("reicast_frame_skipping", "auto"), ("reicast_alpha_sorting", "per-strip (fast, least accurate)"),
+                     ("reicast_anisotropic_filtering", "off"), ("reicast_texupscale", "off"), ("reicast_div_matching", "auto"), ("reicast_delay_frame_swapping", "disabled")],
         _ => vec![],
     }.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     if let Ok(t) = std::fs::read_to_string(core.with_extension("opt")) {

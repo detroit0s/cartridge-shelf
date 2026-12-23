@@ -309,6 +309,7 @@ fn main() {
         let px = (w * h).max(1) as u64;
         let (r, g, b) = fb.chunks_exact(4).fold((0u64, 0u64, 0u64), |(r, g, b), p| (r + p[0] as u64, g + p[1] as u64, b + p[2] as u64));
         println!("picture {w}x{h}, average colour {} {} {}", r / px, g / px, b / px);
+        if std::env::var_os("CARTRIDGE_DEBUG").is_some() { println!("{}", core.debug().lines().take(3).collect::<Vec<_>>().join("\n")); }
         return;
     }
 
@@ -437,6 +438,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     if cheats.any_on() && ra_session.is_some() { eprintln!("cheats are on: achievements paused for this session"); ra_session = None; }
     let mut rewind = Rewind::new();
     let mut rewinding = false;
+    let mut skipped = 0u32;   // frames drawn nothing in a row (frame skip)
     let mut cheat_page = false;
     let mut buttons_page = false;
     let mut key_rw = false;
@@ -737,8 +739,13 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     if dev != 0 { (sdl.ClearQueuedAudio)(dev); started = false; }
                     flash = (2, [120, 90, 255]);
                 } else {
+                // frame skip: when the sound queue has run below one frame we are late; skip drawing
+                // (never emulating) for up to two frames in a row to catch up
+                let behind = video.skip && dev != 0 && started && (sdl.GetQueuedAudioSize)(dev) < frame_bytes;
+                let skip_now = behind && skipped < 2;
+                skipped = if skip_now { skipped + 1 } else { 0 };
                 for i in 0..if ff { 4 } else { 1 } {
-                    core.set_render(!ff || i == 3);
+                    core.set_render((!ff || i == 3) && !skip_now);
                     core.run_frame();
                     cheats.frame(core);
                     if let Some(r) = ra_session.as_mut() { r.frame(core); }

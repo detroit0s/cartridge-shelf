@@ -53,6 +53,7 @@ Over SSH (`authorized_keys` on the card, then `ssh root@<address shown in MENU â
 systemctl status cartridge-shelf cartridge-kiosk cartridge-tune cartridge-chime
 journalctl -u cartridge-shelf -u cartridge-kiosk -b --no-pager | tail -100
 /opt/cartridge-shelf/cartridge-play --rom "/path/to/game.gb" --bench 600   # frames per second
+/opt/cartridge-shelf/emu-bench            # our four cores on sample programs: the real speed of this chip
 ```
 
 Services: `cartridge-firstboot` (grow storage, Wi-Fi and SSH keys from the card, runs once),

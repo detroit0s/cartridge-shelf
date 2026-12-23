@@ -78,6 +78,8 @@ mkdir -p "$ROOT/opt/cartridge-shelf/models"
 install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
 # the native game player (our cores full screen); the backend uses it when it is there
 [ -n "$PLAYER" ] && install -m 755 "$PLAYER" "$ROOT/opt/cartridge-shelf/cartridge-play"
+# the speed tool: emu-bench over SSH says how fast our cores run on the console itself
+[ -f "$REPO/cores/target/aarch64-unknown-linux-gnu/release/emu-bench" ] && install -m 755 "$REPO/cores/target/aarch64-unknown-linux-gnu/release/emu-bench" "$ROOT/opt/cartridge-shelf/emu-bench"
 # libretro cores for the other consoles: Debian's packages, plus the ones built by the
 # "Libretro cores" workflow (CORES = a folder of *_libretro.so)
 mkdir -p "$ROOT/opt/cartridge-shelf/cores"

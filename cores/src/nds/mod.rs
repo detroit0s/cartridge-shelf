@@ -179,7 +179,7 @@ impl Mem {
             return u32::from_le_bytes([m[o], m[o + 1], m[o + 2], m[o + 3]]);
         }
         match a >> 24 {
-            0x02 => { let o = (a & 0x3FFFFF) as usize; u32::from_le_bytes([self.main[o], self.main[o + 1], self.main[o + 2], self.main[o + 3]]) }
+            0x02 => { let o = (a & 0x3FFFFC) as usize; u32::from_le_bytes(self.main[o..o + 4].try_into().unwrap()) }
             0x04 => self.io9_read(a, 4),
             _ => self.r16_9(a) as u32 | (self.r16_9(a + 2) as u32) << 16,
         }
@@ -259,7 +259,7 @@ impl Mem {
     }
     pub fn r32_7(&mut self, a: u32) -> u32 {
         match a >> 24 {
-            0x02 => { let o = (a & 0x3FFFFF) as usize; u32::from_le_bytes([self.main[o], self.main[o + 1], self.main[o + 2], self.main[o + 3]]) }
+            0x02 => { let o = (a & 0x3FFFFC) as usize; u32::from_le_bytes(self.main[o..o + 4].try_into().unwrap()) }
             0x03 => {
                 let (sw, o) = self.wram7_ptr(a).unwrap();
                 let m = if sw { &self.swram } else { &self.wram7 };
@@ -460,9 +460,11 @@ impl Nds {
         let target = self.m.time + cycles as u64;
         while self.m.time < target {
             let slice = ((target - self.m.time) as u32).min(32);
+            #[cfg(not(target_arch = "wasm32"))]
+            let t0 = std::time::Instant::now();
             // ARM9: 2 cycles per 33 MHz cycle, ~2 cycles per instruction on average
             let mut budget = slice as i32 * 2;
-            while budget > 0 {
+            {
                 let m = &mut *self.m;
                 if m.s9.pending() {
                     m.s9.halt = false;
@@ -471,6 +473,9 @@ impl Nds {
                         self.cpu9.irq(vec);
                     }
                 }
+            }
+            while budget > 0 {
+                let m = &mut *self.m;
                 if m.s9.halt { break; }
                 if m.trace9.is_some() && !m.trace7 {
                     let pc = self.cpu9.r[15];
@@ -485,13 +490,18 @@ impl Nds {
                 budget -= (c * 2) as i32;
                 if m.halt9_req { m.halt9_req = false; m.s9.halt = true; }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            let t1 = std::time::Instant::now();
             let mut budget = slice as i32;
-            while budget > 0 {
+            {
                 let m = &mut *self.m;
                 if m.s7.pending() {
                     m.s7.halt = false;
                     if m.s7.ime { self.cpu7.irq(0); }
                 }
+            }
+            while budget > 0 {
+                let m = &mut *self.m;
                 if m.s7.halt { break; }
                 if m.trace7 {
                     let pc = self.cpu7.r[15];
@@ -506,6 +516,8 @@ impl Nds {
                 self.n7 += 1;
                 budget -= c as i32;
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            { let t2 = std::time::Instant::now(); self.prof[0] += (t1 - t0).as_secs_f64(); self.prof[2] += (t2 - t1).as_secs_f64(); }
             if self.m.gx.irq_mode() != 0 { self.m.s9.if_ |= 1 << 21; }
             self.m.time += slice as u64;
             self.m.timers_step(slice);
@@ -606,7 +618,7 @@ impl Core for Nds {
     fn set_time(&mut self, secs: f64) { self.m.rtc.base = secs; self.m.rtc.elapsed = 0.0; }
     fn rom_region(&self) -> (usize, usize) { (self.m.card.rom.as_ptr() as usize, self.m.card.rom.len()) }
     fn debug(&self) -> String {
-        let mut s = format!("instructions per frame: arm9 {} arm7 {}  time: 2D+capture {:.2}s  3D raster {:.2}s\n", self.n9 / self.frames.max(1), self.n7 / self.frames.max(1), self.prof[1], self.m.gx.prof_3d);
+        let mut s = format!("instructions per frame: arm9 {} arm7 {}  time: arm9 {:.2}s arm7 {:.2}s 2D+capture {:.2}s 3D raster {:.2}s\n", self.n9 / self.frames.max(1), self.n7 / self.frames.max(1), self.prof[0], self.prof[2], self.prof[1], self.m.gx.prof_3d);
         s += &format!(
             "arm9 pc={:08X} cpsr={:08X} halt={} ie={:08X} if={:08X} ime={}\narm7 pc={:08X} cpsr={:08X} halt={} ie={:08X} if={:08X} ime={}\npowcnt={:04X} dispcnt={:08X} vram={:02X?}\nr9=",
             self.cpu9.r[15], self.cpu9.cpsr, self.m.s9.halt, self.m.s9.ie, self.m.s9.if_, self.m.s9.ime,

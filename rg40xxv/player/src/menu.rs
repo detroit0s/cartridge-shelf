@@ -10,12 +10,13 @@ pub enum Scaling { Pixel, Fit, Stretch }
 pub enum Overlay { None, Scanlines, Grid }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Video { pub scaling: Scaling, pub smooth: bool, pub overlay: Overlay }
+pub struct Video { pub scaling: Scaling, pub smooth: bool, pub overlay: Overlay, pub skip: bool }
 
 impl Video {
     pub fn default_for(system: &str) -> Video {
         // the DS's two stacked screens (256 x 384) only fit a 480-line screen once: "fit" gives 1.25x
-        Video { scaling: if system == "nds" { Scaling::Fit } else { Scaling::Pixel }, smooth: matches!(system, "gba" | "nds"), overlay: Overlay::None }
+        // frame skip (drop drawing, never emulation, when the sound runs late): on for the systems that may not keep up
+        Video { scaling: if system == "nds" { Scaling::Fit } else { Scaling::Pixel }, smooth: matches!(system, "gba" | "nds"), overlay: Overlay::None, skip: !matches!(system, "gb" | "gbc" | "nes") }
     }
     pub fn load(prefix: &Path, system: &str) -> Video {
         let mut v = Video::default_for(system);
@@ -26,6 +27,7 @@ impl Video {
                     Some(("scaling", "fit")) => v.scaling = Scaling::Fit, Some(("scaling", "stretch")) => v.scaling = Scaling::Stretch, Some(("scaling", _)) => v.scaling = Scaling::Pixel,
                     Some(("smooth", x)) => v.smooth = x == "1",
                     Some(("overlay", "scanlines")) => v.overlay = Overlay::Scanlines, Some(("overlay", "grid")) => v.overlay = Overlay::Grid, Some(("overlay", _)) => v.overlay = Overlay::None,
+                    Some(("skip", x)) => v.skip = x == "1",
                     _ => {}
                 }
             }
@@ -35,17 +37,17 @@ impl Video {
     pub fn save(&self, prefix: &Path) {
         let mut p = prefix.as_os_str().to_owned(); p.push(".video");
         if let Some(d) = Path::new(&p).parent() { let _ = std::fs::create_dir_all(d); }
-        let t = format!("scaling={}\nsmooth={}\noverlay={}\n",
+        let t = format!("scaling={}\nsmooth={}\noverlay={}\nskip={}\n",
             match self.scaling { Scaling::Pixel => "pixel", Scaling::Fit => "fit", Scaling::Stretch => "stretch" },
             self.smooth as u8,
-            match self.overlay { Overlay::None => "none", Overlay::Scanlines => "scanlines", Overlay::Grid => "grid" });
+            match self.overlay { Overlay::None => "none", Overlay::Scanlines => "scanlines", Overlay::Grid => "grid" }, self.skip as u8);
         let _ = std::fs::write(p, t);
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Item { Resume, SaveState, LoadState, Cheats, Buttons, Screenshot, Scaling, Smooth, Overlay, Quit }
-pub const ITEMS: [Item; 10] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Buttons, Item::Screenshot, Item::Scaling, Item::Smooth, Item::Overlay, Item::Quit];
+pub enum Item { Resume, SaveState, LoadState, Cheats, Buttons, Screenshot, Scaling, Smooth, Overlay, Skip, Quit }
+pub const ITEMS: [Item; 11] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Buttons, Item::Screenshot, Item::Scaling, Item::Smooth, Item::Overlay, Item::Skip, Item::Quit];
 
 pub struct Menu { pub sel: usize, pub font: Option<fontdue::Font>, pub pix: Option<fontdue::Font> }
 
@@ -79,6 +81,7 @@ impl Menu {
             Item::Scaling => ("Scaling".into(), match v.scaling { Scaling::Pixel => "pixel-perfect", Scaling::Fit => "fit screen", Scaling::Stretch => "stretch" }.into()),
             Item::Smooth => ("Filter".into(), if v.smooth { "smooth" } else { "sharp" }.into()),
             Item::Overlay => ("Overlay".into(), match v.overlay { Overlay::None => "none", Overlay::Scanlines => "scanlines", Overlay::Grid => "LCD grid" }.into()),
+            Item::Skip => ("Frame skip".into(), if v.skip { "auto, when behind" } else { "off" }.into()),
             Item::Quit => ("Quit to the shelf".into(), String::new()),
         }).collect()
     }
@@ -88,6 +91,7 @@ impl Menu {
         match ITEMS[self.sel] {
             Item::Scaling => v.scaling = match (v.scaling, d > 0) { (Scaling::Pixel, true) | (Scaling::Stretch, false) => Scaling::Fit, (Scaling::Fit, true) | (Scaling::Pixel, false) => Scaling::Stretch, _ => Scaling::Pixel },
             Item::Smooth => v.smooth = !v.smooth,
+            Item::Skip => v.skip = !v.skip,
             Item::Overlay => v.overlay = match (v.overlay, d > 0) { (Overlay::None, true) | (Overlay::Grid, false) => Overlay::Scanlines, (Overlay::Scanlines, true) | (Overlay::None, false) => Overlay::Grid, _ => Overlay::None },
             _ => {}
         }

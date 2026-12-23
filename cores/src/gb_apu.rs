@@ -339,7 +339,7 @@ impl Apu {
         // run in small chunks so channel timers and sample points stay close together
         let mut left = cycles as i32;
         while left > 0 {
-            let chunk = left.min(4);
+            let chunk = left.min(16);
             left -= chunk;
             if self.power {
                 self.seq_timer -= chunk;

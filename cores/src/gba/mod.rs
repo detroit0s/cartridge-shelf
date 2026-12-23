@@ -47,6 +47,8 @@ pub struct Gba {
     halted: bool,
     swi_wait: bool,
     wait: u32,
+    /// wait states from WAITCNT, kept up to date on writes: ROM 16-bit, ROM 32-bit, save RAM, code 16, code 32
+    wc: [u32; 5],
     // ---- memory
     bios: Vec<u8>,
     ewram: Vec<u8>,
@@ -120,6 +122,7 @@ impl Gba {
             oam: vec![0; 0x400],
             rom,
             save,
+            wc: [5, 8, 5, 3, 6],
             line_cycle: 0,
             vcount: 0,
             hblank_done: false,
@@ -195,14 +198,17 @@ impl Gba {
         match a >> 24 {
             0x02 => if wide { 6 } else { 3 },
             0x05 | 0x06 => if wide { 2 } else { 1 },
-            0x08..=0x0D => {
-                let wc = self.io16(0x204);
-                let n = [5, 4, 3, 9][((wc >> 2) & 3) as usize];
-                if wide { n + if wc & 0x10 != 0 { 2 } else { 3 } } else { n }
-            }
-            0x0E | 0x0F => 1 + [4, 3, 2, 8][(self.io16(0x204) & 3) as usize],
+            0x08..=0x0D => if wide { self.wc[1] } else { self.wc[0] },
+            0x0E | 0x0F => self.wc[2],
             _ => 1,
         }
+    }
+    /// WAITCNT changed: the costs of ROM and save accesses and of code fetches.
+    fn update_wc(&mut self) {
+        let wc = self.io16(0x204);
+        let n = [5, 4, 3, 9][((wc >> 2) & 3) as usize];
+        let s = if wc & 0x4000 != 0 { 1 } else { 1 + if wc & 0x10 != 0 { 1 } else { 2 } };
+        self.wc = [n, n + if wc & 0x10 != 0 { 2 } else { 3 }, 1 + [4, 3, 2, 8][(wc & 3) as usize], s, s * 2];
     }
 
     pub(crate) fn read8(&mut self, a: u32) -> u8 {
@@ -285,11 +291,7 @@ impl Gba {
     }
     pub(crate) fn code_cost(&self, pc: u32, thumb: bool) -> u32 {
         match pc >> 24 {
-            0x08..=0x0D => {
-                let wc = self.io16(0x204);
-                let s = if wc & 0x4000 != 0 { 1 } else { 1 + if wc & 0x10 != 0 { 1 } else { 2 } };
-                if thumb { s } else { s * 2 }
-            }
+            0x08..=0x0D => if thumb { self.wc[3] } else { self.wc[4] },
             0x02 => if thumb { 3 } else { 6 },
             _ => 1,
         }
@@ -396,6 +398,7 @@ impl Gba {
         if o >= 0x400 {
             return;
         }
+        if o == 0x204 || o == 0x205 { self.io[o] = v; self.update_wc(); return; }
         match o {
             0x004 => self.io[4] = (self.io[4] & 7) | (v & 0xF8),
             0x006 | 0x007 | 0x130 | 0x131 => {}
@@ -542,6 +545,7 @@ impl Gba {
 
     // ===================================================================== timers + sound FIFO
     fn timers_step(&mut self, cycles: u32) {
+        if (self.io[0x102] | self.io[0x106] | self.io[0x10A] | self.io[0x10E]) & 0x80 == 0 { return; }
         for i in 0..4 {
             let ctl = self.io[0x102 + i * 4];
             if ctl & 0x80 == 0 || (i > 0 && ctl & 4 != 0) {

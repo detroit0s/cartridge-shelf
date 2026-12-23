@@ -33,6 +33,9 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: write
+    env:
+      # the console's cores: tune the arm64 code for them (x86 test builds are untouched)
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS: -C target-cpu=cortex-a53
     steps:
       - uses: actions/checkout@v4
 
@@ -69,12 +72,13 @@ jobs:
           cargo build --release --target aarch64-unknown-linux-gnu
           file target/aarch64-unknown-linux-gnu/release/cartridge-shelf
 
-      - name: Native player (arm64)
+      - name: Native player and the speed tool (arm64)
         working-directory: rg40xxv/player
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
         run: |
           cargo build --release --target aarch64-unknown-linux-gnu
+          (cd ../../cores && cargo build --release --target aarch64-unknown-linux-gnu --bin emu-bench)
           file target/aarch64-unknown-linux-gnu/release/cartridge-play
 
       - name: Native shelf test (x86, software OpenGL under Xvfb, renders a frame against the backend)

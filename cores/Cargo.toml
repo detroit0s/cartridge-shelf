@@ -15,6 +15,10 @@ std = []
 name = "emu-run"
 required-features = ["std"]
 
+[[bin]]
+name = "emu-bench"
+required-features = ["std"]
+
 [profile.release]
 opt-level = 3
 lto = true

@@ -33,6 +33,8 @@ pub mod state;
 pub mod cheat;
 pub mod patch;
 #[cfg(feature = "std")]
+pub mod samples;
+#[cfg(feature = "std")]
 pub mod nds;   // DS stays PC/web only
 
 /// Buttons, as a bit mask shared by every core.

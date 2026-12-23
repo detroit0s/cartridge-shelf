@@ -63,6 +63,18 @@ if [ "$gles_ok" = 1 ]; then
     echo "ppsspp FAILED" | tee -a "$OUT/BUILT.txt"; tail -40 ppsspp-cmake.log ppsspp-build.log 2>/dev/null || true
   fi
   rm -rf ppsspp
+  # Dreamcast: flycast, CMake as well (its own deps come with it)
+  echo "=== flycast"; t=$SECONDS
+  if git clone --depth 1 --recursive -q https://github.com/flyinghead/flycast flycast \
+     && cmake -S flycast -B flycast/build -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSE_GLES2=ON -DUSE_VULKAN=OFF -DUSE_HOST_LIBZIP=OFF -DUSE_HOST_GLSLANG=OFF \
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ > flycast-cmake.log 2>&1 \
+     && cmake --build flycast/build -j"$J" > flycast-build.log 2>&1; then
+    so=$(find flycast/build -name 'flycast_libretro.so' | head -1)
+    aarch64-linux-gnu-strip "$so" && cp "$so" "$OUT/" && echo "flycast ok ($((SECONDS - t)) s, $(du -h "$so" | cut -f1))" | tee -a "$OUT/BUILT.txt"
+  else
+    echo "flycast FAILED" | tee -a "$OUT/BUILT.txt"; tail -40 flycast-cmake.log flycast-build.log 2>/dev/null || true
+  fi
+  rm -rf flycast
 else
   echo "no arm64 GLES development files: mupen64plus_next and ppsspp skipped" | tee -a "$OUT/BUILT.txt"
 fi

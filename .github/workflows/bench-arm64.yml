@@ -1,0 +1,54 @@
+# How fast our cores and the native player run on ARM, before the console is here: the same code
+# the card image gets (arm64, tuned for the Cortex-A53), on GitHub's arm64 runner. Those are
+# Neoverse cores at about 3 GHz; the console's A53 at 1.5 GHz is roughly 5 to 6 times slower per
+# core on this kind of code, so divide. An x86 run is printed next to it for reference.
+name: Speed on ARM
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [rg40xxv-os]
+    paths: [cores/**, rg40xxv/player/**, .github/workflows/bench-arm64.yml]
+
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    env:
+      RUSTFLAGS: -C target-cpu=cortex-a53
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup update stable
+      - name: Our cores (arm64, A53 code)
+        run: |
+          cd cores && cargo build --release --bin emu-bench
+          echo "## Our cores on the arm64 runner (A53 code)" >> "$GITHUB_STEP_SUMMARY"
+          ./target/release/emu-bench 600 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo >> "$GITHUB_STEP_SUMMARY"; echo "The console's A53 at 1.5 GHz: about a fifth of these numbers." >> "$GITHUB_STEP_SUMMARY"
+      - name: The native player with a libretro core (Master System, arm64)
+        run: |
+          sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0 libretro-genesisplusgx python3
+          (cd rg40xxv/player && cargo build --release)
+          python3 - <<'PY'
+          rom = bytearray(0x8000)
+          code = bytes([0xF3, 0xED, 0x56, 0x31, 0xF0, 0xDF, 0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0xC0, 0xD3, 0xBF, 0x06, 0x20, 0x3E, 0x03, 0xD3, 0xBE, 0x10, 0xFC,
+                        0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0x87, 0xD3, 0xBF, 0x3E, 0x40, 0xD3, 0xBF, 0x3E, 0x81, 0xD3, 0xBF, 0x18, 0xFE])
+          rom[0:len(code)] = code; rom[0x7FF0:0x7FF8] = b"TMR SEGA"; rom[0x7FFF] = 0x4C
+          open("red.sms", "wb").write(rom)
+          PY
+          CORE=$(ls /usr/lib/*/libretro/genesis_plus_gx_libretro.so | head -1)
+          echo "## genesis_plus_gx through the player (arm64)" >> "$GITHUB_STEP_SUMMARY"
+          rg40xxv/player/target/release/cartridge-play --system sms --rom red.sms --core "$CORE" --bios /tmp --bench 600 | tee -a "$GITHUB_STEP_SUMMARY"
+
+  x86:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Our cores (x86, for reference)
+        run: |
+          rustup update stable
+          cd cores && cargo build --release --bin emu-bench
+          echo "## Our cores on the x86 runner (reference)" >> "$GITHUB_STEP_SUMMARY"
+          ./target/release/emu-bench 600 | tee -a "$GITHUB_STEP_SUMMARY"
