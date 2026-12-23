@@ -36,3 +36,15 @@ fn round_trip(system: &str, rom: Vec<u8>) {
 #[test] fn gba() { round_trip("gba", samples::gba()); }
 
 #[test] fn nds() { round_trip("nds", samples::nds()); }
+/// The 3D engine (rasterised on another core): the triangle must show, and states stay exact.
+#[test] fn nds_3d() {
+    let mut core = create("nds", samples::nds_3d()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..8 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    let fb = core.framebuffer();
+    let green = fb.chunks_exact(4).filter(|p| p[1] > 150 && p[0] < 100 && p[2] < 100).count();
+    let blue = fb.chunks_exact(4).filter(|p| p[2] > 150 && p[1] < 100).count();
+    assert!(green > 2000, "the triangle is not there: {green} green, {blue} blue pixels; {}", core.debug().lines().take(4).collect::<Vec<_>>().join(" | "));
+    assert!(blue > 10000, "the clear colour is not there: {blue} blue pixels");
+    round_trip("nds", samples::nds_3d());
+}

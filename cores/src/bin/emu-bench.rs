@@ -13,17 +13,18 @@ fn main() {
     let only: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     let mut audio = Vec::new();
     let mut rows = vec![];
-    for (system, rom) in samples::all() {
-        if !only.is_empty() && !only.contains(&system) { continue; }
+    for (label, system, rom) in samples::all() {
+        if !only.is_empty() && !only.contains(&label) { continue; }
         let Some(mut core) = create(system, rom) else { continue };
-        let n = if system == "nds" { frames / 2 } else { frames };
+        let system = label;
+        let n = if system.starts_with("nds") { frames / 2 } else { frames };
         for _ in 0..30 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }   // warm up
         let t = Instant::now();
         for _ in 0..n { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
         let s = t.elapsed().as_secs_f64();
         let fps = n as f64 / s;
         let pct = 100.0 * fps / core.fps();
-        println!("{system:4} {n:5} frames in {s:6.2} s = {fps:7.1} fps = {pct:5.0}% of the real console");
+        println!("{system:5} {n:5} frames in {s:6.2} s = {fps:7.1} fps = {pct:5.0}% of the real console");
         rows.push((system, pct));
     }
     let line: Vec<String> = rows.iter().map(|(s, p)| format!("{s} {p:.0}%")).collect();

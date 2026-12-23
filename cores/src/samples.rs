@@ -62,7 +62,55 @@ pub fn nds() -> Vec<u8> {
     rom
 }
 
-/// (system, sample) for every core.
-pub fn all() -> Vec<(&'static str, Vec<u8>)> {
-    vec![("gb", gb()), ("nes", nes()), ("gba", gba()), ("nds", nds())]
+/// DS with its 3D engine: every frame a green triangle is drawn on a blue clear colour and the
+/// buffers are swapped, so the rasteriser works each frame (the sample above never touches it).
+pub fn nds_3d() -> Vec<u8> {
+    let mut rom = nds();
+    // a few ARM instructions, assembled here; `ldr` takes the literal's index, patched at the end
+    struct Asm { code: Vec<u32>, fix: Vec<(usize, usize)> }
+    impl Asm {
+        fn at(&self) -> usize { self.code.len() }
+        fn mov(&mut self, rd: u32, imm: u32, rot: u32) { self.code.push(0xE3A0_0000 | rd << 12 | rot << 8 | imm); }
+        fn ldr(&mut self, rd: u32, lit: usize) { self.fix.push((self.code.len(), lit)); self.code.push(0xE59F_0000 | rd << 12); }
+        fn str(&mut self, rs: u32, off: u32) { self.code.push(0xE580_0000 | rs << 12 | off); }            // str rs, [r0, #off]
+        fn ldrh(&mut self, rd: u32, off: u32) { self.code.push(0xE1D0_00B0 | rd << 12 | ((off >> 4) & 0xF) << 8 | (off & 0xF)); }   // offsets up to 255
+        fn cmp(&mut self, rn: u32, imm: u32) { self.code.push(0xE350_0000 | rn << 16 | imm); }
+        fn b(&mut self, cond: u32, to: usize) { let from = self.code.len(); self.code.push(cond << 28 | 0x0A00_0000 | ((to as i32 - from as i32 - 2) as u32 & 0xFF_FFFF)); }
+        fn finish(mut self, lits: &[u32]) -> Vec<u32> {
+            let n = self.code.len();
+            for (i, lit) in self.fix { self.code[i] |= ((n + lit - i - 2) * 4) as u32; }
+            self.code.extend_from_slice(lits);
+            self.code
+        }
+    }
+    let lits: [u32; 10] = [0x0001_0108, 0x800F, 0x001F_7C00, 0xBFFF_0000, 0x001F_00C0, 0x03E0, 0xF800_F800, 0xF800_0800, 0x0800_0000, 0x7FFF];
+    let mut a = Asm { code: vec![], fix: vec![] };
+    a.mov(0, 1, 3);                                        // r0 = 0x04000000
+    a.ldr(1, 0); a.str(1, 0x000);                          // DISPCNT: mode 0, BG0 = 3D, BG0 on, display on
+    a.ldr(1, 1); a.str(1, 0x304);                          // POWCNT1: LCDs, 2D engine A, 3D rendering and geometry
+    a.ldr(1, 2); a.str(1, 0x350);                          // CLEAR_COLOR: blue, opaque
+    a.ldr(1, 9); a.str(1, 0x354);                          // CLEAR_DEPTH: 0x7FFF, the far plane (and no clear-image offset)
+    a.ldr(1, 3); a.str(1, 0x580);                          // VIEWPORT: the whole screen
+    a.mov(1, 0, 0); a.str(1, 0x440); a.str(1, 0x454);      // projection = identity
+    a.mov(1, 2, 0); a.str(1, 0x440); a.str(1, 0x454);      // position + vector = identity
+    a.mov(1, 1, 0); a.str(1, 0x440); a.str(1, 0x454);      // position = identity
+    let frame = a.at();
+    a.ldrh(2, 6); a.cmp(2, 0); a.b(1, frame);              // wait for line 0
+    a.ldr(1, 4); a.str(1, 0x4A4);                          // POLYGON_ATTR: opaque, both faces
+    a.ldr(1, 5); a.str(1, 0x480);                          // COLOR: green
+    a.mov(1, 0, 0); a.str(1, 0x500);                       // BEGIN_VTXS: triangles
+    for lit in [6, 7, 8] { a.ldr(1, lit); a.str(1, 0x48C); a.mov(1, 0, 0); a.str(1, 0x48C); }   // (-0.5,-0.5) (0.5,-0.5) (0,0.5), z = 0
+    a.str(1, 0x504); a.str(1, 0x540);                      // END_VTXS, SWAP_BUFFERS
+    let over = a.at();
+    a.ldrh(2, 6); a.cmp(2, 0); a.b(0, over);               // wait until line 0 is over
+    a.b(0xE, frame);                                       // again
+    let code = a.finish(&lits);
+    for (i, w) in code.iter().enumerate() { rom[0x200 + i * 4..0x200 + i * 4 + 4].copy_from_slice(&w.to_le_bytes()); }
+    rom[0x2C..0x30].copy_from_slice(&0x100u32.to_le_bytes());   // ARM9 size: code and literals
+    rom
+}
+
+/// (label, system, sample) for every core.
+pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d())]
 }

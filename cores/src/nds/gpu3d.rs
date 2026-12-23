@@ -126,7 +126,14 @@ pub struct Gpu3d {
     tex_flat: Vec<u8>,
     pub prof_3d: f64,
     pal_flat: Vec<u8>,
+    /// The frame being rasterised on another core (spawned at vblank, joined at the end of the frame).
+    raster: Option<std::thread::JoinHandle<Job>>,
+    /// diagnostics: polygons in the last list, swaps, vertices seen, vertices dropped by the clip test
+    pub stat: [u32; 4],
 }
+
+/// Everything the rasteriser needs, so it can run on another core while the CPUs go on.
+struct Job { regs: Vec<u8>, wbuffer: bool, manual_sort: bool, render_list: Vec<Poly>, tex_flat: Vec<u8>, pal_flat: Vec<u8>, color_buf: Vec<u32>, cnt: u16 }
 
 impl Gpu3d {
     pub fn new() -> Gpu3d {
@@ -144,6 +151,7 @@ impl Gpu3d {
             polys: Vec::new(), render_list: Vec::new(), swap_pending: false, wbuffer: false, manual_sort: false,
             box_result: false, irq_mode: 0,
             color_buf: vec![0; SW * SH], frame_ready: false, skip_raster: false, tex_flat: Vec::new(), prof_3d: 0.0, pal_flat: Vec::new(),
+            raster: None, stat: [0; 4],
         }
     }
 
@@ -554,18 +562,47 @@ impl Gpu3d {
     pub fn vblank(&mut self, vram: &Vram, disp3dcnt: u16) {
         if !self.swap_pending { return; }
         self.swap_pending = false;
+        self.finish();
         self.render_list = std::mem::take(&mut self.polys);
         if !self.skip_raster {
+            // the textures and palettes as they are now; the rasteriser then needs nothing else of ours
+            let mut tex_flat = std::mem::take(&mut self.tex_flat);
+            let mut pal_flat = std::mem::take(&mut self.pal_flat);
+            if disp3dcnt & 1 != 0 {
+                vram.copy_region(Region::Tex, &mut tex_flat);
+                vram.copy_region(Region::TexPal, &mut pal_flat);
+            }
+            self.stat[0] = self.render_list.len() as u32; self.stat[1] += 1;
+            let job = Job { regs: self.regs.clone(), wbuffer: self.wbuffer, manual_sort: self.manual_sort, render_list: std::mem::take(&mut self.render_list), tex_flat, pal_flat, color_buf: Vec::new(), cnt: disp3dcnt };
             #[cfg(not(target_arch = "wasm32"))]
-            let t = std::time::Instant::now();
-            self.render(vram, disp3dcnt);
-            #[cfg(not(target_arch = "wasm32"))]
-            { self.prof_3d += t.elapsed().as_secs_f64(); }
+            { if std::env::var_os("CARTRIDGE_3D_SYNC").is_some() { let mut j = job; j.render(); self.take(j); }   // one core, for comparisons
+              else { self.raster = Some(std::thread::spawn(move || { let mut j = job; j.render(); j })); } }
+            #[cfg(target_arch = "wasm32")]
+            { let mut j = job; j.render(); self.take(j); }
         }
         self.frame_ready = true;
     }
+    /// Waits for the frame being rasterised, if any: called before its lines are read, before a
+    /// new frame starts and at the end of every frame (so states and pictures are deterministic).
+    pub fn finish(&mut self) {
+        if let Some(h) = self.raster.take() {
+            #[cfg(not(target_arch = "wasm32"))]
+            let t = std::time::Instant::now();
+            if let Ok(j) = h.join() { self.take(j); }
+            #[cfg(not(target_arch = "wasm32"))]
+            { self.prof_3d += t.elapsed().as_secs_f64(); }
+        }
+    }
+    fn take(&mut self, j: Job) {
+        self.color_buf = j.color_buf; self.tex_flat = j.tex_flat; self.pal_flat = j.pal_flat;
+    }
+}
 
-    fn render(&mut self, vram: &Vram, cnt: u16) {
+impl Job {
+    fn r32(&self, o: usize) -> u32 { u32::from_le_bytes([self.regs[o], self.regs[o + 1], self.regs[o + 2], self.regs[o + 3]]) }
+
+    fn render(&mut self) {
+        let cnt = self.cnt;
         let clear_color = self.r32(0x50);
         let clear_depth = u16::from_le_bytes([self.regs[0x54], self.regs[0x55]]) as u32 & 0x7FFF;
         let ca = (clear_color >> 16) & 31;
@@ -588,12 +625,8 @@ impl Gpu3d {
             })
             .collect();
 
-        let mut tex_flat = std::mem::take(&mut self.tex_flat);
-        let mut pal_flat = std::mem::take(&mut self.pal_flat);
-        if texturing {
-            vram.copy_region(Region::Tex, &mut tex_flat);
-            vram.copy_region(Region::TexPal, &mut pal_flat);
-        }
+        let tex_flat = std::mem::take(&mut self.tex_flat);
+        let pal_flat = std::mem::take(&mut self.pal_flat);
         let mem = TexMem { tex: &tex_flat, pal: &pal_flat };
         let mut list = std::mem::take(&mut self.render_list);
         // opaque first (sorted by y), then translucent
@@ -799,7 +832,9 @@ impl Gpu3d {
         self.tex_flat = tex_flat;
         self.pal_flat = pal_flat;
     }
+}
 
+impl Gpu3d {
     /// One line of the rendered 3D image: RGB555 | alpha << 16, bit 31 = transparent.
     pub fn line(&self, y: usize, out: &mut [u32; 256]) {
         for x in 0..SW {

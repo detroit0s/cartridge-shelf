@@ -39,6 +39,7 @@ impl Mem {
     pub fn render_line(&mut self, y: usize) {
         if self.no2d { return; }
         if y == 0 {
+            self.gx.finish();
             for e in 0..2 {
                 let rg = Regs { io: &self.s9.io, base: e * 0x1000 };
                 for k in 0..2 {

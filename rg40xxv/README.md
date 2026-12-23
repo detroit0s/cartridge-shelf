@@ -316,6 +316,12 @@ WonderSwan, Virtual Boy, Atari); discs, N64 and arcade hash their games differen
 left out until that is written. Core options: `<core>.opt` next to the core (`key=value` lines) on
 top of a few defaults in `libretro.rs`.
 
+The DS core's 3D rasteriser runs on a second core: at vblank the polygon list, the registers and a
+copy of the textures go to a thread, and the frame is joined before the first line that reads it
+(and at the end of every frame), so save states and pictures are exactly what one core would give.
+`CARTRIDGE_3D_SYNC=1` keeps it on one core, for comparisons. `cores/src/samples.rs` holds a 3D
+sample (a green triangle every frame) used by the state tests and `emu-bench` (`nds3d`).
+
 CI test (`test-player.sh`): a Master System program made in the script paints the screen red; the
 player runs it through Debian's genesis_plus_gx on the x86 runner and checks the picture's colour.
 

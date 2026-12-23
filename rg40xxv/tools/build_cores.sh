@@ -8,7 +8,9 @@ set -uo pipefail
 OUT="$(realpath -m "$1")"; mkdir -p "$OUT"; : > "$OUT/BUILT.txt"
 W=$(mktemp -d); cd "$W"
 J=$(nproc)
-CROSS=(CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-ar LD=aarch64-linux-gnu-g++ STRIP=aarch64-linux-gnu-strip)
+# the console's cores are Cortex-A53s: the compilers carry the target so every makefile gets it
+CROSS=("CC=aarch64-linux-gnu-gcc -mcpu=cortex-a53" "CXX=aarch64-linux-gnu-g++ -mcpu=cortex-a53" AR=aarch64-linux-gnu-ar "LD=aarch64-linux-gnu-g++ -mcpu=cortex-a53" STRIP=aarch64-linux-gnu-strip)
+A53="-mcpu=cortex-a53"
 
 build() {   # <core name> <libretro repository> <folder with the makefile> <makefile> [make arguments…]
   local name=$1 repo=$2 dir=$3 mk=$4; shift 4
@@ -55,6 +57,7 @@ if [ "$gles_ok" = 1 ]; then
   if git clone --depth 1 --recursive -q https://github.com/hrydgard/ppsspp ppsspp \
      && cmake -S ppsspp -B ppsspp/build -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSING_GLES2=ON -DUSING_EGL=ON -DUSE_SYSTEM_FFMPEG=OFF \
           -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+          -DCMAKE_C_FLAGS="$A53" -DCMAKE_CXX_FLAGS="$A53" \
           -DARM64=ON -DUSE_WAYLAND_WSI=OFF -DUSE_VULKAN=OFF -DUSE_DISCORD=OFF -DHEADLESS=OFF > ppsspp-cmake.log 2>&1 \
      && cmake --build ppsspp/build -j"$J" --target ppsspp_libretro > ppsspp-build.log 2>&1; then
     so=$(find ppsspp/build -name 'ppsspp_libretro.so' | head -1)
@@ -67,7 +70,8 @@ if [ "$gles_ok" = 1 ]; then
   echo "=== flycast"; t=$SECONDS
   if git clone --depth 1 --recursive -q https://github.com/flyinghead/flycast flycast \
      && cmake -S flycast -B flycast/build -DCMAKE_BUILD_TYPE=Release -DLIBRETRO=ON -DUSE_GLES2=ON -DUSE_VULKAN=OFF -DUSE_HOST_LIBZIP=OFF -DUSE_HOST_GLSLANG=OFF \
-          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ > flycast-cmake.log 2>&1 \
+          -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++ \
+          -DCMAKE_C_FLAGS="$A53" -DCMAKE_CXX_FLAGS="$A53" > flycast-cmake.log 2>&1 \
      && cmake --build flycast/build -j"$J" > flycast-build.log 2>&1; then
     so=$(find flycast/build -name 'flycast_libretro.so' | head -1)
     aarch64-linux-gnu-strip "$so" && cp "$so" "$OUT/" && echo "flycast ok ($((SECONDS - t)) s, $(du -h "$so" | cut -f1))" | tee -a "$OUT/BUILT.txt"

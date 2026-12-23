@@ -591,6 +591,7 @@ impl Core for Nds {
         for _ in 0..LINES {
             self.line();
         }
+        self.m.gx.finish();   // the 3D frame rasterised on another core since vblank
         self.frames += 1;
         self.m.rtc.elapsed += 1.0 / 59.8261;
         if self.m.trace9.is_some() {
@@ -618,7 +619,7 @@ impl Core for Nds {
     fn set_time(&mut self, secs: f64) { self.m.rtc.base = secs; self.m.rtc.elapsed = 0.0; }
     fn rom_region(&self) -> (usize, usize) { (self.m.card.rom.as_ptr() as usize, self.m.card.rom.len()) }
     fn debug(&self) -> String {
-        let mut s = format!("instructions per frame: arm9 {} arm7 {}  time: arm9 {:.2}s arm7 {:.2}s 2D+capture {:.2}s 3D raster {:.2}s\n", self.n9 / self.frames.max(1), self.n7 / self.frames.max(1), self.prof[0], self.prof[2], self.prof[1], self.m.gx.prof_3d);
+        let mut s = format!("instructions per frame: arm9 {} arm7 {}  time: arm9 {:.2}s arm7 {:.2}s 2D+capture {:.2}s 3D raster {:.2}s  3D: polys {} swaps {} vertices {} clipped {}\n", self.n9 / self.frames.max(1), self.n7 / self.frames.max(1), self.prof[0], self.prof[2], self.prof[1], self.m.gx.prof_3d, self.m.gx.stat[0], self.m.gx.stat[1], self.m.gx.stat[2], self.m.gx.stat[3]);
         s += &format!(
             "arm9 pc={:08X} cpsr={:08X} halt={} ie={:08X} if={:08X} ime={}\narm7 pc={:08X} cpsr={:08X} halt={} ie={:08X} if={:08X} ime={}\npowcnt={:04X} dispcnt={:08X} vram={:02X?}\nr9=",
             self.cpu9.r[15], self.cpu9.cpsr, self.m.s9.halt, self.m.s9.ie, self.m.s9.if_, self.m.s9.ime,
