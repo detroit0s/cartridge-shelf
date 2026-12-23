@@ -767,7 +767,8 @@ impl App {
             items.push(noted("Host a link cable", "trade, battle, 2 players", Act::LinkHost));
             items.push(noted("Join a link cable…", "with this game", Act::LinkHosts));
         }
-        if native && matches!(g.system.as_str(), "gb" | "gbc" | "nes" | "gba") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
+        // our cores decode cheats for these; a libretro core decodes its own, so every native system but DS and ports
+        if native && !matches!(g.system.as_str(), "nds" | "ports") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
         if self.has_manual { items.push(noted("Manual", "read it here", Act::Manual(0))); }
         if self.n_shots > 0 { items.push(noted("Screenshots", &self.n_shots.to_string(), Act::Shots(0))); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));

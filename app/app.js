@@ -1176,7 +1176,7 @@ import { createGfx } from './gfx.js';
         NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
         NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Host a link cable', note: 'trade, battle, 2 players', act: () => { closeMenu(); toast(`Link cable: ${g.name} waits for a friend (their game's menu: Link cable, join)`); play({ host: true, link: true }); } },
         NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Join a link cable…', note: 'with this game', act: () => lanMenu(g) },
-        ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
+        (['gb', 'gbc', 'nes', 'gba'].includes(g.system) || (NATIVE.includes(g.system) && !['nds', 'ports'].includes(g.system))) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
         g.__manual && { label: 'Manual', note: 'read it here', act: () => manualMenu(g, 0) },
         g.__shots > 0 && { label: 'Screenshots', note: String(g.__shots), act: () => shotsMenu(g) },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },

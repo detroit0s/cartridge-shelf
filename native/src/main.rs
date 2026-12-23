@@ -1344,7 +1344,8 @@ fn cheat_formats(sys: &str) -> &'static str {
         "gb" | "gbc" => "GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value",
         "nes" => "Game Genie, 6 or 8 letters (SXIOPO); or address:value",
         "gba" => "CodeBreaker 3AAAAAAA 00VV / 8AAAAAAA VVVV; or address:value",
-        _ => "address:value",
+        "nds" | "ports" => "address:value",
+        _ => "the console's own codes (Game Genie, Action Replay, GameShark…), as the emulator core decodes them",
     }
 }
 fn check_cheat_code(sys: &str, code: &str) -> Res<()> {
@@ -1360,7 +1361,8 @@ fn check_cheat_code(sys: &str, code: &str) -> Res<()> {
             "gb" | "gbc" => hex && matches!(clean.len(), 8 | 6 | 9),
             "nes" => matches!(clean.len(), 6 | 8) && clean.chars().all(|c| "APZLGITYEOXUKSVN".contains(c)),
             "gba" => hex && clean.len() == 12 && matches!(clean.chars().next(), Some('3') | Some('8')),
-            _ => false,
+            "nds" | "ports" => false,
+            _ => clean.len() >= 4 && clean.chars().all(|c| c.is_ascii_alphanumeric()),   // a libretro core decodes it
         };
         if !ok { return bad(&format!("\"{part}\" is not a code this game's core knows")); }
     }

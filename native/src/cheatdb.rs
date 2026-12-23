@@ -12,6 +12,12 @@ fn folder(system: &str) -> Option<&'static str> {
         "gbc" => "Nintendo - Game Boy Color",
         "gba" => "Nintendo - Game Boy Advance",
         "nes" => "Nintendo - Nintendo Entertainment System",
+        // played by libretro cores, which decode the database's codes themselves
+        "snes" => "Nintendo - Super Nintendo Entertainment System",
+        "md" => "Sega - Mega Drive - Genesis", "sms" => "Sega - Master System - Mark III", "gg" => "Sega - Game Gear", "32x" => "Sega - 32X",
+        "pce" => "NEC - PC Engine - TurboGrafx 16", "psx" => "Sony - PlayStation",
+        "ngp" => "SNK - Neo Geo Pocket Color", "ws" => "Bandai - WonderSwan Color", "vb" => "Nintendo - Virtual Boy",
+        "a26" => "Atari - 2600", "a78" => "Atari - 7800", "lynx" => "Atari - Lynx", "n64" => "Nintendo - Nintendo 64",
         _ => return None,
     })
 }

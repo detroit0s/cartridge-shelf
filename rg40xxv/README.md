@@ -269,6 +269,51 @@ simulator; the console itself is the next test.
   controller drives both. Try the layout on a PC with `cartridge-shelf-ui --window --size 1280x960`.
   Whether the compositor puts the picture on the TV is the first thing to check on the console.
 
+## The other consoles: libretro cores in our player
+
+Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance and DS. For the rest the native
+player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
+(`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
+so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
+achievements work the same way. Software rendering only so far: cores that need OpenGL (N64, PSP,
+Dreamcast) are listed but refused until the GL path is written.
+
+| System (folder, extensions) | Core | From |
+|---|---|---|
+| Super NES (`snes`: .sfc .smc) | snes9x | Debian package |
+| Mega Drive (`md`: .md .gen), Master System (`sms`), Game Gear (`gg`), Sega CD (`segacd`: .cue .chd) | genesis_plus_gx | Debian package |
+| WonderSwan (`ws`: .ws .wsc), Virtual Boy (`vb`: .vb) | beetle wswan / vb | Debian packages |
+| PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
+| PC Engine / TurboGrafx (`pce`: .pce; `pcecd`: .cue .chd) | beetle pce fast | Libretro cores workflow |
+| Neo Geo Pocket (`ngp`: .ngp .ngc), Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) | beetle ngp, stella2014, prosystem, handy | Libretro cores workflow |
+| Sega 32X (`32x`) | picodrive | Libretro cores workflow |
+| Neo Geo (`neogeo`: .zip), arcade (`arcade`: .zip) | fbneo | Libretro cores workflow |
+
+The cores live in `/opt/cartridge-shelf/cores/` on the console (`CARTRIDGE_CORES` overrides; a PC
+checkout uses `rg40xxv/cores-bin/`, git-ignored). Debian's cores are installed by the image build;
+the others are cross-built by `.github/workflows/libretro-cores.yml` (`tools/build_cores.sh`) and
+kept on the repository's `cores-arm64` release, from which the image build fetches them. A system
+whose core is not there simply plays nowhere, as before.
+
+**BIOS files** some systems need go in a `bios` folder on the games card: PlayStation `scph1001.bin`
+(or 5501 / 5500 / 7001), Sega CD `bios_CD_U.bin` / `_E` / `_J`, PC Engine CD `syscard3.pce`,
+Neo Geo `neogeo.zip`. The shelf says which file is missing when a game needs one; none ship with
+the image. Discs and zips are filed by their folder name, so a `.cue` under `psx` is a PlayStation
+game and one under `segacd` a Sega CD game.
+
+Buttons: the console's A/B/X/Y map to libretro's, L1/R1 to L/R, and L2/R2 go to the game on
+PlayStation, N64, PSP, Dreamcast, Neo Geo and arcade (hold MENU with L2 to rewind and with R2 to
+fast-forward there); elsewhere L2/R2 stay rewind and fast-forward. Both sticks reach cores that read
+analog controls. Cheats for these systems are passed to the core as typed (Game Genie, Action Replay,
+Pro Action Replay… whatever the core decodes). RetroAchievements work for the cartridge systems whose
+RA memory layout starts at work RAM (SNES, Mega Drive, SMS, Game Gear, 32X, PC Engine, NGP,
+WonderSwan, Virtual Boy, Atari); discs, N64 and arcade hash their games differently on RA and are
+left out until that is written. Core options: `<core>.opt` next to the core (`key=value` lines) on
+top of a few defaults in `libretro.rs`.
+
+CI test (`test-player.sh`): a Master System program made in the script paints the screen red; the
+player runs it through Debian's genesis_plus_gx on the x86 runner and checks the picture's colour.
+
 ## The same shelf as an Android app
 
 `android/` wraps this branch's backend (built for arm64 Android as `libcartridge.so`) and web shelf
