@@ -46,8 +46,10 @@ impl Video {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Item { Resume, SaveState, LoadState, Cheats, Buttons, Screenshot, Scaling, Smooth, Overlay, Skip, Quit }
-pub const ITEMS: [Item; 11] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Buttons, Item::Screenshot, Item::Scaling, Item::Smooth, Item::Overlay, Item::Skip, Item::Quit];
+pub enum Item { Resume, SaveState, LoadState, Cheats, Buttons, CoreOptions, Screenshot, Scaling, Smooth, Overlay, Skip, Quit }
+pub const ITEMS: [Item; 12] = [Item::Resume, Item::SaveState, Item::LoadState, Item::Cheats, Item::Buttons, Item::CoreOptions, Item::Screenshot, Item::Scaling, Item::Smooth, Item::Overlay, Item::Skip, Item::Quit];
+/// Where Core options sits in ITEMS (the page returns there).
+pub const CORE_OPTIONS_AT: usize = 5;
 
 pub struct Menu { pub sel: usize, pub font: Option<fontdue::Font>, pub pix: Option<fontdue::Font> }
 
@@ -70,13 +72,14 @@ impl Menu {
         Menu { sel: 0, font, pix }
     }
 
-    pub fn labels(&self, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool) -> Vec<(String, String)> {
+    pub fn labels(&self, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool, nopts: usize) -> Vec<(String, String)> {
         ITEMS.iter().map(|it| match it {
             Item::Resume => ("Resume".into(), String::new()),
             Item::SaveState => ("Save state".into(), String::new()),
             Item::LoadState => ("Load state".into(), if has_state { String::new() } else { "none yet".into() }),
             Item::Cheats => ("Cheats".into(), match cheats { (0, _) => "none: add them on the shelf".into(), (n, on) => format!("{on} of {n} on") }),
             Item::Buttons => ("Buttons".into(), if remapped { "changed · turbo" } else { "as printed" }.into()),
+            Item::CoreOptions => ("Core options".into(), if nopts == 0 { "none for this core".into() } else { format!("{nopts} settings") }),
             Item::Screenshot => ("Screenshot".into(), "also MENU + X".into()),
             Item::Scaling => ("Scaling".into(), match v.scaling { Scaling::Pixel => "pixel-perfect", Scaling::Fit => "fit screen", Scaling::Stretch => "stretch" }.into()),
             Item::Smooth => ("Filter".into(), if v.smooth { "smooth" } else { "sharp" }.into()),
@@ -98,9 +101,21 @@ impl Menu {
     }
 
     /// Renders the menu: an RGBA image of w x h with the panel in the middle.
-    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool, title: &str) -> Vec<u8> {
-        let labels = self.labels(v, has_state, cheats, remapped);
+    pub fn render(&self, w: usize, h: usize, v: &Video, has_state: bool, cheats: (usize, usize), remapped: bool, nopts: usize, title: &str) -> Vec<u8> {
+        let labels = self.labels(v, has_state, cheats, remapped, nopts);
         self.render_list(w, h, title, &labels, "A choose · < > change · B / MENU resume")
+    }
+
+    /// The core options page: a window of the core's settings around the selection (cores declare dozens).
+    pub fn render_options(&self, w: usize, h: usize, rows: &[crate::libretro::OptRow]) -> Vec<u8> {
+        let mut labels: Vec<(String, String)> = rows.iter().map(|r| (r.desc.chars().take(30).collect(), format!("{} ({}/{})", r.label.chars().take(16).collect::<String>(), r.index + 1, r.count))).collect();
+        labels.push(("Back".into(), String::new()));
+        let show = 11usize;
+        let first = self.sel.saturating_sub(show / 2).min(labels.len().saturating_sub(show));
+        let last = (first + show).min(labels.len());
+        let window = Menu { sel: self.sel - first, font: self.font.clone(), pix: self.pix.clone() };
+        let title = if labels.len() > show { format!("CORE OPTIONS  {}-{} OF {}", first + 1, last, labels.len() - 1) } else { "CORE OPTIONS".into() };
+        window.render_list(w, h, &title, &labels[first..last], "< > change (used at once, kept for this core) · B back")
     }
 
     /// The buttons page: what each button plays, and turbo.

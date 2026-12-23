@@ -162,13 +162,20 @@ api! {
     retro_get_memory_size: fn(c_uint) -> usize;
 }
 
+/// An option a core declared: its key, a description, the values it accepts (value, label) and
+/// the default. Shown on the pause menu's Core options page.
+#[derive(Clone, Debug)]
+pub struct OptDef { pub key: String, pub desc: String, pub values: Vec<(String, String)>, pub default: String }
+/// One row of the Core options page.
+pub struct OptRow { pub key: String, pub desc: String, pub label: String, pub index: usize, pub count: usize }
+
 /// What the callbacks write into (one core per process).
 struct Host {
     frame: Vec<u8>, w: usize, h: usize, pixel: c_uint,            // RGBA8888 of the last frame
     audio: Vec<f32>, core_rate: f64, resample_pos: f64, last: (f32, f32),
     buttons: u32, analog: [i16; 4],
     system_dir: CString, save_dir: CString, core_path: CString,
-    vars: Vec<(String, String)>, vars_changed: bool, options_seen: Vec<(String, String)>,
+    vars: Vec<(String, String)>, vars_changed: bool, defs: Vec<OptDef>, user_opt: Option<PathBuf>,
     maps: Vec<(usize, usize, *mut u8)>,                        // (start, len, ptr) of RAM descriptors
     render: bool, shutdown: bool, fast: bool,
     hw: Option<Hw>, hw_reset: Option<unsafe extern "C" fn()>, hw_destroy: Option<unsafe extern "C" fn()>,
@@ -229,14 +236,23 @@ unsafe extern "C" fn env_cb(cmd: c_uint, data: *mut c_void) -> bool {
         }
         ENV_GET_VARIABLE_UPDATE => { let c = h.vars_changed; h.vars_changed = false; *(data as *mut bool) = c; true }
         ENV_SET_VARIABLES => {
+            // "Description; value1|value2|value3", the first value being the default
             let mut p = data as *const Variable;
-            while !(*p).key.is_null() { let v = cstr((*p).value); let d = v.split(';').nth(1).unwrap_or("").split('|').next().unwrap_or("").trim().to_string(); h.options_seen.push((cstr((*p).key), d)); p = p.add(1); }
+            h.defs.clear();
+            while !(*p).key.is_null() {
+                let v = cstr((*p).value);
+                let (desc, vals) = v.split_once(';').unwrap_or((&v, ""));
+                let values: Vec<(String, String)> = vals.split('|').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).map(|x| (x.clone(), x)).collect();
+                let default = values.first().map(|x| x.0.clone()).unwrap_or_default();
+                h.defs.push(OptDef { key: cstr((*p).key), desc: desc.trim().to_string(), values, default });
+                p = p.add(1);
+            }
             true
         }
-        ENV_SET_CORE_OPTIONS => { let mut p = data as *const CoreOptionDefinition; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
-        ENV_SET_CORE_OPTIONS_INTL => { let mut p = (*(data as *const CoreOptionsIntl)).us; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
-        ENV_SET_CORE_OPTIONS_V2 => { let mut p = (*(data as *const CoreOptionsV2)).definitions; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
-        ENV_SET_CORE_OPTIONS_V2_INTL => { let mut p = (*(*(data as *const CoreOptionsV2Intl)).us).definitions; while !(*p).key.is_null() { h.options_seen.push((cstr((*p).key), cstr((*p).default_value))); p = p.add(1); } true }
+        ENV_SET_CORE_OPTIONS => { h.defs = defs_v1(data as *const CoreOptionDefinition); true }
+        ENV_SET_CORE_OPTIONS_INTL => { h.defs = defs_v1((*(data as *const CoreOptionsIntl)).us); true }
+        ENV_SET_CORE_OPTIONS_V2 => { h.defs = defs_v2((*(data as *const CoreOptionsV2)).definitions); true }
+        ENV_SET_CORE_OPTIONS_V2_INTL => { h.defs = defs_v2((*(*(data as *const CoreOptionsV2Intl)).us).definitions); true }
         ENV_SET_CORE_OPTIONS_DISPLAY => true,
         ENV_SET_SYSTEM_AV_INFO => { let av = &*(data as *const SystemAvInfo); h.core_rate = av.timing.sample_rate; h.w = av.geometry.base_width as usize; h.h = av.geometry.base_height as usize; h.frame.clear(); if let Some(hw) = h.hw.as_mut() { hw.max_w = av.geometry.max_width; hw.max_h = av.geometry.max_height; } true }
         ENV_SET_GEOMETRY => { let g = &*(data as *const GameGeometry); h.w = g.base_width as usize; h.h = g.base_height as usize; true }
@@ -250,6 +266,76 @@ unsafe extern "C" fn env_cb(cmd: c_uint, data: *mut c_void) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+unsafe fn values_of(v: &[CoreOptionValue; 128]) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for x in v { if x.value.is_null() { break; } let val = cstr(x.value); let label = if x.label.is_null() { val.clone() } else { cstr(x.label) }; out.push((val, label)); }
+    out
+}
+unsafe fn defs_v1(mut p: *const CoreOptionDefinition) -> Vec<OptDef> {
+    let mut out = vec![];
+    while !p.is_null() && !(*p).key.is_null() {
+        let values = values_of(&(*p).values);
+        let default = if (*p).default_value.is_null() { values.first().map(|x| x.0.clone()).unwrap_or_default() } else { cstr((*p).default_value) };
+        out.push(OptDef { key: cstr((*p).key), desc: cstr((*p).desc), values, default });
+        p = p.add(1);
+    }
+    out
+}
+unsafe fn defs_v2(mut p: *const CoreOptionV2Definition) -> Vec<OptDef> {
+    let mut out = vec![];
+    while !p.is_null() && !(*p).key.is_null() {
+        let values = values_of(&(*p).values);
+        let default = if (*p).default_value.is_null() { values.first().map(|x| x.0.clone()).unwrap_or_default() } else { cstr((*p).default_value) };
+        let desc = if (*p).desc_categorized.is_null() || (*p).category_key.is_null() { cstr((*p).desc) } else { format!("{}: {}", cstr((*p).category_key), cstr((*p).desc_categorized)) };
+        out.push(OptDef { key: cstr((*p).key), desc, values, default });
+        p = p.add(1);
+    }
+    out
+}
+
+/// The options the core declared, with their current values (the Core options page).
+#[allow(static_mut_refs)]
+pub fn options() -> Vec<OptRow> {
+    unsafe {
+        let Some(h) = HOST.as_ref() else { return vec![] };
+        h.defs.iter().filter(|d| !d.values.is_empty()).map(|d| {
+            let cur = h.vars.iter().find(|(k, _)| *k == d.key).map(|(_, v)| v.as_str()).unwrap_or(d.default.as_str());
+            let index = d.values.iter().position(|(v, _)| v == cur).unwrap_or(0);
+            OptRow { key: d.key.clone(), desc: d.desc.clone(), label: d.values[index].1.clone(), index, count: d.values.len() }
+        }).collect()
+    }
+}
+/// Left / right on an option: the next value, applied at the core's next frame.
+#[allow(static_mut_refs)]
+pub fn cycle_option(key: &str, dir: i32) {
+    unsafe {
+        let Some(h) = HOST.as_mut() else { return };
+        let Some(d) = h.defs.iter().find(|d| d.key == key) else { return };
+        if d.values.is_empty() { return; }
+        let cur = h.vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or(d.default.clone());
+        let i = d.values.iter().position(|(v, _)| *v == cur).unwrap_or(0) as i32;
+        let n = d.values.len() as i32;
+        let next = d.values[((i + dir).rem_euclid(n)) as usize].0.clone();
+        h.vars.retain(|(k, _)| k != key);
+        h.vars.push((key.to_string(), next));
+        h.vars_changed = true;
+    }
+}
+/// Writes the options that differ from the core's defaults to this core's file in the data folder.
+#[allow(static_mut_refs)]
+pub fn save_options() {
+    unsafe {
+        let Some(h) = HOST.as_ref() else { return };
+        let Some(p) = &h.user_opt else { return };
+        let mut t = String::new();
+        for d in &h.defs {
+            if let Some((_, v)) = h.vars.iter().find(|(k, _)| *k == d.key) { if *v != d.default { t += &format!("{}={}\n", d.key, v); } }
+        }
+        if let Some(dir) = p.parent() { let _ = std::fs::create_dir_all(dir); }
+        let _ = std::fs::write(p, t);
     }
 }
 
@@ -409,8 +495,9 @@ pub fn find_core(dir: &Path, system: &str) -> Option<PathBuf> {
     }
     None
 }
-/// Core options for a core: `<core>.opt` next to it (`key=value` lines), on top of our defaults.
-fn options(core: &Path, system: &str) -> Vec<(String, String)> {
+/// Core options for a core: our defaults, then `<core>.opt` next to the core (`key=value`
+/// lines, the console's own tuning), then the user's file from the pause menu.
+fn options_for(core: &Path, system: &str, user: &Path) -> Vec<(String, String)> {
     // speed first on a 1.5 GHz A53: dynarecs on, native resolutions, automatic frame skip, the
     // expensive accuracy options off; a <core>.opt file next to the core changes any of them
     let mut v: Vec<(String, String)> = match system {
@@ -434,9 +521,11 @@ fn options(core: &Path, system: &str) -> Vec<(String, String)> {
                      ("reicast_anisotropic_filtering", "off"), ("reicast_texupscale", "off"), ("reicast_div_matching", "auto"), ("reicast_delay_frame_swapping", "disabled")],
         _ => vec![],
     }.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    if let Ok(t) = std::fs::read_to_string(core.with_extension("opt")) {
-        for l in t.lines() {
-            if let Some((k, val)) = l.split_once('=') { let k = k.trim().to_string(); v.retain(|(x, _)| *x != k); v.push((k, val.trim().to_string())); }
+    for file in [core.with_extension("opt"), user.to_path_buf()] {
+        if let Ok(t) = std::fs::read_to_string(&file) {
+            for l in t.lines() {
+                if let Some((k, val)) = l.split_once('=') { let k = k.trim().to_string(); v.retain(|(x, _)| *x != k); v.push((k, val.trim().to_string())); }
+            }
         }
     }
     v
@@ -456,10 +545,12 @@ impl Libretro {
             if (api.retro_api_version)() != RETRO_API_VERSION { return Err("the core speaks another libretro version".into()); }
             let cs = |p: &Path| CString::new(p.to_string_lossy().as_bytes()).unwrap();
             let _ = std::fs::create_dir_all(save_dir);
+            // the options changed on the pause menu, kept per core in the data folder
+            let user_opt = save_dir.join(format!("{}.opt", core.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()));
             HOST = Some(Host {
                 frame: vec![], w: 0, h: 0, pixel: 0, audio: Vec::with_capacity(8192), core_rate: 44100.0, resample_pos: 0.0, last: (0.0, 0.0),
                 buttons: 0, analog: [0; 4], system_dir: cs(system_dir), save_dir: cs(save_dir), core_path: cs(core),
-                vars: options(core, system), vars_changed: false, options_seen: vec![], maps: vec![], render: true, shutdown: false, fast: false,
+                vars: options_for(core, system, &user_opt), vars_changed: false, defs: vec![], user_opt: Some(user_opt.clone()), maps: vec![], render: true, shutdown: false, fast: false,
                 hw: None, hw_reset: None, hw_destroy: None, hw_fbo: 0, hw_proc: None, hw_frame: false,
             });
             (api.retro_set_environment)(env_cb);

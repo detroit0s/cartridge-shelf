@@ -313,8 +313,12 @@ analog controls. Cheats for these systems are passed to the core as typed (Game 
 Pro Action Replay… whatever the core decodes). RetroAchievements work for the cartridge systems whose
 RA memory layout starts at work RAM (SNES, Mega Drive, SMS, Game Gear, 32X, PC Engine, NGP,
 WonderSwan, Virtual Boy, Atari); discs, N64 and arcade hash their games differently on RA and are
-left out until that is written. Core options: `<core>.opt` next to the core (`key=value` lines) on
-top of a few defaults in `libretro.rs`.
+left out until that is written. Core options: the pause menu's **Core options** page lists every
+setting the core declares (its description, the current value, how many there are), left / right
+cycles it and the core picks it up at its next frame; changes are kept per core in
+`data/libretro/<core>.opt`. Underneath: a few speed-first defaults in `libretro.rs`, then
+`<core>.opt` next to the core (the console's own tuning), then the user's file.
+`cartridge-play --options` prints a core's options, changes the first and saves (tests).
 
 The DS core's 3D rasteriser runs on a second core: at vblank the polygon list, the registers and a
 copy of the textures go to a thread, and the frame is joined before the first line that reads it

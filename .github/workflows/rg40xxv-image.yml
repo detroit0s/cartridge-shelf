@@ -132,13 +132,13 @@ jobs:
         run: |
           DEVICE="${{ github.event.inputs.device || 'rg35xx-pro' }}"
           TAG="image-$DEVICE"
-          cd /mnt
-          tar -cf cartridge-update.tar cartridge-update
-          cp cartridge-update/VERSION IMAGE-VERSION.txt
+          OUT="$RUNNER_TEMP/release"; mkdir -p "$OUT"
+          tar -cf "$OUT/cartridge-update.tar" -C /mnt cartridge-update
+          cp /mnt/cartridge-update/VERSION "$OUT/IMAGE-VERSION.txt"
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "Card image ($DEVICE), latest build" --notes "Replaced by every build of the rg40xxv-os branch: the card image to flash and the cartridge-update folder (as a tar) for MENU → System update. IMAGE-VERSION.txt says which build."
-          gh release upload "$TAG" cartridge-shelf-rg40xxv.img.xz cartridge-update.tar IMAGE-VERSION.txt /tmp/native-shelf.png --clobber -R "$GITHUB_REPOSITORY"
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes "Build $(cat IMAGE-VERSION.txt) of ${GITHUB_SHA::7}: the card image to flash and the cartridge-update folder (as a tar) for MENU → System update. Replaced by every build of the rg40xxv-os branch."
+          gh release upload "$TAG" /mnt/cartridge-shelf-rg40xxv.img.xz "$OUT/cartridge-update.tar" "$OUT/IMAGE-VERSION.txt" /tmp/native-shelf.png --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --notes "Build $(cat "$OUT/IMAGE-VERSION.txt") of ${GITHUB_SHA::7}: the card image to flash and the cartridge-update folder (as a tar) for MENU → System update. Replaced by every build of the rg40xxv-os branch."
 
       - uses: actions/upload-artifact@v4
         continue-on-error: true
