@@ -375,7 +375,10 @@ function pumpAudio(mute) {
 
 // ======================================================================= video
 function applyVideo() {
-  const iw = innerWidth, ih = innerHeight;
+  // with on-screen controls the screen sits above them: in portrait the pad takes the bottom, in landscape the sides
+  const touch = document.body.classList.contains('touch');
+  const padH = touch ? $('#tpad').getBoundingClientRect().height : 0;
+  const iw = innerWidth, ih = touch && innerHeight > innerWidth ? innerHeight - padH - 12 : innerHeight;
   let w, h, px;
   if (S.scale === 'stretch') {
     w = iw; h = ih; px = Math.min(iw / CW, ih / CH);
