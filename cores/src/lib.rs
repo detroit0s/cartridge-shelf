@@ -1,4 +1,5 @@
-//! Cartridge Shelf's own emulator cores: Game Boy / Color, NES, Game Boy Advance and Nintendo DS.
+//! Cartridge Shelf's own emulator cores: Game Boy / Color, NES, Game Boy Advance, Nintendo DS,
+//! Master System and Game Gear.
 //! Every core implements [`Core`]; the WebAssembly exports at the bottom let the launcher
 //! drive whichever core matches the loaded game.
 
@@ -29,6 +30,7 @@ pub mod gb_apu;
 pub mod gba;
 pub mod nes;
 pub mod nes_apu;
+pub mod sms;
 pub mod state;
 pub mod cheat;
 pub mod patch;
@@ -123,6 +125,8 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         #[cfg(feature = "std")]
         "nds" => nds::Nds::new(rom).map(|n| Box::new(n) as Box<dyn Core>),
         "nes" => nes::Nes::new(&rom).map(|n| Box::new(n) as Box<dyn Core>),
+        "sms" => Some(Box::new(sms::Sms::new(rom, false))),
+        "gg" => Some(Box::new(sms::Sms::new(rom, true))),
         _ => None,
     }
 }

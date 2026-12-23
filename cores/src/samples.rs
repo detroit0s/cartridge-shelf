@@ -110,7 +110,27 @@ pub fn nds_3d() -> Vec<u8> {
     rom
 }
 
+/// Master System: every colour of the palette set to red, the display on, then a loop that scrolls
+/// the (empty) background and reads the V counter, as the CI test for the player does.
+pub fn sms() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    let mut code: Vec<u8> = vec![
+        0xF3, 0xED, 0x56, 0x31, 0xF0, 0xDF,                  // di ; im 1 ; ld sp,0xDFF0
+        0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0xC0, 0xD3, 0xBF,      // CRAM address 0
+        0x06, 0x20, 0x3E, 0x03, 0xD3, 0xBE, 0x10, 0xFC,      // all 32 colours = 3 (full red)
+        0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0x87, 0xD3, 0xBF,      // register 7 = 0: backdrop = sprite palette entry 0
+        0x3E, 0x40, 0xD3, 0xBF, 0x3E, 0x81, 0xD3, 0xBF,      // register 1 = 0x40: display on
+    ];
+    let lp = code.len();
+    code.extend_from_slice(&[0xDB, 0x7E, 0x3C, 0xD3, 0xBF, 0x3E, 0x88, 0xD3, 0xBF]);   // loop: in a,(0x7E) ; inc a ; out (0xBF),a ; ld a,0x88 ; out (0xBF),a  (scroll x = vcount + 1)
+    code.push(0x18); code.push((lp as i32 - (code.len() as i32 + 2)) as u8);           // jr loop
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0x7FF0..0x7FF8].copy_from_slice(b"TMR SEGA");
+    rom[0x7FFF] = 0x4C;
+    rom
+}
+
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms())]
 }

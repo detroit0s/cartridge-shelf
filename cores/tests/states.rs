@@ -34,6 +34,18 @@ fn round_trip(system: &str, rom: Vec<u8>) {
 #[test] fn gb() { round_trip("gb", samples::gb()); }
 #[test] fn nes() { round_trip("nes", samples::nes()); }
 #[test] fn gba() { round_trip("gba", samples::gba()); }
+/// Master System: the sample paints the palette red; the picture must be red, states exact.
+#[test] fn sms() {
+    let mut core = create("sms", samples::sms()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    let fb = core.framebuffer();
+    assert_eq!((core.width(), core.height()), (256, 192));
+    let red = fb.chunks_exact(4).filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 0).count();
+    assert_eq!(red, 256 * 192, "the screen is not red: {red} of {} pixels; {}", 256 * 192, core.debug());
+    round_trip("sms", samples::sms());
+    round_trip("gg", samples::sms());
+}
 
 #[test] fn nds() { round_trip("nds", samples::nds()); }
 /// The 3D engine (rasterised on another core): the triangle must show, and states stay exact.

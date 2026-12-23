@@ -305,7 +305,7 @@ async function screenshot() {
 }
 
 // ---------------------------------------------------------------- cheats (the shelf's list, applied by the core)
-const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba'];
+const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba', 'sms', 'gg'];
 let cheats = [];                 // [{ on, name, code }] as the shelf keeps them
 let cheatsOn = false;
 function applyCheats() {

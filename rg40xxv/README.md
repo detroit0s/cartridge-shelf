@@ -269,9 +269,26 @@ simulator; the console itself is the next test.
   controller drives both. Try the layout on a PC with `cartridge-shelf-ui --window --size 1280x960`.
   Whether the compositor puts the picture on the TV is the first thing to check on the console.
 
+## Our Master System and Game Gear core
+
+`cores/src/sms/`: a Z80 with the whole instruction set (`z80.rs`, with unit tests for the flags,
+DAA, 16-bit arithmetic, block moves, calls, indexed addressing, bit operations, ports and
+interrupts), the video chip in mode 4 (`vdp.rs`: the scrolling tile map with both scroll locks,
+64 sprites of 8 x 8 or 8 x 16 with zoom, eight per line, collision and overflow, the line counter
+and frame interrupts, the V and H counters), the SN76489 (`psg.rs`, with the Game Gear's stereo
+port), 8 KB of RAM, the Sega mapper with cartridge RAM, the joypad ports, the pause button as an
+NMI, and the Game Gear's 160 x 144 window, 12-bit colours and start button. Save states, rewind,
+cheats (raw `C000-DFFF` addresses; Game Genie codes are not decoded yet), RetroAchievements (ids 11
+and 15, RAM at `$0000`), online play and the phone's web player all come with it, since it is one of
+ours; it runs about 29x real speed on a desktop core. Not there yet: the TMS9918 legacy modes
+(SG-1000 games and a few early titles), the 224-line mode, the Codemasters mapper, FM sound.
+Both systems were listed as libretro systems before; our core now takes them (genesis_plus_gx
+stays the fallback if ours is ever removed from the list).
+
 ## The other consoles: libretro cores in our player
 
-Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance and DS. For the rest the native
+Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System and Game
+Gear. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
