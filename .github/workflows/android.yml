@@ -12,6 +12,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -55,7 +57,18 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk CartridgeShelf.apk
           ls -la CartridgeShelf.apk
 
+      # the APK also goes on the rolling "android-app" release (not counted in the Actions storage quota)
+      - name: Put the APK on the android-app release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "${GITHUB_SHA::7} $(date -u +%Y-%m-%d)" > APK-VERSION.txt
+          gh release view android-app -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create android-app -R "$GITHUB_REPOSITORY" --title "Android app, latest build" --notes "CartridgeShelf.apk, replaced by every build. APK-VERSION.txt says which commit."
+          gh release upload android-app CartridgeShelf.apk APK-VERSION.txt --clobber -R "$GITHUB_REPOSITORY"
+
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: cartridge-shelf-android
           path: CartridgeShelf.apk
