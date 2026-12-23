@@ -1,10 +1,12 @@
-# Builds the Android version of Cartridge Shelf (for Snapdragon handhelds and Android phones).
+# Builds the Android version of Cartridge Shelf (for Snapdragon handhelds and Android phones):
+# the same backend and web shelf as the console image, in a WebView.
 # The result is a download on the workflow run page: CartridgeShelf.apk
 name: Android app build
 
 on:
   push:
-    branches: [handheld-android]
+    branches: [rg40xxv-os, handheld-android]
+    paths: [android/**, app/**, native/**, cores/**, .github/workflows/android.yml]
   workflow_dispatch:
 
 jobs:

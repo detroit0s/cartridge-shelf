@@ -268,3 +268,17 @@ simulator; the console itself is the next test.
   480-line layout and scales it to the screen; games scale by whole pixels as before. A Bluetooth
   controller drives both. Try the layout on a PC with `cartridge-shelf-ui --window --size 1280x960`.
   Whether the compositor puts the picture on the TV is the first thing to check on the console.
+
+## The same shelf as an Android app
+
+`android/` wraps this branch's backend (built for arm64 Android as `libcartridge.so`) and web shelf
+in a WebView; the "Android app build" workflow makes `CartridgeShelf.apk` on every push that touches
+`android/`, `app/`, `native/` or `cores/` (Actions → Android app build → latest run → download
+`cartridge-shelf-android`). Install it from the phone's browser or file manager (allow installs from
+that app when asked), put ROMs in a `ROMs` folder in the phone's storage (any subfolders) or on an
+SD card, and let it manage all files when it asks. Game Boy, Game Boy Color, NES, Super NES, Mega
+Drive, Game Boy Advance and N64 play in the shelf's own web player; DS, PlayStation, PSP, GameCube,
+Wii, Wii U and 3DS open in an emulator app if one is installed (melonDS, DuckStation, PPSSPP,
+Dolphin, Cemu, Azahar). Phones get the touch layout; a Bluetooth controller works as on the console.
+The console-only features (native player, stick light, link cable, manuals, screenshots) are not in
+the app; Sync saves is, so the phone and the console can share saves.

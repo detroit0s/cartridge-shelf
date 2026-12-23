@@ -10,7 +10,7 @@ import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 // also drops shadows and the clearcoat/iridescence materials, which cost the most on a Mali-G31.
 const HANDHELD = new URLSearchParams(location.search).has('handheld');
 function Phys(o) {
-  if (!HANDHELD) return Phys(o);
+  if (!HANDHELD) return new THREE.MeshPhysicalMaterial(o);
   const { clearcoat, clearcoatRoughness, iridescence, iridescenceIOR, transmission, thickness, sheen, ...rest } = o;
   return new THREE.MeshStandardMaterial(rest);
 }
