@@ -136,6 +136,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
         <li>Flash it to <b>card 1</b> with Raspberry Pi Imager (Use custom) or balenaEtcher.</li>
         <li>Optional, on the card's <code>CARTRIDGE</code> drive: <code>wifi.txt</code> (network name, then password) and <code>sgdb.txt</code> (your SteamGridDB key, for covers and backgrounds). Both are read once and removed.</li>
         <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT, any folders) in <b>TF2</b>, power on.</li>
+        <li>Games are filed by extension, or by folder for discs and zips (<code>psx</code>, <code>segacd</code>, <code>pcecd</code>, <code>neogeo</code>, <code>arcade</code>…). Systems that need one take their BIOS file from a <code>bios</code> folder on the games card: PlayStation <code>scph1001.bin</code>, Sega CD <code>bios_CD_U.bin</code>, PC Engine CD <code>syscard3.pce</code>, Neo Geo <code>neogeo.zip</code>; the shelf names the missing one.</li>
         <li>First start takes longer: storage grows to fill the card. A factory reset is an empty file <code>reset-system</code> on <code>CARTRIDGE</code>.</li>
         <li>Want to see it first? Open <code>rg40xxv/offline/rg40xxv-simulator.html</code> from the repository on a phone or PC: the shelf with the console's buttons around it, no install.</li>
         <li>Later versions: copy the <code>cartridge-update</code> folder of a new build to the games card and pick MENU → System update. No reflash; the old system is kept.</li>
@@ -170,7 +171,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
     </div>
     <div>
       <h2>Games and speed</h2>
-      <p>Our own Rust emulator cores, the same code as on the hand-made Pocket, run natively on the four A53 cores in the full-screen game player, with save states, a pause menu, online play and RetroAchievements.</p>
+      <p>Our own Rust emulator cores, the same code as on the hand-made Pocket, run natively on the four A53 cores in the full-screen game player, with save states, a pause menu, online play and RetroAchievements. The same player hosts libretro cores for the other consoles, with the same menus.</p>
       <div id="speed"></div>
       <p style="color:var(--dim);font-size:14px">Expected speeds, to be measured on the console.</p>
     </div>
