@@ -75,10 +75,44 @@ const STATUS = [
   ['done', 'The same shelf as an Android app: CartridgeShelf.apk built on CI from this branch (web shelf + backend in a WebView), installed from the phone, ROMs from a folder or the SD card, emulator apps for the newer consoles'],
   ['done', 'The phone\'s player caught up with the console\'s: cheats, rewind, turbo buttons, screenshots into the gallery, ROM patches, manuals, save sync, DS touch (all tested in the simulator)'],
   ['done', 'Touch controls on the phone: a pad on the shelf (L, MENU, R, D-pad, A, B) and in games (plus rewind, fast-forward, X/Y on DS, L/R, Select/Start), in the shelf\'s style or looking like the game\'s own console, hidden when a controller connects. First try on a phone found the shelf pushed half off the screen; fixed, the APK rebuilt from e5290fd'],
+  ['done', 'GitHub Actions storage cleaned up after the 2 GB alert: 211 old build artifacts deleted, the image built only for console changes from now on, builds kept five days (GitHub recounts usage within 12 hours; until then uploads are refused)'],
   ['now', 'The console is on its way: ordered 22 Dec at JustinGames, handed to PostNL on 23 Dec with the corrected address, expected Thursday 24 Dec between 08:00 and 21:30. First boot as soon as it arrives: the checklist is rg40xxv/FIRST-BOOT.md'],
   ['', 'On the console: speed, HDMI and TV mode, stick calibration (stock firmware snaps the sticks), the battery save at 3%, a real link cable trade between two devices, a PDF manual, the Wi-Fi update with a token. On the phone: a real game through the touch pad, the console-look skins, the DS touch screen, a Bluetooth controller hiding the pad'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
+
+const BOOT_PREP = [
+  'Flash cartridge-shelf-rg40xxv.img.xz (build 20261223-e5290fd, downloaded) to the system card with Raspberry Pi Imager or balenaEtcher: 16 GB or more. Keep the stock card as it is, so the stock firmware stays a fallback.',
+  'With the flashed card still in the PC, on its CARTRIDGE drive, optional and read once: wifi.txt (network name, then password), sgdb.txt (the SteamGridDB key), authorized_keys (an SSH public key), github.txt (a GitHub token for updates over Wi-Fi).',
+  'Games card, FAT32 or exFAT: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), and the cartridge-update folder from the same build at its root, for the card update test later.',
+  'Charge the console first; the stock firmware boots once to check the hardware works at all.',
+];
+const BOOT_STEPS = [
+  ['System card in TF1, games card in TF2, hold power', 'Boot screen, then the chime', 'Nothing on screen: swap the slot order; an unlit screen with the charge light on means U-Boot or the kernel did not start (reflash, try another card)'],
+  ['First start', 'Longer than later ones: storage grows to fill the card', 'Black for more than 2 minutes: power off, reinsert, try again; still nothing → SSH, or a photo of what the screen shows'],
+  ['The shelf', 'The room with the games from the games card, drawn natively', 'A web shelf instead: the native shelf failed and the fallback took over; the log says why'],
+  ['D-pad, A, B, MENU', 'Slide, open a cartridge, back, main menu', 'Nothing: the controls bridge did not find the buttons. Sticks only snapping to the edges: calibration, expected'],
+  ['Volume rocker; MENU + volume', 'Volume; brightness', ''],
+  ['A Game Boy game', 'Full screen, sound, 60 fps', 'Slow or choppy: the speed check over SSH (cartridge-play --bench 600)'],
+  ['MENU in the game', 'Pause menu: save state, cheats, buttons, scaling…', ''],
+  ['SELECT + START held 1 s', 'Back to the shelf, Continue offered', ''],
+  ['Power button, short press', 'Sleep; press again to wake', ''],
+];
+const BOOT_LATER = [
+  'Wi-Fi: MENU → Wi-Fi (or wifi.txt); covers then appear by themselves if sgdb.txt was given.',
+  'Battery percentage in the corner; let it reach 3% once in a game to see the automatic save.',
+  'Save states, rewind (hold L2), fast-forward (hold R2), cheats, a screenshot (MENU + X), a manual.',
+  'DS: a game, the right stick as the stylus, R3 taps.',
+  'Bluetooth: a controller, then headphones.',
+  'mini-HDMI to a TV: the shelf scales to it.',
+  'Card update: MENU → System update with cartridge-update on the games card; then the rollback.',
+  'Wi-Fi update with github.txt; copy games over Wi-Fi from the phone; Sync saves with the phone app.',
+  'Online play and the link cable need a second device: the PC app or the phone is the other end.',
+  'Over SSH (ssh root@ the address in MENU → Wi-Fi): systemctl status cartridge-shelf cartridge-kiosk; journalctl -u cartridge-shelf -u cartridge-kiosk -b. A factory reset is an empty file reset-system on CARTRIDGE.',
+];
+$('boot-prep').innerHTML = BOOT_PREP.map(t => `<li>${esc(t)}</li>`).join('');
+$('boot-later').innerHTML = BOOT_LATER.map(t => `<li>${esc(t)}</li>`).join('');
+$('boot-steps').innerHTML = '<tr><th>Step</th><th>Expect</th><th>If not</th></tr>' + BOOT_STEPS.map(([a, b, c]) => `<tr><th>${esc(a)}</th><td>${esc(b)}</td><td>${esc(c)}</td></tr>`).join('');
 
 const SPECS = [
   ['Processor', 'Allwinner H700, 4 × Cortex-A53 at 1.5 GHz'], ['Graphics', 'Mali-G31 MP2 (open Panfrost driver)'],

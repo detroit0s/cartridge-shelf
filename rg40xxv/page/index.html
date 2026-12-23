@@ -43,7 +43,7 @@ section{padding:34px 0;border-top:1px solid var(--line)}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.cols.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-th{color:var(--dim);font-weight:500;width:38%}
+th{color:var(--dim);font-weight:500;width:38%}table.three-col th{width:26%}table.three-col td:last-child{color:var(--dim)}
 ul.status{list-style:none;padding:0;margin:0}
 ul.status li{padding:9px 0 9px 30px;border-bottom:1px solid var(--line);position:relative}
 ul.status li::before{content:"";position:absolute;left:4px;top:15px;width:12px;height:12px;border-radius:50%;background:var(--line)}
@@ -140,6 +140,23 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
       </ol>
     </div>
   </div>
+</section>
+
+<section>
+  <h2>First boot, 24 December</h2>
+  <p>Everything was tested in CI and in the PC simulator, never on the hardware. This is the order to try things in and what a failure means; the long version is <code>rg40xxv/FIRST-BOOT.md</code>.</p>
+  <div class="cols">
+    <div>
+      <h3>The evening before</h3>
+      <ol class="steps" id="boot-prep"></ol>
+    </div>
+    <div>
+      <h3>Then, one per session</h3>
+      <ol class="steps" id="boot-later"></ol>
+    </div>
+  </div>
+  <h3>The first ten minutes</h3>
+  <table id="boot-steps" class="three-col"></table>
 </section>
 
 <section>
