@@ -18,7 +18,9 @@
   }));
   const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
   const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
-  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 }, cheats = {};
+  let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 }, cheats = {}, ota = 0;
+  // pretend screenshots (drawn on the spot) for the first two sample games
+  const shots = { [games[0].id]: ['0002.png', '0001.png'], [games[1].id]: ['0001.png'] };
 
   // drawn covers and backgrounds, one per game
   const hue = (s) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
@@ -59,12 +61,23 @@
     switch (name) {
       case 'library': return state();
       case 'ping': return { ok: true };
-      case 'settings': for (const k of ['sort', 'sound', 'theme', 'clean', 'filter', 'achievements']) if (k in body) lib.settings[k] = body[k]; return state();
+      case 'settings': for (const k of ['sort', 'sound', 'theme', 'shelf', 'clean', 'filter', 'achievements']) if (k in body) lib.settings[k] = body[k]; return state();
+      case 'manual': { const pages = ['PRETEND MANUAL\n\nThis is page one of a pretend manual. On the console, a .txt or .pdf next to the game is read here.\n\nCONTROLS\nD-pad moves, A jumps, B runs.', 'PAGE TWO\n\nHints: hold B to run faster. Collect every coin on a level for a bonus.']; const p = Math.min(body.page || 0, 1); return { pages: 2, page: p, text: pages[p], file: 'pretend.txt' }; }
+      case 'shots-list': return { shots: shots[body.id] || [] };
+      case 'shot-cover': { const x = g(); if (x) x.cover = 'shot'; return state({ message: 'Screenshot set as the cover' }); }
+      case 'shot-delete': shots[body.id] = (shots[body.id] || []).filter((f) => f !== body.file); return { ok: true, shots: shots[body.id] };
+      case 'cheats-find': { await sleep(800); const x = g(); const sys = x?.system; const codes = sys === 'nes' ? [['Infinite lives', 'SXIOPO'], ['Max score', 'NVXKSVSE']] : sys === 'gba' ? [['Infinite lives', '32028B52 0063']] : [['Infinite lives', '010A3CDA'], ['Max score', '3E0-5EC-E6A']]; return { found: codes.map(([name, code]) => ({ name, code })), file: `${x?.name || 'Game'} (USA).cht`, skipped: 1, candidates: [] }; }
+      case 'sync-start': case 'sync-status': return { on: true, address: '192.168.1.42:47904', code: '4242' };
+      case 'sync-stop': return { ok: true };
+      case 'sync-run': await sleep(1500); if (body.code !== '4242') throw new Error('Wrong code'); return { matched: 3, pulled: 2, pushed: 1, games: ['Tetris', 'Pad Test'], remoteGames: 5 };
+      case 'update-online-start': ota = Date.now(); return { busy: true, done: false, step: 'Looking for the latest build', got: 0, total: 0, error: '', version: '' };
+      case 'update-online-status': { const t = Date.now() - ota; return t > 3500 ? { busy: false, done: true, step: 'done', got: 295e6, total: 295e6, error: '', version: '20261230-abc1234' } : { busy: true, done: false, step: 'Downloading', got: Math.min(t, 3000) * 98000, total: 295e6, error: '', version: '' }; }
+      case 'update-online-apply': await sleep(900); return { ok: true, staged: '20261230-abc1234', fake: true };
       case 'scan-roms': await sleep(900); return state({ result: { added: 0, removed: 0 }, message: 'Nothing new on the cards' });
       case 'launch': { const x = g(); if (x) { x.plays++; x.lastPlayed = iso(Date.now()); } running = Date.now() + 7000; return state(); }
       case 'external-status': return { running: Date.now() < running, embedded: false };
       case 'external-stop': running = 0; return { ok: true };
-      case 'native-state': return { auto: (g()?.plays || 0) > 0, quick: false };
+      case 'native-state': return { auto: (g()?.plays || 0) > 0, quick: false, manual: true, shots: (shots[body.id] || []).length };
       case 'cheats-list': case 'cheats-set': {
         const sys = g()?.system || 'gb';
         const formats = { gb: 'GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value', gbc: 'GameShark 01VVLLHH or Game Genie ABC-DEF(-GHI); or address:value', nes: 'Game Genie, 6 or 8 letters (SXIOPO); or address:value', gba: 'CodeBreaker 3AAAAAAA 00VV / 8AAAAAAA VVVV; or address:value' }[sys] || 'address:value';
@@ -122,6 +135,7 @@
       if (u.includes('/padstate/')) { await sleep(3000); return json({ seq: seq++, present: false, buttons: [], axes: [0, 0, 0, 0] }); }
       if (u.includes('mock-cover-')) { const i = +u.match(/mock-cover-(\d+)/)[1]; return new Response(await blob(cover(games[i] || SAMPLE[0])), { headers: { 'Content-Type': 'image/png' } }); }
       if (u.includes('mock-hero-')) { const i = +u.match(/mock-hero-(\d+)/)[1]; return new Response(await blob(hero(games[i] || SAMPLE[0])), { headers: { 'Content-Type': 'image/png' } }); }
+      if (u.includes('covers/shots/')) { const id = u.split('covers/shots/')[1].split('/')[0]; return new Response(await blob(hero(games.find((x) => x.id === id) || SAMPLE[0])), { headers: { 'Content-Type': 'image/png' } }); }
       if (u.includes('models.json')) return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
     } catch (e) { return json({ error: e.message }, 500); }
     return realFetch(url, opts);

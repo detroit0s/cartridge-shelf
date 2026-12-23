@@ -25,6 +25,8 @@ import { createGfx } from './gfx.js';
   const SOLID = ['grey', 'charcoal', 'red', 'blue', 'green', 'gold', 'white'];
   const SORTS = { az: 'A to Z', recent: 'Recently played', added: 'Recently added', played: 'Most played' };
   const THEMES = { neon: 'Neon', bedroom: 'Bedroom', arcade: 'Arcade', night: 'Night' };
+  const SHELVES = { wood: 'Dark wood', oak: 'Light oak', metal: 'Brushed metal', black: 'Black', holiday: 'Holiday red' };
+  let githubToken = false;
 
   // ------------------------------------------------------------------ state
   let lib = { settings: { sort: 'az', sound: true }, games: [] };
@@ -165,6 +167,7 @@ import { createGfx } from './gfx.js';
   function setLibrary(state, keepId) {
     lib = state.library;
     sgdb = !!state.sgdb;
+    githubToken = !!state.githubToken;
     romFolders = state.romFolders || [];
     emulators = state.emulators || emulators;
     backupFolder = state.backupFolder || '';
@@ -180,6 +183,7 @@ import { createGfx } from './gfx.js';
     document.body.classList.toggle('console', CONSOLE);
     const theme = THEMES[lib.settings.theme] ? lib.settings.theme : 'neon';
     if (document.body.dataset.theme !== theme) { document.body.dataset.theme = theme; gfx.setTheme(theme); }
+    if (gfx.setShelf && document.body.dataset.shelf !== (lib.settings.shelf || 'wood')) { document.body.dataset.shelf = lib.settings.shelf || 'wood'; gfx.setShelf(lib.settings.shelf || 'wood'); }
     const cur = keepId ?? view[target]?.id;
     view = sortGames();
 
@@ -675,9 +679,101 @@ import { createGfx } from './gfx.js';
             const name = await askKeyboard('NAME (OPTIONAL)', { min: 0 });
             save([...list, { on: true, name: name || '', code }], list.length);
           } },
+        { label: 'Find cheats online', note: 'libretro database', act: async () => {
+            const found = await run('cheats-find', { id: g.id }, 'Looking the game up', { keepMenu: true });
+            if (!found) return;
+            const have = new Set(list.map((c) => c.code));
+            const text = found.found.length ? `From ${found.file}. Pick one to add it, switched on.${found.skipped ? ` ${found.skipped} code${found.skipped > 1 ? 's' : ''} this player can't use left out.` : ''}`
+              : found.file ? `The database has ${found.file}, but none of its codes are in a form this player can use.`
+              : found.candidates?.length ? `No exact match. Names nearby: ${found.candidates.join(', ')}` : "Nothing in the database under this game's name.";
+            openMenu({
+              title: 'CHEATS FOUND', text,
+              items: [
+                ...found.found.map((c) => ({ label: c.name, note: have.has(c.code) ? 'added' : c.code, act: () => { if (!have.has(c.code)) list.push({ on: true, name: c.name, code: c.code }); save(list, list.length - 1); } })),
+                found.found.length > 1 && { label: 'Add them all (switched off)', act: () => save([...list, ...found.found.filter((c) => !have.has(c.code)).map((c) => ({ on: false, name: c.name, code: c.code }))], 0) },
+                { label: 'Back', act: () => cheatsMenu(g, 0, st) },
+              ],
+              onCancel: () => cheatsMenu(g, 0, st),
+            });
+          } },
         { label: 'Back', act: () => cartMenu(g) },
       ],
       onCancel: () => cartMenu(g),
+    });
+  }
+
+  // ------------------------------------------------------------------ manuals and screenshots (handhelds)
+  async function manualMenu(g, page) {
+    const st = await run('manual', { id: g.id, page }, page === 0 ? 'Opening the manual' : '', { keepMenu: true });
+    if (!st) return cartMenu();
+    openMenu({
+      title: `${g.name.toUpperCase()} · PAGE ${st.page + 1}/${st.pages}`, text: st.text,
+      items: [
+        st.page + 1 < st.pages && { label: 'Next page', note: `${st.page + 2} of ${st.pages}`, act: () => manualMenu(g, st.page + 1) },
+        st.page > 0 && { label: 'Previous page', note: `${st.page} of ${st.pages}`, act: () => manualMenu(g, st.page - 1) },
+        { label: 'Close', act: () => cartMenu() },
+      ],
+      onCancel: () => cartMenu(),
+    });
+  }
+  async function shotsMenu(g, sel = 0) {
+    const st = await run('shots-list', { id: g.id }, '', { keepMenu: true });
+    if (!st) return cartMenu();
+    const shots = st.shots || [];
+    openMenu({
+      title: 'SCREENSHOTS', sel,
+      text: shots.length ? 'A screenshot can be the cover of a game that has none.' : 'No screenshots yet. In a game: MENU + X, or Screenshot in the pause menu.',
+      items: [
+        ...shots.map((f, i) => ({ label: `Screenshot ${f.replace('.png', '')}`, act: () => openMenu({
+            title: `SCREENSHOT ${f.replace('.png', '')}`, text: '', wide: true, content: (() => {
+              const img = Object.assign(document.createElement('img'), { alt: 'screenshot', style: 'display:block;width:100%;max-height:260px;object-fit:contain;image-rendering:pixelated;margin:6px 0 10px' });
+              fetch(`covers/shots/${g.id}/${f}`).then((r) => r.blob()).then((b) => { img.src = URL.createObjectURL(b); }).catch(() => {});
+              return img;
+            })(),
+            items: [
+              { label: 'Use as the cover', act: async () => { if (await run('shot-cover', { id: g.id, file: f }, 'Setting the cover')) toast('Screenshot set as the cover'); cartMenu(); } },
+              { label: 'Delete', act: async () => { await run('shot-delete', { id: g.id, file: f }, 'Deleting'); shotsMenu(g, Math.max(0, i - 1)); } },
+              { label: 'Back', act: () => shotsMenu(g, i) },
+            ],
+            onCancel: () => shotsMenu(g, i),
+          }) })),
+        { label: 'Back', act: () => cartMenu() },
+      ],
+      onCancel: () => cartMenu(),
+    });
+  }
+
+  // ------------------------------------------------------------------ save sync with another shelf on the network
+  async function syncMenu() {
+    openMenu({
+      title: 'SYNC SAVES',
+      text: 'Saves, auto and quick states, cheats and button maps go both ways between this shelf and the console (or another PC) on the same network: the newer copy wins. Games match by console and name.',
+      items: [
+        { label: 'Let the other device connect', note: 'shows an address and a code', act: async () => {
+            const st = await run('sync-start', {}, 'Opening', { keepMenu: true });
+            if (!st) return syncMenu();
+            openMenu({
+              title: 'SYNC SAVES',
+              text: st.on ? `On the other device, pick MENU > Sync saves > Connect to the other device, and type\n${st.address}\nand the code  ${st.code}` : 'The sync page could not start.',
+              items: [{ label: 'Done', act: async () => { await api('sync-stop'); syncMenu(); } }],
+              onCancel: async () => { await api('sync-stop'); syncMenu(); },
+            });
+          } },
+        { label: 'Connect to the other device…', note: 'type its address and code', act: async () => {
+            closeMenu();
+            const address = await askText('ADDRESS SHOWN ON THE OTHER DEVICE', '', { placeholder: '192.168.1.20:47904' });
+            if (!address) return syncMenu();
+            const code = await askKeyboard('ITS 4-DIGIT CODE', { min: 4 });
+            if (code == null) return syncMenu();
+            const r = await run('sync-run', { address, code }, 'Comparing saves');
+            if (!r) return syncMenu();
+            const text = r.matched === 0 ? `No game in common with that device (it has ${r.remoteGames} games with saves). Games match by console and name.`
+              : `${r.matched} games in common.\n${r.pulled} newer files copied here, ${r.pushed} sent over.${r.pulled + r.pushed === 0 ? ' Everything was already the same.' : ''}`;
+            openMenu({ title: 'SAVES SYNCED', text, items: [{ label: 'OK', act: () => mainMenu('Sync saves') }], onCancel: () => mainMenu('Sync saves') });
+          } },
+        { label: 'Back', act: () => mainMenu('Sync saves') },
+      ],
+      onCancel: () => mainMenu('Sync saves'),
     });
   }
 
@@ -804,6 +900,30 @@ import { createGfx } from './gfx.js';
             openMenu({ title: 'SYSTEM UPDATE', text: `${r.staged} is ready. The console installs it while restarting (about a minute); your games, saves and settings stay.`,
               items: [{ label: 'Restart now', act: () => power('reboot') }, { label: 'Later', act: () => mainMenu('System update') }], onCancel: () => mainMenu('System update') });
           } })),
+        { label: 'Download the latest build', note: githubToken ? 'over Wi-Fi' : 'needs github.txt on the card', act: async () => {
+            closeMenu();
+            if (!(await run('update-online-start', {}, 'Looking for the latest build'))) { updateMenu(); return; }
+            showBusy('Downloading');
+            let r;
+            for (;;) {
+              await new Promise((res) => setTimeout(res, 700));
+              try { r = await api('update-online-status'); } catch (e) { hideBusy(); toast(e.message, true); updateMenu(); return; }
+              if (r.done) break;
+              showBusy(r.total ? `${r.step}: ${Math.round(r.got / 1e6)} of ${Math.round(r.total / 1e6)} MB` : r.step);
+            }
+            hideBusy();
+            if (r.error) { toast(r.error, true); updateMenu(); return; }
+            openMenu({ title: 'UPDATE DOWNLOADED', text: `${r.version} is downloaded and checked. Installing stages it for the next restart; your games, saves and settings stay.`,
+              items: [
+                { label: `Install ${r.version}`, act: async () => {
+                    const a = await run('update-online-apply', {}, 'Copying the update to the system card');
+                    if (!a) { updateMenu(); return; }
+                    openMenu({ title: 'SYSTEM UPDATE', text: `${a.staged} is ready. The console installs it while restarting (about a minute); your games, saves and settings stay.`,
+                      items: [{ label: 'Restart now', act: () => power('reboot') }, { label: 'Later', act: () => mainMenu('System update') }], onCancel: () => mainMenu('System update') });
+                  } },
+                { label: 'Not now', act: () => mainMenu('System update') },
+              ], onCancel: () => mainMenu('System update') });
+          } },
         { label: 'Check again', act: () => updateMenu() },
         { label: 'Back', act: () => mainMenu('System update') },
       ],
@@ -1034,7 +1154,7 @@ import { createGfx } from './gfx.js';
     if (!g || busy) return;
     Sfx.open();
     if (NATIVE.includes(g.system)) {
-      try { g.__auto = !!(await api('native-state', { id: g.id })).auto; } catch { g.__auto = false; }
+      try { const st = await api('native-state', { id: g.id }); g.__auto = !!st.auto; g.__manual = !!st.manual; g.__shots = st.shots || 0; } catch { g.__auto = false; }
     }
     openMenu({
       title: g.name.toUpperCase(),
@@ -1046,6 +1166,8 @@ import { createGfx } from './gfx.js';
         NATIVE.includes(g.system) && g.__auto && { label: 'Start over', note: 'from the title', act: () => { closeMenu(); play({ fresh: true }); } },
         NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
         NATIVE.includes(g.system) && ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
+        g.__manual && { label: 'Manual', note: 'read it here', act: () => manualMenu(g, 0) },
+        g.__shots > 0 && { label: 'Screenshots', note: String(g.__shots), act: () => shotsMenu(g) },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
@@ -1116,7 +1238,14 @@ import { createGfx } from './gfx.js';
             unlock('decorator');
             mainMenu(7);
           } },
+        { label: 'Shelf', note: SHELVES[s.shelf] || SHELVES.wood, act: async () => {
+            const keys = Object.keys(SHELVES);
+            const next = keys[(keys.indexOf(s.shelf || 'wood') + 1) % keys.length];
+            await run('settings', { shelf: next }, 'Changing the shelf', { keepMenu: true });
+            mainMenu('Shelf');
+          } },
         { label: 'Stats & achievements', note: `${unlockedCount()}/${ACHIEVEMENTS.length}`, act: statsMenu },
+        { label: 'Sync saves', note: 'with the console', act: () => syncMenu() },
         { label: 'Back up saves', note: backupFolder ? 'now' : 'pick folder', act: () => folderMenu('BACK UP SAVES', backupFolder, 'Back up now', backupSaves) },
         { label: 'Send to handheld', note: pocketFolder ? 'SD card' : 'pick SD card', act: () => folderMenu('SEND TO HANDHELD', pocketFolder, 'Sync now', sendToPocket) },
         { label: 'SteamGridDB', note: sgdb ? 'connected' : 'set up', act: sgdbSetup },

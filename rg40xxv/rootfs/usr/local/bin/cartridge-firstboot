@@ -34,6 +34,16 @@ if [ -f /flash/sgdb.txt ]; then
   mount -o remount,rw /flash && rm -f /flash/sgdb.txt && mount -o remount,ro /flash
 fi
 
+# GitHub token from the card (github.txt: the token on the first line, optionally owner/repo on the
+# second): lets MENU > System update fetch the latest build over Wi-Fi
+if [ -f /flash/github.txt ]; then
+  mkdir -p /home/cartridge/data
+  tr -d '\r' < /flash/github.txt > /home/cartridge/data/github.txt
+  chown -R 1000:1000 /home/cartridge/data
+  chmod 600 /home/cartridge/data/github.txt
+  mount -o remount,rw /flash && rm -f /flash/github.txt && mount -o remount,ro /flash
+fi
+
 if [ -f /flash/authorized_keys ]; then
   mkdir -p /root/.ssh && cp /flash/authorized_keys /root/.ssh/authorized_keys
   chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys

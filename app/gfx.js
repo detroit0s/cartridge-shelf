@@ -1811,6 +1811,14 @@ export function createGfx({ canvas, carts, systems, shells }) {
     night:   { hemi: [0x7f9cff, 0x0a0c1c, 0.35], key: [0xa8c0ff, 1.3], rim: [0x3050c0, 0.8], rim2: [0x6a8cff, 0.7], spot: [0xffc27a, 10], env: 0.3, exp: 0.95 },
   };
   let theme = 'neon';
+  /// The look of the plank: wood (as drawn), light oak, brushed metal, black or holiday red.
+  function setShelf(name) {
+    const looks = { wood: ['#ffffff', 0.55, 0], oak: ['#ffd9a8', 0.5, 0], metal: ['#9aa4b4', 0.3, 0.85], black: ['#2a2a2e', 0.6, 0.1], holiday: ['#ff5a5a', 0.5, 0] };
+    const [color, rough, metal] = looks[name] || looks.wood;
+    woodMat.color.set(color); woodMat.roughness = rough; woodMat.metalness = metal;
+    woodMat.needsUpdate = true;
+  }
+
   function setTheme(name) {
     const t = THEMES[name] || THEMES.neon;
     theme = THEMES[name] ? name : 'neon';
@@ -1844,7 +1852,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   }
 
   return {
-    setGames, refreshCart, previewShell, frame, pickAt, playOpen, playInsert, playEject, setPreview, clearPreview, zoomToScreen, debugConsole, loadCustomModels, setClean, setTheme,
+    setGames, refreshCart, previewShell, frame, pickAt, playOpen, playInsert, playEject, setPreview, clearPreview, zoomToScreen, debugConsole, loadCustomModels, setClean, setTheme, setShelf,
     setConsoles, setConsoleHover, setConsoleFocus, pickConsole, scrollConsoles, setConsoleScroll, getConsoleScroll, consolePixelsPerItem, overConsoleShelf, centerConsole,
     _debug: { scene, THREE, custom },
     pixelsPerSlot: () => (viewW / (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.z * camera.aspect)) * 3.25,
