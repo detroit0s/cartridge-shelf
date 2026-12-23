@@ -40,7 +40,7 @@ section{padding:34px 0;border-top:1px solid var(--line)}
 .layers .ours{background:color-mix(in srgb,var(--acc) 18%,var(--band));}
 .layers strong{font-family:Outfit,sans-serif;font-size:17px}
 .layers small{display:block;color:var(--dim);font-size:13px}
-.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.cols.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 table{width:100%;border-collapse:collapse;font-size:15px}
 td,th{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
 th{color:var(--dim);font-weight:500;width:38%}
@@ -63,7 +63,7 @@ code{background:var(--band);padding:1px 6px;border-radius:6px;font-size:14px;ove
 .buy b{display:block;font:600 20px Outfit,sans-serif}
 .buy span{color:var(--dim);font-size:14px}
 footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
-@media(max-width:860px){.hero,.cols{grid-template-columns:minmax(0,1fr)}.buy{grid-template-columns:minmax(0,1fr)}.layers div{grid-template-columns:minmax(0,1fr);gap:2px}}
+@media(max-width:860px){.hero,.cols,.cols.three{grid-template-columns:minmax(0,1fr)}.buy{grid-template-columns:minmax(0,1fr)}.layers div{grid-template-columns:minmax(0,1fr);gap:2px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -104,7 +104,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
 </section>
 
 <section>
-  <div class="cols">
+  <div class="cols three">
     <div>
       <h2>Buttons on the shelf</h2>
       <table id="keys-shelf"></table>
@@ -112,6 +112,10 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
     <div>
       <h2>Buttons in a game</h2>
       <table id="keys-game"></table>
+    </div>
+    <div>
+      <h2>On the phone (touch)</h2>
+      <table id="keys-touch"></table>
     </div>
   </div>
 </section>
@@ -132,7 +136,7 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
         <li>First start takes longer: storage grows to fill the card. A factory reset is an empty file <code>reset-system</code> on <code>CARTRIDGE</code>.</li>
         <li>Want to see it first? Open <code>rg40xxv/offline/rg40xxv-simulator.html</code> from the repository on a phone or PC: the shelf with the console's buttons around it, no install.</li>
         <li>Later versions: copy the <code>cartridge-update</code> folder of a new build to the games card and pick MENU → System update. No reflash; the old system is kept.</li>
-        <li>On a phone: GitHub → Actions → <b>Android app build</b> → latest run → <code>cartridge-shelf-android</code> → install <code>CartridgeShelf.apk</code> (allow installs from your browser or file manager when asked). Put ROMs in a <code>ROMs</code> folder in the phone's storage or on an SD card and let the app manage all files. Saves travel to the console with MENU → Sync saves.</li>
+        <li>On a phone: GitHub → Actions → <b>Android app build</b> → latest run → <code>cartridge-shelf-android</code> → install <code>CartridgeShelf.apk</code> (allow installs from your browser or file manager when asked). Put ROMs in a <code>ROMs</code> folder in the phone's storage or on an SD card and let the app manage all files. Hold the phone upright: the shelf sits above the touch buttons; a Bluetooth controller hides them. Saves travel to the console with MENU → Sync saves.</li>
       </ol>
     </div>
   </div>
