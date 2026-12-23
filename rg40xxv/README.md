@@ -275,8 +275,11 @@ Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance and DS. For t
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
-achievements work the same way. Software rendering only so far: cores that need OpenGL (N64, PSP,
-Dreamcast) are listed but refused until the GL path is written.
+achievements work the same way. Cores that render with the GPU (`SET_HW_RENDER`: N64, PSP,
+Dreamcast) get an OpenGL ES window, a framebuffer of ours to draw into and their `context_reset`;
+the player then composes that framebuffer's texture like any picture. The player's drawing goes
+through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and OpenGL ES 2
+(`--gl` forces the latter for any core, which the CI test does under Xvfb).
 
 | System (folder, extensions) | Core | From |
 |---|---|---|
@@ -287,6 +290,8 @@ Dreamcast) are listed but refused until the GL path is written.
 | PC Engine / TurboGrafx (`pce`: .pce; `pcecd`: .cue .chd) | beetle pce fast | Libretro cores workflow |
 | Neo Geo Pocket (`ngp`: .ngp .ngc), Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) | beetle ngp, stella2014, prosystem, handy | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
+| Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
+| PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |
 | Neo Geo (`neogeo`: .zip), arcade (`arcade`: .zip) | fbneo | Libretro cores workflow |
 
 The cores live in `/opt/cartridge-shelf/cores/` on the console (`CARTRIDGE_CORES` overrides; a PC
