@@ -2,10 +2,12 @@
 //! or `<game>.<ext>.ips`) patches the ROM in memory. The file on the card is never changed.
 //! The patched game is what runs and what RetroAchievements hashes (a patched game is its own game).
 
-use std::path::Path;
+use crate::prelude::*;
+use alloc::string::ToString;
 
 /// The patch file next to `rom`, if there is one.
-pub fn find(rom: &Path) -> Option<std::path::PathBuf> {
+#[cfg(feature = "std")]
+pub fn find(rom: &std::path::Path) -> Option<std::path::PathBuf> {
     let dir = rom.parent()?;
     let stem = rom.file_stem()?.to_string_lossy().to_string();
     let full = rom.file_name()?.to_string_lossy().to_string();
@@ -102,7 +104,7 @@ pub fn crc32(data: &[u8]) -> u32 {
     !c
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
     #[test]

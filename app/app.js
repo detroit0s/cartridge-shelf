@@ -1161,8 +1161,9 @@ import { createGfx } from './gfx.js';
     const g = view[target];
     if (!g || busy) return;
     Sfx.open();
-    if (NATIVE.includes(g.system)) {
-      try { const st = await api('native-state', { id: g.id }); g.__auto = !!st.auto; g.__manual = !!st.manual; g.__shots = st.shots || 0; } catch { g.__auto = false; }
+    if (NATIVE.includes(g.system) || g.type === 'rom') {
+      // the auto state is the native player's; manuals and screenshots belong to any ROM game
+      try { const st = await api('native-state', { id: g.id }); g.__auto = NATIVE.includes(g.system) && !!st.auto; g.__manual = !!st.manual; g.__shots = st.shots || 0; } catch { g.__auto = false; }
     }
     openMenu({
       title: g.name.toUpperCase(),
@@ -1175,7 +1176,7 @@ import { createGfx } from './gfx.js';
         NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
         NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Host a link cable', note: 'trade, battle, 2 players', act: () => { closeMenu(); toast(`Link cable: ${g.name} waits for a friend (their game's menu: Link cable, join)`); play({ host: true, link: true }); } },
         NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Join a link cable…', note: 'with this game', act: () => lanMenu(g) },
-        NATIVE.includes(g.system) && ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
+        ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
         g.__manual && { label: 'Manual', note: 'read it here', act: () => manualMenu(g, 0) },
         g.__shots > 0 && { label: 'Screenshots', note: String(g.__shots), act: () => shotsMenu(g) },
         { label: 'Browse covers…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'grids') },

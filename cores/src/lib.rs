@@ -31,6 +31,7 @@ pub mod nes;
 pub mod nes_apu;
 pub mod state;
 pub mod cheat;
+pub mod patch;
 #[cfg(feature = "std")]
 pub mod nds;   // DS stays PC/web only
 
@@ -129,6 +130,10 @@ mod wasm {
     thread_local! {
         static CORE: RefCell<Option<Box<dyn Core>>> = RefCell::new(None);
         static AUDIO: RefCell<Vec<f32>> = RefCell::new(Vec::new());
+        static SYSTEM: RefCell<String> = RefCell::new(String::new());
+        static CHEATS: RefCell<Option<crate::cheat::Cheats>> = RefCell::new(None);
+        static STATE: RefCell<Vec<u8>> = RefCell::new(Vec::new());
+        static PATCHED: RefCell<Vec<u8>> = RefCell::new(Vec::new());
     }
 
     /// Reserve `len` bytes the page can copy a ROM or save file into.
@@ -150,6 +155,8 @@ mod wasm {
     pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
         let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
         let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", _ => "" };
+        SYSTEM.with(|s| *s.borrow_mut() = name.into());
+        CHEATS.with(|c| *c.borrow_mut() = None);
         let core = create(name, rom);
         let ok = core.is_some();
         CORE.with(|c| *c.borrow_mut() = core);
@@ -192,4 +199,46 @@ mod wasm {
         let data = unsafe { Vec::from_raw_parts(ptr, len, len) };
         with(|c| c.load_save_ram(&data), ());
     }
+
+    // ---- the console's extras, for the web player: cheats, core states (rewind), patches, pokes
+    /// Cheats as a text of `on|name|code` lines (the shelf's file); returns how many parsed.
+    /// ROM-type cheats are patched in right away, RAM ones are poked every `cheats_frame`.
+    #[no_mangle]
+    pub extern "C" fn cheats_set(ptr: *mut u8, len: usize) -> u32 {
+        let text = unsafe { Vec::from_raw_parts(ptr, len, len) };
+        let sys = SYSTEM.with(|s| s.borrow().clone());
+        let mut cheats = crate::cheat::Cheats::parse_file(&sys, &String::from_utf8_lossy(&text));
+        let n = cheats.list.len() as u32;
+        with(|c| cheats.sync(c.as_mut()), ());
+        CHEATS.with(|c| *c.borrow_mut() = Some(cheats));
+        n
+    }
+    #[no_mangle]
+    pub extern "C" fn cheats_frame() {
+        CHEATS.with(|ch| { if let Some(ch) = ch.borrow().as_ref() { with(|c| ch.frame(c.as_mut()), ()); } });
+    }
+    /// A compact core state (what the save-state format of the console holds); returns its length.
+    #[no_mangle]
+    pub extern "C" fn state_save() -> u32 {
+        STATE.with(|s| { let mut s = s.borrow_mut(); *s = with(|c| c.save_state(), Vec::new()); s.len() as u32 })
+    }
+    #[no_mangle] pub extern "C" fn state_ptr() -> *const u8 { STATE.with(|s| s.borrow().as_ptr()) }
+    #[no_mangle]
+    pub extern "C" fn state_load(ptr: *mut u8, len: usize) -> u32 {
+        let data = unsafe { Vec::from_raw_parts(ptr, len, len) };
+        with(|c| c.load_state(&data), false) as u32
+    }
+    /// Applies an IPS or BPS patch to a ROM; returns the patched length (0: not applied), bytes at `patched_ptr`.
+    #[no_mangle]
+    pub extern "C" fn patch_rom(rom: *mut u8, rom_len: usize, patch: *mut u8, patch_len: usize) -> u32 {
+        let r = unsafe { Vec::from_raw_parts(rom, rom_len, rom_len) };
+        let p = unsafe { Vec::from_raw_parts(patch, patch_len, patch_len) };
+        match crate::patch::apply(&r, &p) {
+            Ok(out) => PATCHED.with(|s| { let n = out.len() as u32; *s.borrow_mut() = out; n }),
+            Err(_) => 0,
+        }
+    }
+    #[no_mangle] pub extern "C" fn patched_ptr() -> *const u8 { PATCHED.with(|s| s.borrow().as_ptr()) }
+    #[no_mangle] pub extern "C" fn peek(addr: u32) -> u32 { with(|c| c.peek(addr).map(|v| v as u32).unwrap_or(0x1_0000), 0x1_0000) }
+    #[no_mangle] pub extern "C" fn poke(addr: u32, val: u32) { with(|c| c.poke(addr, val as u8), ()) }
 }

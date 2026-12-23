@@ -23,7 +23,6 @@ mod pad;
 mod buttons;
 mod dual;
 mod menu;
-mod patch;
 mod shot;
 mod net;
 mod ra;
@@ -315,8 +314,8 @@ fn main() {
 /// The game's bytes, with a patch next to it (translation, hack) applied in memory.
 fn read_rom(path: &Path) -> Vec<u8> {
     let mut rom = std::fs::read(path).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", path.display()); std::process::exit(1) });
-    if let Some(p) = patch::find(path) {
-        match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| patch::apply(&rom, &d)) {
+    if let Some(p) = retro_cores::patch::find(path) {
+        match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| retro_cores::patch::apply(&rom, &d)) {
             Ok(patched) => { eprintln!("patched with {}", p.display()); rom = patched; }
             Err(e) => eprintln!("patch {} not applied: {e}", p.display()),
         }

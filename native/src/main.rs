@@ -1760,6 +1760,19 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let _ = save_path(&st.paths, &id)?;
             Ok(json!({ "shots": shots_of(&st.paths.data, &id) }))
         }
+        // a screenshot from the web player (PNG, base64), into the same gallery as the native player's
+        "shot-save" => {
+            let _ = save_path(&st.paths, &id)?;
+            let b64 = s(body, "png");
+            let bytes = base64_decode(b64.trim_start_matches("data:image/png;base64,")).ok_or("bad image")?;
+            if bytes.len() < 100 || bytes.len() > 8 << 20 || !bytes.starts_with(b"\x89PNG") { return Err("bad image".into()); }
+            let dir = st.paths.data.join("shots").join(&id);
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let n = shots_of(&st.paths.data, &id).iter().filter_map(|f| f.trim_end_matches(".png").parse::<u32>().ok()).max().unwrap_or(0) + 1;
+            let file = format!("{n:04}.png");
+            fs::write(dir.join(&file), bytes).map_err(|e| e.to_string())?;
+            Ok(json!({ "ok": true, "file": file, "shots": shots_of(&st.paths.data, &id) }))
+        }
         "shot-cover" | "shot-delete" => {
             let _ = save_path(&st.paths, &id)?;
             let file = s(body, "file");
@@ -1931,6 +1944,18 @@ static ART_KICK: AtomicBool = AtomicBool::new(true);
 static UPLOADED: AtomicBool = AtomicBool::new(false);
 /// A new key or a new network: games already tried get another go.
 static ART_RETRY: AtomicBool = AtomicBool::new(false);
+
+fn base64_decode(s: &str) -> Option<Vec<u8>> {
+    let val = |c: u8| -> Option<u32> { Some(match c { b'A'..=b'Z' => (c - b'A') as u32, b'a'..=b'z' => (c - b'a' + 26) as u32, b'0'..=b'9' => (c - b'0' + 52) as u32, b'+' | b'-' => 62, b'/' | b'_' => 63, _ => return None }) };
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for &c in s.as_bytes() {
+        if c == b'=' || c == b'\n' || c == b'\r' { continue; }
+        acc = (acc << 6) | val(c)?; bits += 6;
+        if bits >= 8 { bits -= 8; out.push((acc >> bits) as u8); acc &= (1 << bits) - 1; }
+    }
+    Some(out)
+}
 
 /// A game's screenshots, newest first.
 fn shots_of(data: &Path, id: &str) -> Vec<String> {
@@ -2337,6 +2362,21 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         match file.and_then(|f| fs::read(f).ok()) {
             Some(b) => respond(req, 200, "application/octet-stream", b, "no-store"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
+    } else if let Some(rest) = path.strip_prefix("/rom-patch/") {
+        // /rom-patch/<token>/<gameId>: the .ips / .bps next to the game, if any (the web player applies it)
+        let parts: Vec<&str> = rest.splitn(3, '/').collect();
+        let rom = if parts.len() >= 2 && parts[0] == token {
+            let st = state.lock().unwrap();
+            st.lib["games"].as_array().unwrap().iter().find(|g| s(g, "id") == parts[1] && s(g, "type") == "rom").map(|g| PathBuf::from(s(g, "path")))
+        } else { None };
+        let patch = rom.and_then(|r| {
+            let (dir, stem, full) = (r.parent()?.to_path_buf(), r.file_stem()?.to_string_lossy().to_string(), r.file_name()?.to_string_lossy().to_string());
+            [format!("{stem}.ips"), format!("{stem}.bps"), format!("{full}.ips"), format!("{full}.bps"), format!("{stem}.IPS"), format!("{stem}.BPS")].iter().map(|n| dir.join(n)).find(|p| p.is_file())
+        });
+        match patch.and_then(|p| fs::read(p).ok()) {
+            Some(b) => respond(req, 200, "application/octet-stream", b, "no-store"),
+            None => respond(req, 404, "text/plain", b"no patch".to_vec(), "no-store"),
         }
     } else if let Some(rest) = path.strip_prefix("/models/") {
         let mut dirs = vec![models_dir.clone()];

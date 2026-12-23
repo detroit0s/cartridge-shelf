@@ -24,7 +24,7 @@ fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
     be32(out, data.len() as u32);
     let start = out.len();
     out.extend_from_slice(kind); out.extend_from_slice(data);
-    let c = crate::patch::crc32(&out[start..]);
+    let c = retro_cores::patch::crc32(&out[start..]);
     be32(out, c);
 }
 

@@ -29,7 +29,7 @@ const ACTIONS = [
   ['A', 'A button'], ['B', 'B button'], ['X', 'X button'], ['Y', 'Y button'], ['START', 'Start'], ['SELECT', 'Select'],
   ['L', 'L shoulder'], ['R', 'R shoulder'],
   ['MIC', 'Blow into the microphone (hold)'], ['LID', 'Close / open the lid'], ['SWAPSCR', 'Swap screens'],
-  ['FF', 'Fast-forward'], ['MENU', 'Open menu'], ['QSAVE', 'Quick save state'], ['QLOAD', 'Quick load state'], ['SHOT', 'Screenshot'],
+  ['FF', 'Fast-forward'], ['REWIND', 'Rewind (hold)'], ['MENU', 'Open menu'], ['QSAVE', 'Quick save state'], ['QLOAD', 'Quick load state'], ['SHOT', 'Screenshot'],
 ].filter(([a]) => {
   if (['X', 'Y', 'MIC', 'LID', 'SWAPSCR'].includes(a)) return DS;
   if (a === 'L' || a === 'R') return DS || SYSTEM === 'gba';
@@ -41,19 +41,20 @@ const DEFAULT_KEYS = {
   A: ['KeyX'], B: ['KeyZ'], START: ['Enter'], SELECT: ['Backspace', 'ShiftRight'],
   L: DS ? ['KeyQ'] : ['KeyA'], R: DS ? ['KeyW'] : ['KeyS'], X: ['KeyS'], Y: ['KeyA'],
   MIC: ['KeyM'], LID: ['KeyC'], SWAPSCR: ['F2'],
-  FF: ['Tab'], MENU: ['Escape'], QSAVE: ['F5'], QLOAD: ['F8'], SHOT: ['F12'],
+  FF: ['Tab'], REWIND: ['Backquote'], MENU: ['Escape'], QSAVE: ['F5'], QLOAD: ['F8'], SHOT: ['F12'],
 };
 // standard gamepad layout; face buttons by position, so Nintendo-style A is the right button
 const DEFAULT_PAD = {
   UP: [12], DOWN: [13], LEFT: [14], RIGHT: [15],
   A: DS ? [1] : [1, 3], B: DS ? [0] : [0, 2], X: [3], Y: [2], START: [9], SELECT: [8], L: [4], R: [5],
   MIC: [6], LID: [], SWAPSCR: [11],
-  FF: [7], MENU: [16], QSAVE: [], QLOAD: [], SHOT: [],
+  FF: [7], REWIND: [6], MENU: [16], QSAVE: [], QLOAD: [], SHOT: [],
 };
 const DEFAULTS = {
   volume: 80, muted: false, scale: 'fit', smooth: false, filter: 'none', showFps: false,
   ffSpeed: 3, ffMode: 'hold', pauseOnBlur: true, resume: 'ask', slot: 1, bootAnim: true,
   dsLayout: 'stacked', dsSwap: false,
+  turbo: {},   // game buttons pressed every other frame while held, e.g. { A: true }
 };
 let S = structuredClone(DEFAULTS);
 let KEYS = structuredClone(DEFAULT_KEYS);
@@ -291,9 +292,56 @@ async function screenshot() {
   const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-` +
     `${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
   try {
-    await storePut('screenshots', `${safe}-${stamp}.png`, blob);
+    if (GAME_ID) {
+      // the same gallery as the console's player: the shelf lists them and can make one the cover
+      const png = await new Promise((r) => { const fr = new FileReader(); fr.onload = () => r(fr.result.split(',')[1]); fr.readAsDataURL(blob); });
+      await api('shot-save', { id: GAME_ID, png });
+    } else {
+      await storePut('screenshots', `${safe}-${stamp}.png`, blob);
+    }
     toast('Screenshot saved');
   } catch (e) { toast('Could not save the screenshot'); }
+}
+
+// ---------------------------------------------------------------- cheats (the shelf's list, applied by the core)
+const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba'];
+let cheats = [];                 // [{ on, name, code }] as the shelf keeps them
+let cheatsOn = false;
+function applyCheats() {
+  if (!ex.cheats_set) return;
+  const text = cheats.map((c) => `${c.on ? 'on' : 'off'}|${(c.name || c.code).replace(/\|/g, '/')}|${c.code}`).join('\n');
+  const bytes = new TextEncoder().encode(text);
+  ex.cheats_set(copyIn(bytes), bytes.length);
+  cheatsOn = cheats.some((c) => c.on);
+}
+async function loadCheats() {
+  if (!GAME_ID || !CHEAT_SYSTEMS.includes(SYSTEM)) return;
+  try { const st = await api('cheats-list', { id: GAME_ID }); cheats = st.cheats || []; applyCheats(); } catch { cheats = []; }
+}
+async function saveCheats() {
+  try { const st = await api('cheats-set', { id: GAME_ID, cheats }); cheats = st.cheats || cheats; } catch (e) { toast('Could not save the cheats'); }
+  applyCheats();
+}
+
+// ---------------------------------------------------------------- rewind (a core state every other frame, about 40 MB of them)
+const rewind = { buf: [], bytes: 0, cap: 40 << 20, tick: 0 };
+function rewindPush() {
+  if (!ex.state_save || (++rewind.tick & 1)) return;
+  const n = ex.state_save();
+  if (!n) return;
+  const st = u8().slice(ex.state_ptr(), ex.state_ptr() + n);
+  rewind.buf.push(st); rewind.bytes += n;
+  while (rewind.bytes > rewind.cap && rewind.buf.length > 1) rewind.bytes -= rewind.buf.shift().length;
+}
+/** Steps back: two states (four frames) back, one frame forward to draw it, so 3x backwards. */
+function rewindStep() {
+  if (rewind.buf.length < 2) return false;
+  rewind.bytes -= rewind.buf.pop().length;
+  const st = rewind.buf.pop(); rewind.bytes -= st.length;
+  if (!ex.state_load(copyIn(st), st.length)) return false;
+  ex.run_frame();
+  if (cheatsOn) ex.cheats_frame();
+  return true;
 }
 
 // ======================================================================= audio
@@ -454,7 +502,8 @@ function gameInput(pad) {
   if (pad.ax > 0.5) active.add('RIGHT');
   if (pad.ay < -0.5) active.add('UP');
   if (pad.ay > 0.5) active.add('DOWN');
-  for (const a of GAME_BTNS) if (active.has(a)) b |= BTN[a];
+  for (const a of GAME_BTNS) if (active.has(a) && !(S.turbo[a] && (turboTick & 1))) b |= BTN[a];
+  turboTick++;
   if (pad.two !== twoPlayers) { twoPlayers = pad.two; toast(twoPlayers ? 'Controller 2 is player 2' : 'One controller: player 1 only'); }
   b |= (pad.p2 || 0) << 16;
   // edges from the controller (keyboard edges are handled in keydown)
@@ -472,9 +521,11 @@ function gameInput(pad) {
   }
   if (S.ffMode === 'toggle' && padOnly('FF')) { ffToggled = !ffToggled; }
   const fast = S.ffMode === 'toggle' ? ffToggled : active.has('FF');
+  const back = active.has('REWIND') && !fast;
   prevActions = active;
-  return { b, fast };
+  return { b, fast, back };
 }
+let turboTick = 0;
 
 addEventListener('keydown', (e) => {
   if (netPanelOpen()) { if (e.key === 'Escape') { e.preventDefault(); closeNetPanel(true); } return; } // typing a code
@@ -679,6 +730,7 @@ function mainPage() {
       { label: 'Play online', value: net.on ? (net.host ? 'hosting' : 'joined') : '▸', dim: !net.on, act: () => push(onlinePage) },
       { label: 'Save state', value: '▸', dim: true, act: () => push(() => slotsPage('save')) },
       { label: 'Load state', value: '▸', dim: true, disabled: net.on && !net.host, act: () => push(() => slotsPage('load')) },
+      ...(GAME_ID && CHEAT_SYSTEMS.includes(SYSTEM) && ex.cheats_set ? [{ label: 'Cheats', value: cheats.length ? `${cheats.filter((c) => c.on).length} of ${cheats.length} on` : 'none', disabled: net.on, act: () => push(cheatsPage) }] : []),
       { label: 'Take screenshot', act: async () => { closeMenu(); await new Promise(requestAnimationFrame); screenshot(); } },
       { label: 'Reset game', value: '▸', dim: true, disabled: net.on && !net.host, act: () => push(resetPage) },
       { label: 'Screen', value: '▸', dim: true, act: () => push(videoPage) },
@@ -811,10 +863,27 @@ function capturePad(i) {
   toast(`${padName(i)} → ${ACTIONS.find((x) => x[0] === a)[1]}`);
 }
 
+function cheatsPage() {
+  const items = cheats.map((c, i) => ({
+    label: c.name || c.code, value: () => (c.on ? 'ON' : 'off'),
+    act: () => { cheats[i].on = !cheats[i].on; saveCheats(); render(); },
+    clear: () => { cheats.splice(i, 1); saveCheats(); refresh(); },
+  }));
+  if (!items.length) items.push({ label: 'No cheats for this game yet', value: 'add codes on the shelf', disabled: true });
+  return { title: 'CHEATS', sub: 'From the cartridge menu on the shelf (codes, or Find cheats online). Cheats are off in online play.', foot: '<kbd>Enter</kbd> on / off &nbsp; <kbd>Delete</kbd> remove', items };
+}
+function turboPage() {
+  const items = GAME_BTNS.filter((a) => ACTIONS.some(([x]) => x === a)).map((a) => ({
+    label: ACTIONS.find(([x]) => x === a)[1], value: () => (S.turbo[a] ? 'turbo' : 'normal'),
+    act: () => { S.turbo[a] = !S.turbo[a]; saveSettings(); render(); },
+  }));
+  return { title: 'TURBO BUTTONS', sub: 'A turbo button is pressed and released every other frame while you hold it.', items };
+}
 function optionsPage() {
   return {
     title: 'OPTIONS',
     items: [
+      { label: 'Turbo buttons', value: '▸', dim: true, act: () => push(turboPage) },
       choice('Fast-forward speed', 'ffSpeed', [[2, '2×'], [3, '3×'], [4, '4×'], [6, '6×'], [8, '8×']]),
       choice('Fast-forward button', 'ffMode', [['hold', 'Hold'], ['toggle', 'Press to toggle']], () => { ffToggled = false; }),
       choice('Pause when in background', 'pauseOnBlur', onOff),
@@ -1243,9 +1312,12 @@ async function main() {
   // the power-on animation plays while the core and the cartridge load
   const boot = S.bootAnim ? powerOn(SYSTEM, { name: NAME.replace(/^THE /i, ''), volume: S.muted ? 0 : S.volume / 100 }) : null;
   if (boot) $('#loading').style.display = 'none';
-  const [wasmBytes, romBuf] = await Promise.all([
+  // a patch next to the game (translation, hack) is applied in memory: /rom/<token>/<id>/… -> /rom-patch/<token>/<id>
+  const patchUrl = GAME_ID && ROM_URL.startsWith('/rom/') ? ROM_URL.replace('/rom/', '/rom-patch/').split('/').slice(0, 4).join('/') : null;
+  const [wasmBytes, romBuf, patchBuf] = await Promise.all([
     fetch('/vendor/retro-cores/retro_cores.wasm').then((r) => { if (!r.ok) throw new Error('core missing'); return r.arrayBuffer(); }),
     fetch(ROM_URL).then((r) => { if (!r.ok) throw new Error('ROM not found'); return r.arrayBuffer(); }),
+    patchUrl ? fetch(patchUrl).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null) : null,
   ]);
   romBytes = new Uint8Array(romBuf);
   // Classic NES Series GBA ports rely on hardware tricks this core does not cover yet
@@ -1254,6 +1326,11 @@ async function main() {
   for (const b of new Uint8Array(wasmBytes)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
   coreSig = h.toString(16);
   ({ instance: { exports: ex } } = await WebAssembly.instantiate(wasmBytes, {}));
+  if (patchBuf && ex.patch_rom) {
+    const pb = new Uint8Array(patchBuf);
+    const n = ex.patch_rom(copyIn(romBytes), romBytes.length, copyIn(pb), pb.length);
+    if (n) { romBytes = u8().slice(ex.patched_ptr(), ex.patched_ptr() + n); toast('Patch applied'); } else toast('The patch next to the game did not apply');
+  }
   if (!bootCore()) return fallback('unsupported cartridge');
 
   try {
@@ -1264,6 +1341,7 @@ async function main() {
       lastSave = s.data;
     }
   } catch { /* first time playing */ }
+  await loadCheats();
 
   W = ex.width(); H = ex.height(); FPS = ex.fps();
   layoutCanvas();
@@ -1313,10 +1391,15 @@ async function main() {
       playedFrames += n;
       if (n) draw();
     } else {
-      const { b, fast } = gameInput(pad);
+      const { b, fast, back } = gameInput(pad);
       ex.set_buttons(menuOpen() ? 0 : b);
-      $('#ff').style.display = fast ? 'block' : 'none';
-      $('#ff').textContent = `▶▶ ${S.ffSpeed}×`;
+      $('#ff').style.display = fast || back ? 'block' : 'none';
+      $('#ff').textContent = back ? '◀◀ rewind' : `▶▶ ${S.ffSpeed}×`;
+      if (back) {
+        // rewind: one step back per screen frame, no sound
+        acc = 0;
+        try { if (rewindStep()) { draw(); clearAudio(); } } catch (e) { console.error(e); return fallback('core crashed: ' + e.message); }
+      } else {
       acc += dt * FPS * (fast ? S.ffSpeed : 1);
       const n = Math.min(Math.floor(acc), fast ? S.ffSpeed * 2 : 3);
       acc -= Math.floor(acc);
@@ -1324,7 +1407,9 @@ async function main() {
       try {
         for (let i = 0; i < n; i++) {
           ex.run_frame();
+          if (cheatsOn) ex.cheats_frame();
           pumpAudio(fast);
+          rewindPush();
         }
         piWait(t0);
       } catch (e) {
@@ -1334,6 +1419,7 @@ async function main() {
       frames += n;
       playedFrames += n;
       if (n) draw();
+      }
     }
     prevPad = pad.pressed;
     if (now - fpsAt >= 1000) {
@@ -1358,7 +1444,7 @@ function showKeys() {
     return;
   }
   k.textContent = `${n('A')} = A   ${n('B')} = B   ${n('START')} = Start   ${n('SELECT')} = Select   arrows = D-pad${lr}\n` +
-    `${n('MENU')} = menu & settings   ${n('QSAVE')} / ${n('QLOAD')} = quick save / load   hold ${n('FF')} = fast-forward`;
+    `${n('MENU')} = menu & settings   ${n('QSAVE')} / ${n('QLOAD')} = quick save / load   hold ${n('FF')} = fast-forward   hold ${n('REWIND')} = rewind`;
   k.classList.add('show');
   setTimeout(() => k.classList.remove('show'), 6000);
 }

@@ -280,5 +280,10 @@ SD card, and let it manage all files when it asks. Game Boy, Game Boy Color, NES
 Drive, Game Boy Advance and N64 play in the shelf's own web player; DS, PlayStation, PSP, GameCube,
 Wii, Wii U and 3DS open in an emulator app if one is installed (melonDS, DuckStation, PPSSPP,
 Dolphin, Cemu, Azahar). Phones get the touch layout; a Bluetooth controller works as on the console.
-The console-only features (native player, stick light, link cable, manuals, screenshots) are not in
-the app; Sync saves is, so the phone and the console can share saves.
+The web player has caught up with the console's player: cheats (the shelf's list, including
+"Find cheats online"), rewind (hold the rewind key or the controller's left trigger), turbo buttons
+(Options → Turbo buttons), screenshots into the same gallery as on the console (the shelf's
+cartridge menu shows them and can make one the cover), ROM patches (`.ips` / `.bps` next to the
+game, applied in memory), manuals from the cartridge menu, Sync saves, and the DS touch screen under
+your finger. Still console-only: the native player itself, the stick light, the link cable and
+online play through the player.
