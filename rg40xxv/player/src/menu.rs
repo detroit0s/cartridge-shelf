@@ -106,15 +106,19 @@ impl Menu {
         self.render_list(w, h, title, &labels, "A choose · < > change · B / MENU resume")
     }
 
-    /// The core options page: a window of the core's settings around the selection (cores declare dozens).
-    pub fn render_options(&self, w: usize, h: usize, rows: &[crate::libretro::OptRow]) -> Vec<u8> {
+    /// The core options page: the useful settings first (`all` = false), or every one the core
+    /// declares, in a window around the selection (cores declare dozens). `rows` is the list shown:
+    /// the settings, then "All settings…" / "Useful settings…", then Back.
+    pub fn render_options(&self, w: usize, h: usize, rows: &[crate::libretro::OptRow], all: bool, total: usize) -> Vec<u8> {
         let mut labels: Vec<(String, String)> = rows.iter().map(|r| (r.desc.chars().take(30).collect(), format!("{} ({}/{})", r.label.chars().take(16).collect::<String>(), r.index + 1, r.count))).collect();
+        labels.push(if all { ("Useful settings…".into(), String::new()) } else { ("All settings…".into(), format!("{total}")) });
         labels.push(("Back".into(), String::new()));
         let show = 11usize;
         let first = self.sel.saturating_sub(show / 2).min(labels.len().saturating_sub(show));
         let last = (first + show).min(labels.len());
         let window = Menu { sel: self.sel - first, font: self.font.clone(), pix: self.pix.clone() };
-        let title = if labels.len() > show { format!("CORE OPTIONS  {}-{} OF {}", first + 1, last, labels.len() - 1) } else { "CORE OPTIONS".into() };
+        let name = if all { "ALL CORE OPTIONS" } else { "CORE OPTIONS" };
+        let title = if labels.len() > show { format!("{name}  {}-{} OF {}", first + 1, last, rows.len()) } else { name.into() };
         window.render_list(w, h, &title, &labels[first..last], "< > change (used at once, kept for this core) · B back")
     }
 

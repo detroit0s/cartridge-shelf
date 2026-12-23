@@ -301,8 +301,8 @@ fn main() {
 
     if a.list_options {
         let rows = libretro::options();
-        println!("{} options", rows.len());
-        for r in rows.iter().take(8) { println!("  {} = {} ({}/{}): {}", r.key, r.label, r.index + 1, r.count, r.desc); }
+        println!("{} options, {} useful", rows.len(), rows.iter().filter(|r| r.useful).count());
+        for r in rows.iter().filter(|r| r.useful).take(12) { println!("  {} = {} ({}/{}): {}", r.key, r.label, r.index + 1, r.count, r.desc); }
         if let Some(r) = rows.first() {
             libretro::cycle_option(&r.key, 1);
             libretro::save_options();
@@ -455,6 +455,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut cheat_page = false;
     let mut buttons_page = false;
     let mut opts_page = false;
+    let mut opts_all = false;   // the Core options page: every setting, or the useful ones
     let mut key_rw = false;
     let mut bmap = a.states.as_ref().map(|p| buttons::Buttons::load(p)).unwrap_or_default();
     let is_ds = a.system == "nds";
@@ -641,15 +642,17 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                         if let Some(p) = &a.states { bmap.save(p); }
                     }
                 } else if opts_page {
-                    // ---- the core options page: < > cycles a value (the core reads it at its next frame)
-                    let rows = libretro::options();
-                    let n = rows.len() + 1;
+                    // ---- the core options page: the useful settings, or all of them; < > cycles a value
+                    // (the core reads it at its next frame); the last rows switch the list and go back
+                    let all_rows = libretro::options();
+                    let rows: Vec<&libretro::OptRow> = all_rows.iter().filter(|r| opts_all || r.useful).collect();
+                    let n = rows.len() + 2;
                     if pressed & btn::UP != 0 { pause_sel = (pause_sel + n - 1) % n; menu_dirty = true; }
                     if pressed & btn::DOWN != 0 { pause_sel = (pause_sel + 1) % n; menu_dirty = true; }
                     if pause_sel < rows.len() {
                         let d = if pressed & btn::LEFT != 0 { -1 } else if pressed & btn::RIGHT != 0 || confirm { 1 } else { 0 };
                         if d != 0 { libretro::cycle_option(&rows[pause_sel].key, d); libretro::save_options(); menu_dirty = true; }
-                    }
+                    } else if confirm && pause_sel == n - 2 { opts_all = !opts_all; pause_sel = 0; menu_dirty = true; }
                     if pressed & btn::B != 0 || (confirm && pause_sel == n - 1) { opts_page = false; pause_sel = menu::CORE_OPTIONS_AT; menu_dirty = true; }
                 } else if cheat_page {
                     // ---- the cheats page: the list, then Back
@@ -680,7 +683,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                         Item::LoadState => { flash = state_load(a, core, "q"); paused = false; }
                         Item::Cheats => { cheat_page = true; pause_sel = 0; menu_dirty = true; }
                         Item::Buttons => { buttons_page = true; pause_sel = 0; menu_dirty = true; }
-                        Item::CoreOptions => { if !libretro::options().is_empty() { opts_page = true; pause_sel = 0; menu_dirty = true; } }
+                        Item::CoreOptions => { let o = libretro::options(); if !o.is_empty() { opts_page = true; opts_all = !o.iter().any(|r| r.useful); pause_sel = 0; menu_dirty = true; } }
                         Item::Screenshot => { want_shot = true; paused = false; }
                         Item::Quit => quit = true,
                         _ => { m.cycle(&mut video, 1); menu_dirty = true; }
@@ -884,7 +887,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     let m = menu::Menu { sel: pause_sel, font: pause.font.clone(), pix: pause.pix.clone() };
                     let img = if cheat_page { m.render_cheats(out_w as usize, out_h as usize, &cheats, "CHEATS") }
                         else if buttons_page { m.render_buttons(out_w as usize, out_h as usize, &bmap) }
-                        else if opts_page { m.render_options(out_w as usize, out_h as usize, &libretro::options()) }
+                        else if opts_page { let o = libretro::options(); let rows: Vec<libretro::OptRow> = o.iter().filter(|r| opts_all || r.useful).map(|r| libretro::OptRow { key: r.key.clone(), desc: r.desc.clone(), label: r.label.clone(), index: r.index, count: r.count, useful: r.useful }).collect(); m.render_options(out_w as usize, out_h as usize, &rows, opts_all, o.len()) }
                         else { m.render(out_w as usize, out_h as usize, &video, has_state(a), (cheats.list.len(), cheats.list.iter().filter(|c| c.on).count()), !bmap.is_default(), libretro::options().len(), &name.to_uppercase()) };
                     canvas.update(menu_tex, &img, out_w * 4);
                     menu_dirty = false;

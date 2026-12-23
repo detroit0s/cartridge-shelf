@@ -167,7 +167,12 @@ api! {
 #[derive(Clone, Debug)]
 pub struct OptDef { pub key: String, pub desc: String, pub values: Vec<(String, String)>, pub default: String }
 /// One row of the Core options page.
-pub struct OptRow { pub key: String, pub desc: String, pub label: String, pub index: usize, pub count: usize }
+pub struct OptRow { pub key: String, pub desc: String, pub label: String, pub index: usize, pub count: usize, pub useful: bool }
+
+/// The settings worth reaching on the console: resolution, frame skip, region, the CPU core, the
+/// renderer, BIOS, controller kinds, dip switches. Matched on the key and the description.
+const USEFUL: &[&str] = &["resolution", "frameskip", "frame_skip", "frame skip", "region", "cpu", "dynarec", "drc", "renderer", "render", "rdp", "rsp", "bios", "boot", "aspect", "screensize",
+    "pak", "controller", "pad", "dipswitch", "dip ", "vertical", "overclock", "threaded", "thread", "skip_buffer", "buffer effects", "frameskiptype", "auto_frameskip", "internal", "hardware", "system_hw", "psxclock", "gpu"];
 
 /// What the callbacks write into (one core per process).
 struct Host {
@@ -304,7 +309,8 @@ pub fn options() -> Vec<OptRow> {
         h.defs.iter().filter(|d| !d.values.is_empty()).map(|d| {
             let cur = h.vars.iter().find(|(k, _)| *k == d.key).map(|(_, v)| v.as_str()).unwrap_or(d.default.as_str());
             let index = d.values.iter().position(|(v, _)| v == cur).unwrap_or(0);
-            OptRow { key: d.key.clone(), desc: d.desc.clone(), label: d.values[index].1.clone(), index, count: d.values.len() }
+            let hay = format!("{} {}", d.key, d.desc).to_lowercase();
+            OptRow { key: d.key.clone(), desc: d.desc.clone(), label: d.values[index].1.clone(), index, count: d.values.len(), useful: USEFUL.iter().any(|u| hay.contains(u)) }
         }).collect()
     }
 }
