@@ -1472,7 +1472,7 @@ const STATUS = [
   ['done', 'The same shelf as an Android app: CartridgeShelf.apk built on CI from this branch (web shelf + backend in a WebView), installed from the phone, ROMs from a folder or the SD card, emulator apps for the newer consoles'],
   ['done', 'The phone\'s player caught up with the console\'s: cheats, rewind, turbo buttons, screenshots into the gallery, ROM patches, manuals, save sync, DS touch (all tested in the simulator)'],
   ['done', 'Touch controls on the phone: a pad on the shelf (L, MENU, R, D-pad, A, B) and in games (plus rewind, fast-forward, X/Y on DS, L/R, Select/Start), in the shelf\'s style or looking like the game\'s own console, hidden when a controller connects. First try on a phone found the shelf pushed half off the screen; fixed, the APK rebuilt from e5290fd'],
-  ['now', 'The console is on its way: ordered 22 Dec at JustinGames (PostNL, address correction requested; PostNL warns of delays until 23 Dec). First boot as soon as it arrives'],
+  ['now', 'The console is on its way: ordered 22 Dec at JustinGames, handed to PostNL on 23 Dec with the corrected address, expected Thursday 24 Dec between 08:00 and 21:30. First boot as soon as it arrives: the checklist is rg40xxv/FIRST-BOOT.md'],
   ['', 'On the console: speed, HDMI and TV mode, stick calibration (stock firmware snaps the sticks), the battery save at 3%, a real link cable trade between two devices, a PDF manual, the Wi-Fi update with a token. On the phone: a real game through the touch pad, the console-look skins, the DS touch screen, a Bluetooth controller hiding the pad'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');

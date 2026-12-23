@@ -1,0 +1,67 @@
+# First boot on the RG35XX Pro
+
+The console arrives 24 December. Everything below was tested in CI and in the PC simulator, never on
+the hardware, so this is the order to try things in and what to look at when one fails.
+
+## Before it arrives
+
+1. Image: `D:\claude_projectes\rg40xxv-image\cartridge-shelf-rg40xxv.img.xz` (the latest green CI
+   build of `rg40xxv-os`; `cartridge-update\VERSION` next to it says which).
+2. Flash it to the **system card** with Raspberry Pi Imager (Use custom) or balenaEtcher. A 16 GB or
+   larger card; the stock card can be reused once its stock firmware is backed up, but a second card
+   keeps the stock firmware as a fallback.
+3. With the flashed card still in the PC, on its `CARTRIDGE` drive (optional, read once and removed):
+   - `wifi.txt`: network name on line 1, password on line 2.
+   - `sgdb.txt`: the SteamGridDB key, for covers and backgrounds.
+   - `authorized_keys`: an SSH public key, for `ssh root@<console>` (key only, no password).
+   - `github.txt`: a GitHub token, for MENU → System update over Wi-Fi.
+4. **Games card** (FAT32 or exFAT, any folders): a few ROMs, ideally one per system (GB, GBC, NES, GBA,
+   DS), plus `cartridge-update\` from the same build at its root, to test the card update later.
+
+## The first ten minutes
+
+| Step | Expect | If not |
+|---|---|---|
+| System card in **TF1**, games card in **TF2**, hold power | Boot screen, then the chime | Nothing on screen: try the other slot order; an unlit screen with the charge light on means U-Boot or the kernel didn't start (reflash, check the card) |
+| First start | Longer than later ones: storage grows to fill the card | A black screen for more than 2 minutes: power off, reinsert, try again; still nothing → SSH or serial |
+| The shelf | The room with the games from the games card, drawn natively | A web shelf instead: the native shelf failed and the fallback took over; the log says why |
+| D-pad / A / B / MENU | Slide, open a cartridge, back, main menu | Nothing: the controls bridge didn't find the buttons; sticks only snapping: calibration (expected) |
+| Volume rocker, MENU + volume | Volume, brightness | — |
+| A Game Boy game | Full screen, sound, 60 fps | Slow or choppy: run the speed check below |
+| MENU in the game | Pause menu: save state, cheats, scaling… | — |
+| SELECT + START held | Back to the shelf, Continue offered | — |
+| Power button short press | Sleep; press again to wake | — |
+
+## Then, one per session
+
+- Wi-Fi: MENU → Wi-Fi (or `wifi.txt`), then covers appear by themselves if `sgdb.txt` was given.
+- Battery percentage in the corner; let it reach 3 % once in a game to see the automatic save.
+- Save states, rewind (hold L2), fast-forward (hold R2), cheats, a screenshot (MENU + X).
+- DS: a game, the right stick as the stylus.
+- Bluetooth: a controller, then headphones.
+- HDMI: mini-HDMI to a TV, the shelf should scale to it.
+- Card update: MENU → System update with `cartridge-update\` on the games card; then the rollback.
+- Wi-Fi update with `github.txt`.
+- Copy games over Wi-Fi from the phone; Sync saves with the phone app.
+- Online play and the link cable need a second device: the PC app is the other end.
+
+## Looking inside
+
+Over SSH (`authorized_keys` on the card, then `ssh root@<address shown in MENU → Wi-Fi>`):
+
+```
+systemctl status cartridge-shelf cartridge-kiosk cartridge-tune cartridge-chime
+journalctl -u cartridge-shelf -u cartridge-kiosk -b --no-pager | tail -100
+/opt/cartridge-shelf/cartridge-play --rom "/path/to/game.gb" --bench 600   # frames per second
+```
+
+Services: `cartridge-firstboot` (grow storage, Wi-Fi and SSH keys from the card, runs once),
+`cartridge-tune` (CPU/GPU clocks), `cartridge-shelf` (the backend), `cartridge-kiosk` (the screen),
+`cartridge-chime` (the power-on sound).
+
+Factory reset: an empty file `reset-system` on the `CARTRIDGE` drive, then start the console.
+
+## What to report
+
+For anything that fails: what was on screen, which step, and the `journalctl` lines above. A photo of
+the screen is enough for the visual things (shelf, scaling, TV).

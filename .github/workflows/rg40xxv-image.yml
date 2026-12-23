@@ -6,11 +6,26 @@ name: RG40XX V image
 on:
   push:
     branches: [rg40xxv-os]
+    # only what ends up on the console: the page, the simulator, the offline copies, the Android
+    # app and the notes build nothing here (each build stores ~600 MB of artifacts)
+    paths-ignore:
+      - 'rg40xxv/page/**'
+      - 'rg40xxv/phone-sim/**'
+      - 'rg40xxv/offline/**'
+      - 'rg40xxv/tools/**'
+      - 'android/**'
+      - '.github/workflows/android.yml'
+      - '**/*.md'
   workflow_dispatch:
     inputs:
       device:
         description: "rg35xx-pro or rg40xx-v"
         default: rg35xx-pro
+
+# a newer push cancels the build still running for the older one
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -97,6 +112,7 @@ jobs:
           name: cartridge-shelf-rg40xxv
           path: /mnt/cartridge-shelf-rg40xxv.img.xz
           compression-level: 0
+          retention-days: 5
 
       # the same system as an update: copy the folder to the games card as "cartridge-update"
       - uses: actions/upload-artifact@v4
@@ -104,8 +120,10 @@ jobs:
           name: cartridge-shelf-rg40xxv-update
           path: /mnt/cartridge-update
           compression-level: 6
+          retention-days: 5
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-shelf-screenshot
           path: /tmp/native-shelf.png
+          retention-days: 5

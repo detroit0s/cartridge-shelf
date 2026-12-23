@@ -59,3 +59,4 @@ jobs:
         with:
           name: cartridge-shelf-android
           path: CartridgeShelf.apk
+          retention-days: 14
