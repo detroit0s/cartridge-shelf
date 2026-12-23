@@ -1490,13 +1490,14 @@ const STATUS = [
   ['done', 'The console: an RG35XX Pro (same chip and screen resolution as the RG40XX V, ordered for 24 Dec after the V was cancelled). The image is built for it; the RG40XX V stays a build option'],
   ['done', 'This page and the simulator redrawn as the RG35XX Pro from product photos: body, screen, two sticks, side-by-side shoulders, three shell colours'],
   ['done', 'Thirteen more: low-battery save, per-game buttons and turbo, ROM patches, DS stylus, screenshots as covers, cheats from the libretro database, manuals, shelf looks, save sync with the PC, updates over Wi-Fi, link cable over Wi-Fi, TV mode (all tested in the simulator)'],
-  ['done', 'Image 20261223-e5290fd for the RG35XX Pro, with everything above (the phone work included), built on CI (Pro device tree, poppler for PDF manuals, all tests green), checksums verified, downloaded and ready to flash. CI now builds the image only for console changes and keeps builds five days'],
+  ['done', 'Image 20261223-e5290fd for the RG35XX Pro, with everything above (the phone work included), built on CI (Pro device tree, poppler for PDF manuals, all tests green), checksums verified, downloaded and ready to flash. CI now builds the image only for console changes and keeps builds five days. It predates the libretro host: the next build carries the twelve cores'],
   ['done', 'The same shelf as an Android app: CartridgeShelf.apk built on CI from this branch (web shelf + backend in a WebView), installed from the phone, ROMs from a folder or the SD card, emulator apps for the newer consoles'],
   ['done', 'The phone\'s player caught up with the console\'s: cheats, rewind, turbo buttons, screenshots into the gallery, ROM patches, manuals, save sync, DS touch (all tested in the simulator)'],
   ['done', 'Touch controls on the phone: a pad on the shelf (L, MENU, R, D-pad, A, B) and in games (plus rewind, fast-forward, X/Y on DS, L/R, Select/Start), in the shelf\'s style or looking like the game\'s own console, hidden when a controller connects. First try on a phone found the shelf pushed half off the screen; fixed, the APK rebuilt from e5290fd'],
   ['done', 'This page\'s 3D model has an Inside view: the console pulled apart in layers (front shell, screen panel, membranes, main board with its chips, slots, ports and stick modules, battery, back grip with the shoulder boards), each part named on hover; an approximation from how this console family is built'],
   ['done', 'Libretro host in the native player: sixteen more systems (SNES, Mega Drive family, PC Engine, PlayStation, Neo Geo and arcade, the small handhelds, Atari) play with our menus, saves, states, rewind, cheats and achievements. Debian\'s cores go in the image, the rest (pcsx_rearmed, beetle PCE and NGP, stella, handy, prosystem, picodrive, fbneo: all eight built first time, 17 MB) are cross-built by a Libretro cores workflow onto a release the image build fetches (tested in CI and on the PC with the real genesis_plus_gx core and a Master System program; not yet on a console)'],
   ['done', 'GitHub Actions storage cleaned up after the 2 GB alert: 211 old build artifacts deleted, the image built only for console changes from now on, builds kept five days (GitHub recounts usage within 12 hours; until then uploads are refused)'],
+  ['now', 'A card image with the emulator cores: the first build after GitHub recounts the storage (uploads are refused today). Until then the image on disk plays our five systems'],
   ['now', 'The console is on its way: ordered 22 Dec at JustinGames, handed to PostNL on 23 Dec with the corrected address, expected Thursday 24 Dec between 08:00 and 21:30. First boot as soon as it arrives: the checklist is rg40xxv/FIRST-BOOT.md'],
   ['', 'Emulators: the GPU rendering path for N64, PSP and Dreamcast; RetroAchievements hashing for discs, N64 and arcade; the PlayStation memory card as a file the PC app can read; core options in the pause menu. On the console: speed, HDMI and TV mode, stick calibration (stock firmware snaps the sticks), the battery save at 3%, a real link cable trade between two devices, a PDF manual, the Wi-Fi update with a token. On the phone: a real game through the touch pad, the console-look skins, the DS touch screen, a Bluetooth controller hiding the pad'],
 ];
@@ -1505,7 +1506,7 @@ $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`
 const BOOT_PREP = [
   'Flash cartridge-shelf-rg40xxv.img.xz (build 20261223-e5290fd, downloaded) to the system card with Raspberry Pi Imager or balenaEtcher: 16 GB or more. Keep the stock card as it is, so the stock firmware stays a fallback.',
   'With the flashed card still in the PC, on its CARTRIDGE drive, optional and read once: wifi.txt (network name, then password), sgdb.txt (the SteamGridDB key), authorized_keys (an SSH public key), github.txt (a GitHub token for updates over Wi-Fi).',
-  'Games card, FAT32 or exFAT: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), and the cartridge-update folder from the same build at its root, for the card update test later.',
+  'Games card, FAT32 or exFAT: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), an SNES or Mega Drive one for the libretro host once an image has the cores, a bios folder if a PlayStation disc is to be tried, and the cartridge-update folder from the same build at its root, for the card update test later.',
   'Charge the console first; the stock firmware boots once to check the hardware works at all.',
 ];
 const BOOT_STEPS = [
@@ -1529,6 +1530,7 @@ const BOOT_LATER = [
   'Card update: MENU → System update with cartridge-update on the games card; then the rollback.',
   'Wi-Fi update with github.txt; copy games over Wi-Fi from the phone; Sync saves with the phone app.',
   'Online play and the link cable need a second device: the PC app or the phone is the other end.',
+  'With the cores image: a Super NES and a Mega Drive game through the libretro host (speed, sound, save state, a cheat), then a PlayStation disc with its BIOS file; the shelf must name the BIOS file when it is missing.',
   'Over SSH (ssh root@ the address in MENU → Wi-Fi): systemctl status cartridge-shelf cartridge-kiosk; journalctl -u cartridge-shelf -u cartridge-kiosk -b. A factory reset is an empty file reset-system on CARTRIDGE.',
 ];
 $('boot-prep').innerHTML = BOOT_PREP.map(t => `<li>${esc(t)}</li>`).join('');
