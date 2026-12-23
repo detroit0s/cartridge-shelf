@@ -81,7 +81,7 @@
     #tpad { position: fixed; left: 0; right: 0; bottom: 0; z-index: ${shelf ? 60 : 11}; display: none; flex-direction: column; gap: 10px;
             padding: 8px 12px calc(14px + env(safe-area-inset-bottom)); user-select: none; -webkit-user-select: none; touch-action: none; }
     body.touch #tpad { display: flex; }
-    body.touch #screen, body.touch #fx { top: 6px; transform: translate(-50%, 0); }
+    ${shelf ? '' : 'body.touch #screen, body.touch #fx { top: 6px; transform: translate(-50%, 0); }'}
     body.touch #keys, body.touch #hints { display: none; }
     /* ---- like the original console: the shell colour behind the pad, the buttons' own shapes and colours */
     #tpad.console { --shell: #c8c4bc; --dpad: #2a2a2a; --ab: #a2286a; --ab-ink: #fff; --pill: #8a8a8a; --pill-ink: #111; --ink: #333; }
