@@ -39,6 +39,8 @@ pub struct Gb {
     hdma_src: u16, hdma_dst: u16, hdma_left: u8, hdma_active: bool,
     // ---- timer
     div: u16,
+    // ---- serial port (the link cable): SB, SC, and the cycles left on a transfer we clock
+    sb: u8, sc: u8, serial_left: u32,
     // ---- ppu
     dot: u32, ly: u8, mode: u8, win_line: u8, stat_line: bool, frame_done: bool,
     fb: Vec<u8>,
@@ -79,6 +81,7 @@ impl Gb {
             bg_pal: [0xFF; 64], obj_pal: [0xFF; 64], bcps: 0, ocps: 0,
             hdma_src: 0, hdma_dst: 0, hdma_left: 0xFF, hdma_active: false,
             div: 0xABCC,
+            sb: 0, sc: 0x7E, serial_left: 0,
             dot: 0, ly: 0, mode: 2, win_line: 0, stat_line: false, frame_done: false,
             fb: vec![0xFF; W * H * 4],
             buttons: 0,
@@ -233,6 +236,8 @@ impl Gb {
             }
             0x04 => (self.div >> 8) as u8,
             0x07 => self.io[7] | 0xF8,
+            0x01 => self.sb,
+            0x02 => if self.cgb { 0x7C | (self.sc & 0x83) } else { 0x7E | (self.sc & 0x81) },
             0x0F => self.iflag | 0xE0,
             0x10..=0x3F => self.apu.read(r),
             0x41 => {
@@ -259,6 +264,14 @@ impl Gb {
             0x00 => self.io[0] = v & 0x30,
             0x04 => {
                 self.div = 0;
+            }
+            0x01 => self.sb = v,
+            0x02 => {
+                self.sc = v & if self.cgb { 0x83 } else { 0x81 };
+                // a transfer we clock: 8 bits at 8192 Hz (512 CPU cycles a bit), or 32x faster on the
+                // colour model's fast clock; with nobody on the cable 0xFF comes in when it ends
+                if self.sc & 0x81 == 0x81 { self.serial_left = 8 * if self.cgb && self.sc & 2 != 0 { 16 } else { 512 }; }
+                else { self.serial_left = 0; }
             }
             0x0F => self.iflag = v & 0x1F,
             0x10..=0x3F => self.apu.write(r, v),
@@ -331,6 +344,11 @@ impl Gb {
 
     // =========================================================================== timing
     fn tick(&mut self, cpu_cycles: u32) {
+        // the serial transfer we clock runs out: nothing answered, 0xFF came in
+        if self.serial_left > 0 {
+            self.serial_left = self.serial_left.saturating_sub(cpu_cycles);
+            if self.serial_left == 0 { self.sb = 0xFF; self.sc &= 0x7F; self.iflag |= 8; }
+        }
         // timer runs at CPU speed
         let tac = self.io[7];
         for _ in 0..cpu_cycles {
@@ -866,10 +884,10 @@ crate::snap_struct!(Gb {
     ram, mbc, battery, rom_bank, ram_bank, ram_on, mbc1_mode, mbc1_hi,
     vram, wram, oam, hram, io, ie, iflag,
     cgb, vram_bank, wram_bank, double_speed, key1, bg_pal, obj_pal, bcps, ocps,
-    hdma_src, hdma_dst, hdma_left, hdma_active, div,
+    hdma_src, hdma_dst, hdma_left, hdma_active, div, sb, sc, serial_left,
     dot, ly, mode, win_line, stat_line, frame_done, fb, buttons, apu,
 });
-const STATE_VERSION: u16 = 1;
+const STATE_VERSION: u16 = 2;
 
 impl Core for Gb {
     // RetroAchievements layout: the CPU's addresses, with $D000 always WRAM bank 1 and the colour
@@ -921,6 +939,22 @@ impl Core for Gb {
             self.tick(c);
             spent += c;
         }
+    }
+    fn run_slice(&mut self) -> bool {
+        if self.frame_done { self.frame_done = false; }
+        let budget = 456 * if self.double_speed { 2 } else { 1 };
+        let mut spent = 0;
+        while !self.frame_done && spent < budget {
+            let c = self.step();
+            self.tick(c);
+            spent += c;
+        }
+        self.frame_done
+    }
+    fn link_master(&self) -> Option<u8> { if self.serial_left > 0 { Some(self.sb) } else { None } }
+    fn link_slave(&self) -> Option<u8> { if self.sc & 0x81 == 0x80 { Some(self.sb) } else { None } }
+    fn link_complete(&mut self, received: u8) {
+        self.sb = received; self.sc &= 0x7F; self.serial_left = 0; self.iflag |= 8;
     }
     fn framebuffer(&self) -> &[u8] { &self.fb }
     fn width(&self) -> usize { W }

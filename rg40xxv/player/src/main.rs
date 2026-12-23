@@ -21,6 +21,7 @@
 #[allow(dead_code)]
 mod pad;
 mod buttons;
+mod dual;
 mod menu;
 mod patch;
 mod shot;
@@ -32,10 +33,10 @@ use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool, link: bool }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false, link: false };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -49,6 +50,7 @@ fn args() -> Result<Args, String> {
             "--join" => a.join = Some(v()?),
             "--ra" => a.ra = Some(v()?.into()),
             "--window" => a.window = true,
+            "--link" => a.link = true,
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
@@ -217,21 +219,34 @@ fn main() {
             Ok(net::Msg::Hello { system, name, rom, state, frame }) => (system, name, rom, state, frame),
             _ => { eprintln!("the host did not send the game"); std::process::exit(4) }
         };
-        a.system = system; a.rom = PathBuf::from(format!("{name}")); a.save = None; a.states = None; a.resume = false;
-        let Some(mut core) = retro_cores::create(&a.system, rom) else { eprintln!("no core for the host's {} game", a.system); std::process::exit(3) };
-        if !state.is_empty() && !core.load_state(&state) { eprintln!("the host's state did not load"); }
-        start_frame = frame;
-        link = Some(l);
-        (core, Saver::load(None, core_dummy()))
-    } else {
-        let mut rom = std::fs::read(&a.rom).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", a.rom.display()); std::process::exit(1) });
-        // a patch next to the game (translation, hack) is applied in memory
-        if let Some(p) = patch::find(&a.rom) {
-            match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| patch::apply(&rom, &d)) {
-                Ok(patched) => { eprintln!("patched with {}", p.display()); rom = patched; }
-                Err(e) => eprintln!("patch {} not applied: {e}", p.display()),
-            }
+        let mut l = l;
+        if a.link {
+            // link cable: the host's Game Boy (its game and save) runs here too; ours goes to the host
+            let own = read_rom(&a.rom);
+            let my_name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
+            let Some(mut mine) = retro_cores::create(&a.system, own.clone()) else { eprintln!("no core for this {} game", a.system); std::process::exit(3) };
+            let my_save = a.save.as_ref().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+            mine.load_save_ram(&my_save);
+            l.send(&net::Msg::Hello { system: a.system.clone(), name: my_name, rom: own, state: my_save, frame: 0 });
+            let Some(mut theirs) = retro_cores::create(&system, rom) else { eprintln!("no core for the host's {} game", system); std::process::exit(3) };
+            theirs.load_save_ram(&state);
+            let mut d = dual::Dual::new(theirs, mine, 1);
+            d.set_time(now_secs_2000());
+            a.rom = PathBuf::from(format!("{name} + link")); a.resume = false; a.states = None;
+            link = Some(l);
+            let save_path = a.save.clone();
+            let core: Box<dyn Core> = Box::new(d);
+            (core, Saver { path: save_path, last: Vec::new(), backed_up: false })
+        } else {
+            a.system = system; a.rom = PathBuf::from(format!("{name}")); a.save = None; a.states = None; a.resume = false;
+            let Some(mut core) = retro_cores::create(&a.system, rom) else { eprintln!("no core for the host's {} game", a.system); std::process::exit(3) };
+            if !state.is_empty() && !core.load_state(&state) { eprintln!("the host's state did not load"); }
+            start_frame = frame;
+            link = Some(l);
+            (core, Saver::load(None, core_dummy()))
         }
+    } else {
+        let rom = read_rom(&a.rom);
         RA_ROM.set(rom.clone()).ok();
         let Some(mut core) = retro_cores::create(&a.system, rom.clone()) else {
             eprintln!("no built-in core can play this {} game", a.system);
@@ -239,14 +254,34 @@ fn main() {
         };
         core.set_time(now_secs_2000());
         let saver = Saver::load(a.save.clone(), core.as_mut());
-        if a.host {
+        if a.host && a.link {
+            // link cable: wait for a friend, swap games and saves, run both Game Boys here
             let name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
-            eprintln!("hosting {name}: waiting for a friend to join…");
-            let mut l = net::Link::host(&name, &a.system, Duration::from_secs(180)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(4) });
-            l.send(&net::Msg::Hello { system: a.system.clone(), name, rom, state: core.save_state(), frame: 0 });
+            eprintln!("link cable: hosting {name}, waiting for a friend…");
+            let mut l = net::Link::host(&name, &format!("{}+link", a.system), Duration::from_secs(180)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(4) });
+            l.send(&net::Msg::Hello { system: a.system.clone(), name, rom, state: core.save_ram().to_vec(), frame: 0 });
+            let (system, their_name, their_rom, their_save) = match l.rx.recv_timeout(Duration::from_secs(60)) {
+                Ok(net::Msg::Hello { system, name, rom, state, .. }) => (system, name, rom, state),
+                _ => { eprintln!("the friend did not send their game"); std::process::exit(4) }
+            };
+            let Some(mut theirs) = retro_cores::create(&system, their_rom) else { eprintln!("no core for the friend's {system} game"); std::process::exit(3) };
+            theirs.load_save_ram(&their_save);
+            eprintln!("linked with {their_name}");
+            let mut d = dual::Dual::new(core, theirs, 0);
+            d.set_time(now_secs_2000());
             link = Some(l);
+            let core: Box<dyn Core> = Box::new(d);
+            (core, saver)
+        } else {
+            if a.host {
+                let name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
+                eprintln!("hosting {name}: waiting for a friend to join…");
+                let mut l = net::Link::host(&name, &a.system, Duration::from_secs(180)).unwrap_or_else(|e| { eprintln!("{e}"); std::process::exit(4) });
+                l.send(&net::Msg::Hello { system: a.system.clone(), name, rom, state: core.save_state(), frame: 0 });
+                link = Some(l);
+            }
+            (core, saver)
         }
-        (core, saver)
     };
     let a = a;
     if a.resume && link.is_none() {
@@ -275,6 +310,18 @@ fn main() {
         std::process::exit(1);
     }
     saver.flush(core.as_ref());
+}
+
+/// The game's bytes, with a patch next to it (translation, hack) applied in memory.
+fn read_rom(path: &Path) -> Vec<u8> {
+    let mut rom = std::fs::read(path).unwrap_or_else(|e| { eprintln!("can't read {}: {e}", path.display()); std::process::exit(1) });
+    if let Some(p) = patch::find(path) {
+        match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|d| patch::apply(&rom, &d)) {
+            Ok(patched) => { eprintln!("patched with {}", p.display()); rom = patched; }
+            Err(e) => eprintln!("patch {} not applied: {e}", p.display()),
+        }
+    }
+    rom
 }
 
 /// A stand-in core for `Saver::load` when there is nothing to load (a guest has no save of its own).
@@ -340,7 +387,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut their_hashes: std::collections::HashMap<u64, u64> = Default::default();
     let mut remote_paused = false;
     let mut wait_since: Option<Instant> = None;
-    let nes2p = a.system == "nes";
+    // NES: the friend is controller 2; link cable: each side drives its own Game Boy (bits 16-31 = the guest's)
+    let nes2p = a.system == "nes" || a.link;
     let is_host = link.as_ref().map(|l| l.host).unwrap_or(true);
     for k in start_frame..start_frame + net::DELAY { net_local.insert(k, 0); net_remote.insert(k, 0); }
     net_sent = start_frame + net::DELAY;
@@ -762,7 +810,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
         }
         saver.flush(core);
         if let Some(l) = link.as_mut() { l.send(&net::Msg::Bye); }
-        if let Some(p) = &a.states { write_state(p, "auto", &core.save_state()); }
+        if let Some(p) = &a.states { if !a.link { write_state(p, "auto", &core.save_state()); } }
         (sdl.Quit)();
         println!("played {frame} frames");
     }

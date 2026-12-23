@@ -745,10 +745,11 @@ fn lan_discover(wait: Duration) -> Vec<(String, String, String, String)> {
 
 /// Joins a game another console hosts: the player with --join; the game comes over the link.
 #[cfg(not(windows))]
-fn launch_join(player: &Path, addr: &str) -> Res<()> {
+fn launch_join(player: &Path, addr: &str, own: Option<(&str, &Path, &Path)>) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--join").arg(addr);
+    if let Some((sys, rom, save)) = own { cmd.arg("--link").arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save); }
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
     if std::env::var_os("WAYLAND_DISPLAY").is_none() {
         if let Some(sock) = fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()) {
@@ -773,13 +774,32 @@ fn launch_join(player: &Path, addr: &str) -> Res<()> {
     });
     Ok(())
 }
+/// The simulator on Windows: the player joins in a window.
 #[cfg(windows)]
-fn launch_join(_player: &Path, _addr: &str) -> Res<()> { Err("Joining runs on the console.".into()) }
+fn launch_join(player: &Path, addr: &str, own: Option<(&str, &Path, &Path)>) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
+    let mut cmd = std::process::Command::new(player);
+    cmd.arg("--join").arg(addr).arg("--window");
+    if let Some((sys, rom, save)) = own { cmd.arg("--link").arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save); }
+    if let Some(d) = player.parent() { cmd.current_dir(d); }
+    let child = cmd.spawn().map_err(|e| format!("Could not start the player: {}", e))?;
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(200));
+        let mut c = EMU_CHILD.lock().unwrap();
+        let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+        if done { *c = None; EMU_RUNNING.store(false, Ordering::SeqCst); return; }
+        if EMU_STOP.load(Ordering::SeqCst) { if let Some(ch) = c.as_mut() { let _ = ch.kill(); } }
+    });
+    Ok(())
+}
 
 /// Starts the native player (Linux handhelds). It shows itself on top of the shelf in the same
 /// compositor; "external-status" reports when it has quit, "external-stop" asks it to save and quit.
 #[cfg(not(windows))]
-fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool) -> Res<()> {
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool, link: bool) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) {
         return Err("A game is already running.".into());
     }
@@ -787,6 +807,7 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
+    if link { cmd.arg("--link"); }
     if let Some(ra) = states.parent().and_then(|d| d.parent()).map(|d| d.join("ra.json")) { if ra.exists() { cmd.arg("--ra").arg(ra); } }
     // the screen is the cage compositor of the shelf's session: find its Wayland socket
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
@@ -826,12 +847,13 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
 }
 /// The simulator on Windows: the same player in a 640x480 window (keyboard: arrows, X/Z, S/A, Q/W, Enter, right Shift, Esc).
 #[cfg(windows)]
-fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool) -> Res<()> {
+fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Path, resume: bool, host: bool, link: bool) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states).arg("--window");
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
+    if link { cmd.arg("--link"); }
     if let Some(ra) = states.parent().and_then(|d| d.parent()).map(|d| d.join("ra.json")) { if ra.exists() { cmd.arg("--ra").arg(ra); } }
     if let Some(d) = player.parent() { cmd.current_dir(d); }   // SDL2.dll next to it
     let child = cmd.spawn().map_err(|e| format!("Could not start the game player: {}", e))?;
@@ -1593,7 +1615,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                         let states = st.paths.data.join("states").join(&id);
                         let fresh = body.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);
                         let host = body.get("host").and_then(|v| v.as_bool()).unwrap_or(false);
-                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save, &states, !fresh && !host, host)?;
+                        let link = body.get("link").and_then(|v| v.as_bool()).unwrap_or(false) && matches!(sys.as_str(), "gb" | "gbc");
+                        launch_native(&player, &sys, Path::new(&s(g, "path")), &save, &states, !fresh && !host, host, link)?;
                     } else if EXTERNAL.contains(&sys.as_str()) {
                         let emu = config(&st.paths)["emulators"][sys.as_str()].as_str().unwrap_or("").to_string();
                         if emu.is_empty() || !Path::new(&emu).exists() {
@@ -1648,9 +1671,16 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         "lan-join" => {
             let addr = s(body, "address");
             if addr.is_empty() { return Err("no address".into()); }
-            if cfg!(windows) || sim().is_some() { return Ok(json!({ "ok": true, "fake": true })); }
+            // link cable: our own game and save go along (the host's Game Boy runs here too)
+            let own = if id.is_empty() { None } else {
+                let g = find_game(&mut st.lib, &id)?;
+                let (sys, rom) = (s(g, "system"), s(g, "path"));
+                if !matches!(sys.as_str(), "gb" | "gbc") { return Err("The link cable is for Game Boy and Game Boy Color games.".into()); }
+                Some((sys, PathBuf::from(rom), save_path(&st.paths, &id)?))
+            };
+            if cfg!(windows) && sim().is_none() { return Ok(json!({ "ok": true, "fake": true })); }
             let player = native_player().ok_or("no native player")?;
-            launch_join(&player, &addr)?;
+            launch_join(&player, &addr, own.as_ref().map(|(a, b, c)| (a.as_str(), b.as_path(), c.as_path())))?;
             Ok(json!({ "ok": true }))
         }
         // cheats per game: data/states/<id>.cheats, `on|name|code` per line (the player reads it)

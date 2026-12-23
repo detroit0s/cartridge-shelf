@@ -627,25 +627,30 @@ import { createGfx } from './gfx.js';
   }
 
   // ------------------------------------------------------------------ online play nearby (handhelds)
-  async function lanMenu() {
+  // `link`: a Game Boy game joining a friend's link cable with its own game (both run on both sides)
+  async function lanMenu(link = null) {
     closeMenu();
-    showBusy('Looking for games nearby');
+    showBusy(link ? 'Looking for a link cable nearby' : 'Looking for games nearby');
     let st;
     try { st = await api('lan-hosts'); } catch (e) { Sfx.error(); toast(e.message, true); return; } finally { hideBusy(); }
-    const hosts = st.hosts || [];
+    const hosts = (st.hosts || []).filter((h) => String(h.system).endsWith('+link') === !!link);
+    const back = () => (link ? cartMenu() : mainMenu('Join a game nearby'));
+    const text = link
+      ? (hosts.length ? 'Plug your game into theirs: both Game Boys run on both consoles, like two consoles on one cable. Trades, battles and two-player games work; each side keeps its own save.' : 'Nobody is holding out a link cable nearby. On the other console, open their game\'s menu and pick Link cable: host.')
+      : (hosts.length ? 'Games friends are hosting on this network. You get the game from them; NES: you are controller 2.' : 'No game is being hosted nearby. On the other console, open a game\'s menu and pick Play online.');
     openMenu({
-      title: 'JOIN A GAME NEARBY',
-      text: hosts.length ? 'Games friends are hosting on this network. You get the game from them; NES: you are controller 2.' : 'No game is being hosted nearby. On the other console, open a game\'s menu and pick Play online.',
+      title: link ? 'LINK CABLE' : 'JOIN A GAME NEARBY',
+      text,
       items: [
-        ...hosts.map((h) => ({ label: `${h.game} on ${h.name}`, note: SYSTEMS[h.system]?.name || h.system, act: async () => {
-          const r = await run('lan-join', { address: h.address }, 'Joining');
-          if (r && !r.fake) { externalCtx = { g: { id: '', name: h.game, system: h.system }, start: Date.now(), native: true }; document.body.classList.add('playing'); }
+        ...hosts.map((h) => ({ label: `${h.game} on ${h.name}`, note: (SYSTEMS[h.system.replace('+link', '')]?.name || h.system) + (link ? ' · link cable' : ''), act: async () => {
+          const r = await run('lan-join', { address: h.address, id: link ? link.id : '' }, link ? 'Plugging in' : 'Joining');
+          if (r && !r.fake) { externalCtx = { g: link || { id: '', name: h.game, system: h.system }, start: Date.now(), native: true }; document.body.classList.add('playing'); }
           else if (r) toast('Joining works on the console (the game comes from the host)');
         } })),
-        { label: 'Search again', act: () => lanMenu() },
-        { label: 'Back', act: () => mainMenu('Join a game nearby') },
+        { label: 'Search again', act: () => lanMenu(link) },
+        { label: 'Back', act: back },
       ],
-      onCancel: () => mainMenu('Join a game nearby'),
+      onCancel: back,
     });
   }
 
@@ -1165,6 +1170,8 @@ import { createGfx } from './gfx.js';
         { label: NATIVE.includes(g.system) && g.__auto ? '▶ Continue' : '▶ Play', play: true, act: () => { closeMenu(); play(); } },
         NATIVE.includes(g.system) && g.__auto && { label: 'Start over', note: 'from the title', act: () => { closeMenu(); play({ fresh: true }); } },
         NATIVE.includes(g.system) && g.system !== 'ports' && { label: 'Play online', note: 'host, friends join nearby', act: () => { closeMenu(); toast(`Hosting ${g.name}: a friend can join from their shelf`); play({ host: true }); } },
+        NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Host a link cable', note: 'trade, battle, 2 players', act: () => { closeMenu(); toast(`Link cable: ${g.name} waits for a friend (their game's menu: Link cable, join)`); play({ host: true, link: true }); } },
+        NATIVE.includes(g.system) && ['gb', 'gbc'].includes(g.system) && { label: 'Join a link cable…', note: 'with this game', act: () => lanMenu(g) },
         NATIVE.includes(g.system) && ['gb', 'gbc', 'nes', 'gba'].includes(g.system) && { label: 'Cheats', note: 'codes', act: () => cheatsMenu(g) },
         g.__manual && { label: 'Manual', note: 'read it here', act: () => manualMenu(g, 0) },
         g.__shots > 0 && { label: 'Screenshots', note: String(g.__shots), act: () => shotsMenu(g) },
@@ -1678,7 +1685,7 @@ import { createGfx } from './gfx.js';
     try {
       await gfx.playOpen(target, Sfx);
       await gfx.playInsert(g.system, g.name, Sfx, { dive: false });
-      await api('launch', { id: g.id, fresh: !!opts.fresh, host: !!opts.host }).then((st) => { lib = st.library; });
+      await api('launch', { id: g.id, fresh: !!opts.fresh, host: !!opts.host, link: !!opts.link }).then((st) => { lib = st.library; });
     } catch (e) {
       await gfx.playEject(Sfx).catch(() => {});
       document.body.classList.remove('playing');

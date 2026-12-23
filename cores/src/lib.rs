@@ -92,6 +92,16 @@ pub trait Core {
     fn ra_console(&self) -> u32 { 0 }
     /// Writes one byte of RAM in the same layout as `peek` (cheats). Ignored where there is nothing.
     fn poke(&mut self, _addr: u32, _val: u8) {}
+    /// Runs a small slice of a frame (about a scanline); true once the frame is complete. Cores
+    /// without slices run a whole frame. Used to run two linked consoles side by side.
+    fn run_slice(&mut self) -> bool { self.run_frame(); true }
+    /// Link cable: the byte a transfer this console started (as the clock master) is sending, while
+    /// the transfer is still open.
+    fn link_master(&self) -> Option<u8> { None }
+    /// Link cable: the byte this console holds ready for an external clock (as the slave), if any.
+    fn link_slave(&self) -> Option<u8> { None }
+    /// Link cable: the open transfer completes with `received` from the other side.
+    fn link_complete(&mut self, _received: u8) {}
     /// The cartridge ROM bytes, for Game Genie style patches (empty when the core has none).
     fn rom_mut(&mut self) -> &mut [u8] { &mut [] }
 }

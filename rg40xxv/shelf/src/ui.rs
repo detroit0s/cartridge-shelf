@@ -27,6 +27,7 @@ pub enum Act {
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
+    LinkHost, LinkHosts, LinkJoin(String),
 }
 
 #[derive(Clone)]

@@ -34,7 +34,7 @@ use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, 
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
-enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts, Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
+enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
     CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
@@ -277,7 +277,7 @@ impl App {
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
-            Then::LanHosts => { self.menu = Some(self.lan_menu(&v)); }
+            Then::LanHosts(link) => { self.menu = Some(self.lan_menu(&v, link)); }
             Then::PortsList(q, rtr, off) => { self.ports_cache = v.clone(); self.ports_query = q; self.ports_rtr = rtr; self.ports_offset = off; self.menu = Some(self.ports_menu(&v)); }
             Then::Cheats(sel) => { self.cheats = v; self.menu = Some(self.cheats_menu(sel)); }
             Then::Led(sel) => {
@@ -542,6 +542,20 @@ impl App {
                     self.launching = Some(i);
                 }
             }
+            Act::LinkHost => {
+                self.menu = None;
+                if let Some(g) = self.game() {
+                    let i = self.sel();
+                    self.lib.settings["__fresh"] = json!(false);
+                    self.lib.settings["__host"] = json!(true);
+                    self.lib.settings["__link"] = json!(true);
+                    self.sfx_q.push("launch");
+                    self.toast(&format!("Link cable: {} waits for a friend (their game's menu: Link cable, join)", g.name), false);
+                    self.launching = Some(i);
+                }
+            }
+            Act::LinkHosts => self.call("lan-hosts", json!({}), Then::LanHosts(true), Some("Looking for a link cable nearby")),
+            Act::LinkJoin(addr) => { self.menu = None; if let Some(g) = self.game() { self.call("lan-join", json!({ "address": addr, "id": g.id }), Then::Joined, Some("Plugging in")); } }
             Act::Cheats(sel) => { if let Some(g) = self.game() { self.call("cheats-list", json!({ "id": g.id }), Then::Cheats(sel), None); } }
             Act::CheatPick(i) => {
                 let c = self.cheats["cheats"][i].clone();
@@ -657,7 +671,7 @@ impl App {
             }
             Act::RaPassword(user, pass) => self.call("ra-login", json!({ "user": user, "password": pass }), Then::RaLogin, Some("Logging in")),
             Act::RaLogout => { self.call("ra-logout", json!({}), Then::Plain, None); self.menu = Some(self.ra_menu(None)); }
-            Act::LanHosts => self.call("lan-hosts", json!({}), Then::LanHosts, Some("Looking for games nearby")),
+            Act::LanHosts => self.call("lan-hosts", json!({}), Then::LanHosts(false), Some("Looking for games nearby")),
             Act::LanJoin(addr) => { self.menu = None; self.call("lan-join", json!({ "address": addr }), Then::Joined, Some("Joining")); }
             Act::Bluetooth => self.call("bt-list", json!({}), Then::BtList(0), Some("Looking for Bluetooth devices")),
             Act::BtPick(i) => { let v = self.bt_cache.clone(); self.menu = Some(self.bt_device_menu(&v, i)); }
@@ -692,9 +706,11 @@ impl App {
         let Some(g) = self.view().get(i).cloned() else { return };
         let fresh = self.lib.settings["__fresh"].as_bool().unwrap_or(false);
         let host = self.lib.settings["__host"].as_bool().unwrap_or(false);
+        let link = self.lib.settings["__link"].as_bool().unwrap_or(false);
         self.lib.settings["__host"] = json!(false);
+        self.lib.settings["__link"] = json!(false);
         if self.native(&g) {
-            self.call("launch", json!({ "id": g.id, "fresh": fresh, "host": host }), Then::Launch, None);
+            self.call("launch", json!({ "id": g.id, "fresh": fresh, "host": host, "link": link }), Then::Launch, None);
         } else {
             // a PC (the simulator): the web player is not here; just count the play
             self.call("launch", json!({ "id": g.id }), Then::Library(None), None);
@@ -747,6 +763,10 @@ impl App {
         let mut items = vec![item(if native && self.has_auto { "Continue" } else { "Play" }, Act::Play { fresh: false })];
         if native && self.has_auto { items.push(noted("Start over", "from the title", Act::Play { fresh: true })); }
         if native && g.system != "ports" { items.push(noted("Play online", "host, friends join nearby", Act::Host)); }
+        if native && matches!(g.system.as_str(), "gb" | "gbc") {
+            items.push(noted("Host a link cable", "trade, battle, 2 players", Act::LinkHost));
+            items.push(noted("Join a link cable…", "with this game", Act::LinkHosts));
+        }
         if native && matches!(g.system.as_str(), "gb" | "gbc" | "nes" | "gba") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
         if self.has_manual { items.push(noted("Manual", "read it here", Act::Manual(0))); }
         if self.n_shots > 0 { items.push(noted("Screenshots", &self.n_shots.to_string(), Act::Shots(0))); }
@@ -928,13 +948,22 @@ impl App {
         }
     }
 
-    fn lan_menu(&self, st: &Value) -> Menu {
+    fn lan_menu(&self, st: &Value, linking: bool) -> Menu {
         let hosts: Vec<&Value> = st["hosts"].as_array().into_iter().flatten().collect();
-        let mut items: Vec<Item> = hosts.iter().map(|h| noted(&format!("{} on {}", h["game"].as_str().unwrap_or("?"), h["name"].as_str().unwrap_or("?")), system_name(h["system"].as_str().unwrap_or("")), Act::LanJoin(h["address"].as_str().unwrap_or("").to_string()))).collect();
-        items.push(item("Search again", Act::LanHosts));
-        items.push(item("Back", Act::MainMenu(0)));
-        let text = if hosts.is_empty() { "No game is being hosted nearby. On the other console, open a game's menu and pick Play online." } else { "Games friends are hosting on this network. You get the game from them; NES: you are controller 2." };
-        Menu::new("JOIN A GAME NEARBY", items).text(text).cancel(Act::MainMenu(0))
+        // from a Game Boy game's menu: only link cable hosts, joined with that game; from the main menu: the rest
+        let is_link = |h: &&Value| h["system"].as_str().unwrap_or("").ends_with("+link");
+        let shown: Vec<&&Value> = hosts.iter().filter(|h| is_link(h) == linking).collect();
+        let mut items: Vec<Item> = shown.iter().map(|h| {
+            let sys = h["system"].as_str().unwrap_or("").trim_end_matches("+link");
+            let addr = h["address"].as_str().unwrap_or("").to_string();
+            noted(&format!("{} on {}", h["game"].as_str().unwrap_or("?"), h["name"].as_str().unwrap_or("?")), &format!("{}{}", system_name(sys), if linking { " · link cable" } else { "" }), if linking { Act::LinkJoin(addr) } else { Act::LanJoin(addr) })
+        }).collect();
+        items.push(item("Search again", if linking { Act::LinkHosts } else { Act::LanHosts }));
+        items.push(item("Back", if linking { Act::CartMenu } else { Act::MainMenu(0) }));
+        let text = if linking {
+            if shown.is_empty() { "Nobody is holding out a link cable nearby. On the other console, open their game's menu and pick Link cable: host." } else { "Plug your game into theirs: both Game Boys run on both consoles, like two consoles on one cable. Trades, battles and two-player games work; each side keeps its own save." }
+        } else if shown.is_empty() { "No game is being hosted nearby. On the other console, open a game's menu and pick Play online." } else { "Games friends are hosting on this network. You get the game from them; NES: you are controller 2." };
+        Menu::new(if linking { "LINK CABLE" } else { "JOIN A GAME NEARBY" }, items).text(text).cancel(if linking { Act::CartMenu } else { Act::MainMenu(0) })
     }
 
     fn bt_menu(&self, st: &Value, sel: usize) -> Menu {
