@@ -1460,9 +1460,9 @@ const STATUS = [
   ['done', 'The console: an RG35XX Pro (same chip and screen resolution as the RG40XX V, ordered for 24 Dec after the V was cancelled). The image is built for it; the RG40XX V stays a build option'],
   ['done', 'This page and the simulator redrawn as the RG35XX Pro from product photos: body, screen, two sticks, side-by-side shoulders, three shell colours'],
   ['done', 'Thirteen more: low-battery save, per-game buttons and turbo, ROM patches, DS stylus, screenshots as covers, cheats from the libretro database, manuals, shelf looks, save sync with the PC, updates over Wi-Fi, link cable over Wi-Fi, TV mode (all tested in the simulator)'],
-  ['done', 'Image 20261222-11bf1e1 for the RG35XX Pro built on CI with the Pro\'s device tree (sun50i-h700-anbernic-rg35xx-pro, already in the ROCKNIX base), checksums verified, downloaded and ready to flash'],
+  ['done', 'Final image 20261223-370b36c for the RG35XX Pro, with everything above, built on CI (Pro device tree, poppler for PDF manuals, all tests green), checksums verified, downloaded and ready to flash'],
   ['now', 'The console is on its way: ordered 22 Dec at JustinGames (PostNL, address correction requested; PostNL warns of delays until 23 Dec). First boot as soon as it arrives'],
-  ['', 'Speed measurements, HDMI out and the stick calibration (stock firmware snaps the sticks to the axes) on the console'],
+  ['', 'On the console: speed, HDMI and TV mode, stick calibration (stock firmware snaps the sticks), the battery save at 3%, a real link cable trade between two devices, a PDF manual, the Wi-Fi update with a token'],
 ];
 $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join('');
 
