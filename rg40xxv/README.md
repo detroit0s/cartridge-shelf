@@ -285,6 +285,9 @@ The web player has caught up with the console's player: cheats (the shelf's list
 (Options → Turbo buttons), screenshots into the same gallery as on the console (the shelf's
 cartridge menu shows them and can make one the cover), ROM patches (`.ips` / `.bps` next to the
 game, applied in memory), manuals from the cartridge menu, Sync saves, and the DS touch screen under
-your finger. On a phone with no controller the player shows on-screen controls (D-pad, A/B, X/Y on
-DS, L/R, Start/Select, menu, rewind and fast-forward); they hide as soon as a controller connects. Still console-only: the native player itself, the stick light, the link cable and
+your finger. With no controller connected the app shows on-screen controls, on the shelf (slide,
+L/R to jump, A opens, B back, MENU) and in games (D-pad, A/B, X/Y on DS, L/R, Start/Select, menu,
+rewind, fast-forward); they hide as soon as a controller connects. Options → On-screen controls
+switches the game pad between the shelf's style and the look of the game's own console (Game Boy,
+Game Boy Color, NES, Game Boy Advance, DS shell colours and button shapes). Still console-only: the native player itself, the stick light, the link cable and
 online play through the player.

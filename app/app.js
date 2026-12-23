@@ -2246,7 +2246,7 @@ import { createGfx } from './gfx.js';
     };
     // the handheld's own buttons are labelled the Nintendo way (A right, B bottom, X top, Y left):
     // confirm with the button marked A, go back with B. Other controllers keep the usual layout.
-    if (gp.id === 'Handheld controls (built in)') {
+    if (gp.id === 'Handheld controls (built in)' || gp.id === 'Touch controls') {
       [st.a, st.b, st.x, st.y] = [b(1), b(0), b(3), b(2)];
     }
     for (const k in st) {

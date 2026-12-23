@@ -1,15 +1,18 @@
-// On-screen controls for phones and tablets: a touch pad that looks like a standard browser gamepad
-// (the same button numbers as a real controller), so the player and its menu need nothing special.
-// It shows itself only on a touch screen with no controller connected, or with ?touch=1 for testing.
+// On-screen controls for the Android app: a touch pad that looks like a standard browser gamepad
+// (the same button numbers as a real controller), so the shelf, the player and its menus need nothing
+// special. On the shelf page it drives the shelf (slide, open, back, menu) and hides while a game runs;
+// in the player it is the game's controller, in the shelf's style or styled like the game's own console.
+// Only in the Android app (?android=1 on the page or its parent), or with ?touch=1 for testing.
 (() => {
   const q = new URLSearchParams(location.search);
-  const forced = q.has('touch');
-  const coarse = matchMedia('(pointer: coarse)').matches;
-  const onConsole = (() => { try { return !!parent.__console; } catch { return false; } })();
-  if (!forced && (!coarse || onConsole)) return;
+  const parentQ = (() => { try { return new URLSearchParams(parent.location.search); } catch { return q; } })();
+  const forced = q.has('touch') || parentQ.has('touch');
+  const android = q.has('android') || parentQ.has('android') || !!(window.Android && window.Android.padState);
+  if (!forced && !android) return;
+  const shelf = !!document.getElementById('emu');     // the shelf page, not the player
   const system = q.get('system') || '';
   const ds = system === 'nds';
-  const shoulders = ds || system === 'gba';
+  const shoulders = shelf || ds || system === 'gba';
 
   // standard gamepad numbering: 0 B(bottom) 1 A(right) 2 Y(left) 3 X(top) 4 L 5 R 6 LT 7 RT 8 Select 9 Start 12-15 d-pad 16 Menu
   const pad = {
@@ -21,14 +24,19 @@
   let shown = false;
   // a tap shorter than one frame must still be seen as pressed once: a release waits until the press was read
   const seen = new Set(), late = new Set();
-  navigator.getGamepads = () => {
+  const emu = document.getElementById('emu');
+  const read = () => {
     const real = [...prev()].filter((p) => p && p.connected);
     if (real.length) { show(false); return prev(); }
+    if (shelf && emu && !emu.hidden) { show(false); return prev(); } // a game is running in its frame: that frame has its own pad
     show(true);
     for (const i of late) if (seen.has(i)) { late.delete(i); release(i); }
     pad.buttons.forEach((b, i) => { if (b.pressed) seen.add(i); });
     return [pad, null, null, null];
   };
+  // android-pad.js defines getGamepads as a read-only property, so a plain assignment would be ignored there
+  try { Object.defineProperty(navigator, 'getGamepads', { value: read, configurable: true, writable: true }); }
+  catch { navigator.getGamepads = read; }
   const release = (i) => {
     const b = pad.buttons[i];
     b.pressed = b.touched = false; b.value = 0;
@@ -51,17 +59,16 @@
     <div class="tp-top">
       ${shoulders ? '<div class="tp-btn tp-pill" data-b="4">L</div>' : '<span></span>'}
       <div class="tp-mid">
-        <div class="tp-btn tp-small" data-b="6">&#9664;&#9664;</div>
-        <div class="tp-btn tp-small" data-b="16">MENU</div>
-        <div class="tp-btn tp-small" data-b="7">&#9654;&#9654;</div>
+        ${shelf ? '' : '<div class="tp-btn tp-small" data-b="6">&#9664;&#9664;</div>'}
+        <div class="tp-btn tp-small" data-b="${shelf ? 9 : 16}">MENU</div>
+        ${shelf ? '' : '<div class="tp-btn tp-small" data-b="7">&#9654;&#9654;</div>'}
       </div>
       ${shoulders ? '<div class="tp-btn tp-pill" data-b="5">R</div>' : '<span></span>'}
     </div>
     <div class="tp-main">
       <div class="tp-dpad" id="tp-dpad"><div class="tp-cross"><i class="u"></i><i class="d"></i><i class="l"></i><i class="r"></i></div></div>
       <div class="tp-center">
-        <div class="tp-btn tp-pill tp-tiny" data-b="8">SELECT</div>
-        <div class="tp-btn tp-pill tp-tiny" data-b="9">START</div>
+        ${shelf ? '' : '<div class="tp-btn tp-pill tp-tiny" data-b="8">SELECT</div><div class="tp-btn tp-pill tp-tiny" data-b="9">START</div>'}
       </div>
       <div class="tp-face ${ds ? 'four' : ''}">
         ${ds ? '<div class="tp-btn tp-round x" data-b="3">X</div><div class="tp-btn tp-round y" data-b="2">Y</div>' : ''}
@@ -71,11 +78,26 @@
     </div>`;
   const style = document.createElement('style');
   style.textContent = `
-    #tpad { position: fixed; left: 0; right: 0; bottom: 0; z-index: 11; display: none; flex-direction: column; gap: 10px;
+    #tpad { position: fixed; left: 0; right: 0; bottom: 0; z-index: ${shelf ? 60 : 11}; display: none; flex-direction: column; gap: 10px;
             padding: 8px 12px calc(14px + env(safe-area-inset-bottom)); user-select: none; -webkit-user-select: none; touch-action: none; }
     body.touch #tpad { display: flex; }
     body.touch #screen, body.touch #fx { top: 6px; transform: translate(-50%, 0); }
-    body.touch #keys { display: none; }
+    body.touch #keys, body.touch #hints { display: none; }
+    /* ---- like the original console: the shell colour behind the pad, the buttons' own shapes and colours */
+    #tpad.console { --shell: #c8c4bc; --dpad: #2a2a2a; --ab: #a2286a; --ab-ink: #fff; --pill: #8a8a8a; --pill-ink: #111; --ink: #333; }
+    #tpad.console.sys-gbc { --shell: #6f3fa0; --dpad: #26222f; --ab: #26222f; --ab-ink: #ddd; --pill: #3a3a44; --pill-ink: #ddd; --ink: #eee; }
+    #tpad.console.sys-nes { --shell: #d9d5cf; --dpad: #1c1c1c; --ab: #c8102e; --ab-ink: #fff; --pill: #3c3c3c; --pill-ink: #c8102e; --ink: #222; }
+    #tpad.console.sys-gba { --shell: #3d3f8c; --dpad: #26262e; --ab: #cfd0dd; --ab-ink: #222; --pill: #cfd0dd; --pill-ink: #222; --ink: #eee; }
+    #tpad.console.sys-nds { --shell: #e6e6ea; --dpad: #3a3a3e; --ab: #d4d4d9; --ab-ink: #222; --pill: #d4d4d9; --pill-ink: #222; --ink: #333; }
+    #tpad.console .tp-btn { background: var(--pill); border-color: rgba(0, 0, 0, .35); color: var(--pill-ink); box-shadow: 0 3px 0 rgba(0,0,0,.35); }
+    #tpad.console .tp-round { background: var(--ab); color: var(--ab-ink); }
+    #tpad.console .tp-cross i { background: var(--dpad); border-color: rgba(0, 0, 0, .45); }
+    #tpad.console .tp-tiny { transform: rotate(-22deg); border-radius: 12px; }
+    #tpad.console.sys-nes .tp-tiny, #tpad.console.sys-gba .tp-tiny, #tpad.console.sys-nds .tp-tiny { transform: none; }
+    #tpad.console.sys-nes .tp-round { border-radius: 50%; }
+    #tpad.console .tp-btn.on, #tpad.console .tp-cross i.on { filter: brightness(1.35); box-shadow: 0 1px 0 rgba(0,0,0,.35); transform: translateY(2px); }
+    #tpad.console.sys-gb .tp-face { transform: rotate(-20deg); } #tpad.console.sys-gb .tp-face .tp-round { transform: rotate(20deg); }
+    @media (orientation: portrait) { #tpad.console { background: var(--shell); padding-top: 14px; box-shadow: 0 -6px 18px rgba(0,0,0,.35); } }
     .tp-top { display: flex; justify-content: space-between; align-items: center; }
     .tp-mid { display: flex; gap: 10px; }
     .tp-main { display: flex; justify-content: space-between; align-items: flex-end; }
@@ -106,7 +128,9 @@
     .tp-face.four .a { right: 0; top: 44px; }
     .tp-face.four .b { left: 44px; bottom: 0; }
     @media (orientation: portrait) {
-      /* the pause menu sits above the pad, so the pad still drives it */
+      /* the shelf's menus and the pause menu sit above the pad, so the pad still drives them */
+      body.touch #overlay { align-items: flex-start; padding-top: 8px; box-sizing: border-box; }
+      body.touch #overlay .panel { max-height: calc(100vh - 250px); overflow-y: auto; }
       body.touch #menu.open { place-items: start center; padding-top: 10px; box-sizing: border-box; }
       body.touch .panel { max-height: calc(100vh - 270px); }
     }
@@ -147,7 +171,7 @@
   root.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.preventDefault();
-    root.setPointerCapture(e.pointerId);
+    try { root.setPointerCapture(e.pointerId); } catch { /* synthetic event */ }
     if (dpadEl.contains(e.target)) { fingers.set(e.pointerId, { kind: 'dpad' }); dpad(e.clientX, e.clientY, true); return; }
     const f = { kind: 'btn', i: -1, el: null };
     fingers.set(e.pointerId, f);
@@ -168,6 +192,13 @@
   root.addEventListener('pointerup', lift);
   root.addEventListener('pointercancel', lift);
   root.addEventListener('contextmenu', (e) => e.preventDefault());
+
+  function setSkin(mode) {
+    root.classList.toggle('console', mode === 'console' && !shelf);
+    for (const c of [...root.classList]) if (c.startsWith('sys-')) root.classList.remove(c);
+    if (mode === 'console' && !shelf) root.classList.add('sys-' + (system || 'gb'));
+  }
+  window.__touchPad = { setSkin, get shown() { return shown; } };
 
   function show(on) {
     if (on === shown) return;

@@ -55,6 +55,7 @@ const DEFAULTS = {
   ffSpeed: 3, ffMode: 'hold', pauseOnBlur: true, resume: 'ask', slot: 1, bootAnim: true,
   dsLayout: 'stacked', dsSwap: false,
   turbo: {},   // game buttons pressed every other frame while held, e.g. { A: true }
+  padSkin: 'shelf',   // on-screen controls (Android): 'shelf' or 'console' (styled like the game's console)
 };
 let S = structuredClone(DEFAULTS);
 let KEYS = structuredClone(DEFAULT_KEYS);
@@ -887,6 +888,7 @@ function optionsPage() {
     title: 'OPTIONS',
     items: [
       { label: 'Turbo buttons', value: '▸', dim: true, act: () => push(turboPage) },
+      ...(window.__touchPad ? [choice('On-screen controls', 'padSkin', [['shelf', 'Shelf style'], ['console', 'Like the original console']], () => window.__touchPad.setSkin(S.padSkin))] : []),
       choice('Fast-forward speed', 'ffSpeed', [[2, '2×'], [3, '3×'], [4, '4×'], [6, '6×'], [8, '8×']]),
       choice('Fast-forward button', 'ffMode', [['hold', 'Hold'], ['toggle', 'Press to toggle']], () => { ffToggled = false; }),
       choice('Pause when in background', 'pauseOnBlur', onOff),
@@ -1312,6 +1314,7 @@ async function eject() {
 async function main() {
   if (!CORE_ID) return fallback('unknown system');
   await loadSettings();
+  if (window.__touchPad) window.__touchPad.setSkin(S.padSkin);
   // the power-on animation plays while the core and the cartridge load
   const boot = S.bootAnim ? powerOn(SYSTEM, { name: NAME.replace(/^THE /i, ''), volume: S.muted ? 0 : S.volume / 100 }) : null;
   if (boot) $('#loading').style.display = 'none';
