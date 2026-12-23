@@ -219,6 +219,22 @@
     psx:  { name: 'PlayStation',      tag: 'CD',      shell: 'grey',     external: true, emu: 'DuckStation' },
     psp:  { name: 'PSP',              tag: 'UMD',     shell: 'charcoal', external: true, emu: 'PPSSPP' },
     ps2:  { name: 'PlayStation 2',    tag: 'DVD',     shell: 'charcoal', external: true, emu: 'PCSX2 (NetherSX2 on Android)' },
+    // played on the console by libretro cores in the native player (the web player has no core for them)
+    sms:  { name: 'Master System',    tag: '8-BIT',   shell: 'charcoal' },
+    gg:   { name: 'Game Gear',        tag: 'POCKET',  shell: 'charcoal' },
+    segacd:{ name: 'Sega CD',         tag: 'CD',      shell: 'charcoal' },
+    '32x':{ name: 'Sega 32X',         tag: '32X',     shell: 'charcoal' },
+    pce:  { name: 'PC Engine',        tag: 'HUCARD',  shell: 'white' },
+    pcecd:{ name: 'PC Engine CD',     tag: 'CD',      shell: 'white' },
+    neogeo:{ name: 'Neo Geo',         tag: 'MVS',     shell: 'charcoal' },
+    arcade:{ name: 'Arcade',          tag: 'ARCADE',  shell: 'charcoal' },
+    ngp:  { name: 'Neo Geo Pocket',   tag: 'POCKET',  shell: 'charcoal' },
+    ws:   { name: 'WonderSwan',       tag: 'POCKET',  shell: 'white' },
+    vb:   { name: 'Virtual Boy',      tag: 'VB',      shell: 'red' },
+    a26:  { name: 'Atari 2600',       tag: '2600',    shell: 'charcoal' },
+    a78:  { name: 'Atari 7800',       tag: '7800',    shell: 'charcoal' },
+    lynx: { name: 'Atari Lynx',       tag: 'LYNX',    shell: 'charcoal' },
+    dc:   { name: 'Dreamcast',        tag: 'GD-ROM',  shell: 'white' },
   };
 
   window.CARTS = CARTS;

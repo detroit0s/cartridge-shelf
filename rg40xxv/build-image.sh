@@ -42,10 +42,11 @@ PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl 
       iwd bluez avahi-daemon openssh-server zram-tools
       cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
       cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
-      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip poppler-utils)
+      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip poppler-utils
+      libretro-snes9x libretro-genesisplusgx libretro-beetle-vb libretro-beetle-wswan)   # emulator cores Debian ships
 rm -rf "$ROOT"
 mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
-  --components=main,non-free-firmware trixie "$ROOT" http://deb.debian.org/debian
+  --components=main,non-free-firmware,non-free trixie "$ROOT" http://deb.debian.org/debian
 
 # kernel modules and firmware from ROCKNIX, where ROCKNIX's initramfs and Debian's kmod both look
 mkdir -p "$ROOT/usr/lib/modules" "$ROOT/usr/lib/kernel-overlays/base/lib/modules" "$ROOT/usr/lib/firmware"
@@ -77,6 +78,12 @@ mkdir -p "$ROOT/opt/cartridge-shelf/models"
 install -m 755 "$BIN" "$ROOT/opt/cartridge-shelf/cartridge-shelf"
 # the native game player (our cores full screen); the backend uses it when it is there
 [ -n "$PLAYER" ] && install -m 755 "$PLAYER" "$ROOT/opt/cartridge-shelf/cartridge-play"
+# libretro cores for the other consoles: Debian's packages, plus the ones built by the
+# "Libretro cores" workflow (CORES = a folder of *_libretro.so)
+mkdir -p "$ROOT/opt/cartridge-shelf/cores"
+for so in "$ROOT"/usr/lib/aarch64-linux-gnu/libretro/*_libretro.so; do [ -f "$so" ] && ln -sf "/usr/lib/aarch64-linux-gnu/libretro/$(basename "$so")" "$ROOT/opt/cartridge-shelf/cores/"; done
+if [ -n "${CORES:-}" ] && [ -d "$CORES" ]; then install -m 644 "$CORES"/*_libretro.so "$ROOT/opt/cartridge-shelf/cores/" 2>/dev/null || true; fi
+echo "emulator cores:"; ls "$ROOT/opt/cartridge-shelf/cores/"
 # the native shelf (the screen itself, no browser); cartridge-kiosk prefers it when present
 [ -n "$SHELF_UI" ] && install -m 755 "$SHELF_UI" "$ROOT/opt/cartridge-shelf/cartridge-shelf-ui"
 mkdir -p "$ROOT/opt/cartridge-shelf/fonts" && cp "$HERE/shelf/fonts/"*.ttf "$HERE/shelf/fonts/"*.txt "$ROOT/opt/cartridge-shelf/fonts/"

@@ -317,6 +317,9 @@ pub fn rom_hash(system: &str, rom: &[u8]) -> String {
     let data: &[u8] = if system == "nes" && rom.len() > 16 && &rom[0..4] == b"NES\x1a" {
         let trainer = if rom[6] & 4 != 0 { 512 } else { 0 };
         &rom[16 + trainer..]
+    } else if system == "snes" && rom.len() % 1024 == 512 { &rom[512..]          // a copier header
+    } else if system == "lynx" && rom.len() > 64 && &rom[0..4] == b"LYNX" { &rom[64..]
+    } else if system == "a78" && rom.len() > 128 && rom[1..10] == *b"ATARI7800" { &rom[128..]
     } else { rom };
     use md5::Digest;
     format!("{:x}", md5::Md5::digest(data))

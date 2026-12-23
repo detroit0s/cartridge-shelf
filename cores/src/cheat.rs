@@ -79,7 +79,9 @@ pub fn parse(system: &str, code: &str) -> Result<Vec<Op>, String> {
                     _ => return Err(format!("unsupported CodeBreaker type {ty:X} in {part} (8-bit `3…` and 16-bit `8…` writes work)")),
                 }
             }
-            _ => return Err(format!("no cheat formats for {system}")),
+            // other systems: the code is kept as typed and handed to the core (libretro cores decode
+            // Game Genie, Action Replay, GameShark… themselves); nothing for us to do each frame
+            _ => {}
         }
     }
     Ok(ops)

@@ -13,14 +13,14 @@ extern "system" {
     fn LoadLibraryA(name: *const c_char) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, name: *const c_char) -> *mut c_void;
 }
-fn open_lib(name: &str) -> *mut c_void {
+pub fn open_lib(name: &str) -> *mut c_void {
     let c = CString::new(name).unwrap();
     #[cfg(not(windows))]
     unsafe { dlopen(c.as_ptr(), 2) }
     #[cfg(windows)]
     unsafe { LoadLibraryA(c.as_ptr()) }
 }
-fn sym(lib: *mut c_void, name: &str) -> *mut c_void {
+pub fn sym(lib: *mut c_void, name: &str) -> *mut c_void {
     let c = CString::new(name).unwrap();
     #[cfg(not(windows))]
     unsafe { dlsym(lib, c.as_ptr()) }

@@ -579,6 +579,22 @@ const ROM_SYSTEMS: &[RomSys] = &[
     RomSys { key: "md", ext: &["md", "gen", "smd", "68k"], folders: &["md", "genesis", "megadrive", "mega drive", "sega genesis", "sega mega drive"], thumbs: "Sega - Mega Drive - Genesis" },
     RomSys { key: "n64", ext: &["n64", "z64", "v64"], folders: &["n64", "nintendo 64"], thumbs: "Nintendo - Nintendo 64" },
     RomSys { key: "nds", ext: &["nds"], folders: &["nds", "ds", "nintendo ds"], thumbs: "Nintendo - Nintendo DS" },
+    // played by libretro cores in the native player (see rg40xxv/player/src/libretro.rs)
+    RomSys { key: "sms", ext: &["sms"], folders: &["sms", "master system", "mastersystem", "sega master system"], thumbs: "Sega - Master System - Mark III" },
+    RomSys { key: "gg", ext: &["gg"], folders: &["gg", "game gear", "gamegear", "sega game gear"], thumbs: "Sega - Game Gear" },
+    RomSys { key: "segacd", ext: &[], folders: &["segacd", "sega cd", "megacd", "mega cd", "mega-cd"], thumbs: "Sega - Mega-CD - Sega CD" },
+    RomSys { key: "32x", ext: &["32x"], folders: &["32x", "sega 32x"], thumbs: "Sega - 32X" },
+    RomSys { key: "pce", ext: &["pce", "sgx"], folders: &["pce", "pcengine", "pc engine", "tg16", "turbografx", "turbografx-16", "turbografx16"], thumbs: "NEC - PC Engine - TurboGrafx 16" },
+    RomSys { key: "pcecd", ext: &[], folders: &["pcecd", "pce-cd", "pc engine cd", "tgcd", "turbografx-cd", "turbografx cd"], thumbs: "NEC - PC Engine CD - TurboGrafx-CD" },
+    RomSys { key: "neogeo", ext: &[], folders: &["neogeo", "neo geo", "neo-geo"], thumbs: "SNK - Neo Geo" },
+    RomSys { key: "arcade", ext: &[], folders: &["arcade", "fbneo", "fba", "mame", "mame2003", "mame2003-plus"], thumbs: "FBNeo - Arcade Games" },
+    RomSys { key: "ngp", ext: &["ngp", "ngc"], folders: &["ngp", "ngpc", "neo geo pocket", "neo geo pocket color"], thumbs: "SNK - Neo Geo Pocket Color" },
+    RomSys { key: "ws", ext: &["ws", "wsc"], folders: &["ws", "wsc", "wonderswan", "wonderswan color"], thumbs: "Bandai - WonderSwan Color" },
+    RomSys { key: "vb", ext: &["vb", "vboy"], folders: &["vb", "virtualboy", "virtual boy"], thumbs: "Nintendo - Virtual Boy" },
+    RomSys { key: "a26", ext: &["a26"], folders: &["a26", "atari2600", "atari 2600", "2600"], thumbs: "Atari - 2600" },
+    RomSys { key: "a78", ext: &["a78"], folders: &["a78", "atari7800", "atari 7800", "7800"], thumbs: "Atari - 7800" },
+    RomSys { key: "lynx", ext: &["lnx"], folders: &["lynx", "atari lynx", "atarilynx"], thumbs: "Atari - Lynx" },
+    RomSys { key: "dc", ext: &["gdi", "cdi"], folders: &["dc", "dreamcast", "sega dreamcast"], thumbs: "Sega - Dreamcast" },
     RomSys { key: "3ds", ext: &["3ds", "cia", "cci", "cxi"], folders: &["3ds", "nintendo 3ds"], thumbs: "Nintendo - Nintendo 3DS" },
     RomSys { key: "gc", ext: &["gcm", "gcz"], folders: &["gc", "gcn", "gamecube", "nintendo gamecube"], thumbs: "Nintendo - GameCube" },
     RomSys { key: "wii", ext: &["wbfs", "wad"], folders: &["wii", "nintendo wii"], thumbs: "Nintendo - Wii" },
@@ -594,6 +610,62 @@ const ROM_SYSTEMS: &[RomSys] = &[
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu", "psx", "psp", "ps2"];
 /// Systems the native player (cartridge-play, Linux handhelds) runs with our own cores.
 const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "ports"];
+/// Systems a libretro core plays in the native player, with the core files that do (the first
+/// found in the cores folder wins). Same table as rg40xxv/player/src/libretro.rs.
+const LIBRETRO: &[(&str, &[&str])] = &[
+    ("snes", &["snes9x2010", "snes9x"]),
+    ("md", &["genesis_plus_gx", "picodrive"]), ("sms", &["genesis_plus_gx"]), ("gg", &["genesis_plus_gx"]), ("segacd", &["genesis_plus_gx"]), ("32x", &["picodrive"]),
+    ("pce", &["mednafen_pce_fast"]), ("pcecd", &["mednafen_pce_fast"]),
+    ("neogeo", &["fbneo"]), ("arcade", &["fbneo", "mame2003_plus"]),
+    ("psx", &["pcsx_rearmed"]),
+    ("ngp", &["mednafen_ngp"]), ("ws", &["mednafen_wswan"]), ("vb", &["mednafen_vb"]), ("lynx", &["handy"]),
+    ("a26", &["stella2014", "stella"]), ("a78", &["prosystem"]),
+    ("n64", &["mupen64plus_next"]), ("psp", &["ppsspp"]), ("dc", &["flycast"]),
+];
+/// BIOS files some systems need, in a `bios` folder on the games card (any one of each group).
+const BIOS: &[(&str, &[&[&str]])] = &[
+    ("psx", &[&["scph1001.bin", "scph5501.bin", "scph5500.bin", "scph5502.bin", "scph7001.bin", "psxonpsp660.bin"]]),
+    ("segacd", &[&["bios_CD_U.bin", "bios_CD_E.bin", "bios_CD_J.bin"]]),
+    ("pcecd", &[&["syscard3.pce"]]),
+    ("neogeo", &[&["neogeo.zip"]]),
+    ("dc", &[&["dc_boot.bin"]]),
+];
+/// The libretro cores: /opt/cartridge-shelf/cores on the console (CARTRIDGE_CORES to override),
+/// rg40xxv/cores-bin in a checkout (the simulator).
+fn cores_dir() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("CARTRIDGE_CORES").map(PathBuf::from).filter(|p| p.is_dir()) { return Some(p); }
+    if let Some(r) = sim() { return r.parent().map(|p| p.join("rg40xxv").join("cores-bin")).filter(|p| p.is_dir()); }
+    Some(PathBuf::from("/opt/cartridge-shelf/cores")).filter(|p| p.is_dir())
+}
+/// The core file that plays a system, if it is there.
+fn libretro_core(sys: &str) -> Option<PathBuf> {
+    let dir = cores_dir()?;
+    let names = LIBRETRO.iter().find(|(s, _)| *s == sys)?.1;
+    for n in names { for e in ["so", "dll"] { let p = dir.join(format!("{n}_libretro.{e}")); if p.exists() { return Some(p); } } }
+    None
+}
+/// Everything the native player can play here: our cores, then the libretro cores present.
+fn native_systems() -> Vec<String> {
+    let mut v: Vec<String> = NATIVE.iter().map(|s| s.to_string()).collect();
+    if cores_dir().is_some() { v.extend(LIBRETRO.iter().filter(|(s, _)| libretro_core(s).is_some()).map(|(s, _)| s.to_string())); }
+    v
+}
+/// The `bios` folder: on a games card, else in the console's own games folder.
+fn bios_dir() -> PathBuf {
+    for d in usb_drives() { let b = d.join("bios"); if b.is_dir() { return b; } }
+    let home = console_roms().unwrap_or_else(|| PathBuf::from(".")).join("bios");
+    let _ = fs::create_dir_all(&home);
+    home
+}
+/// A readable message when a system's BIOS file is not there.
+fn bios_missing(sys: &str) -> Option<String> {
+    let groups = BIOS.iter().find(|(s, _)| *s == sys)?.1;
+    let dir = bios_dir();
+    let missing: Vec<&&[&str]> = groups.iter().filter(|g| !g.iter().any(|f| dir.join(f).exists())).collect();
+    if missing.is_empty() { return None; }
+    let want: Vec<String> = missing.iter().map(|g| if g.len() == 1 { g[0].to_string() } else { format!("{} (or {})", g[0], g[1..].join(", ")) }).collect();
+    Some(format!("This game needs a BIOS file in the bios folder of the games card: {}", want.join("; ")))
+}
 
 /// The native game player, when this is a handheld image that has one (set in cartridge-shelf.service).
 fn native_player() -> Option<PathBuf> {
@@ -822,6 +894,10 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
+    if !NATIVE.contains(&sys) {
+        let core = libretro_core(sys).ok_or_else(|| format!("No emulator core for {sys} on this console."))?;
+        cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir());
+    }
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
     if link { cmd.arg("--link"); }
@@ -868,6 +944,10 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states).arg("--window");
+    if !NATIVE.contains(&sys) {
+        let core = libretro_core(sys).ok_or_else(|| format!("No emulator core for {sys} in rg40xxv/cores-bin."))?;
+        cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir());
+    }
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
     if link { cmd.arg("--link"); }
@@ -1023,6 +1103,17 @@ fn rom_system(p: &Path) -> Option<&'static str> {
         // a port: only scripts inside a folder called "ports" (or a port's own folder in it)
         let in_ports = p.ancestors().skip(1).take(3).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ports")).unwrap_or(false));
         return if in_ports { Some("ports") } else { None };
+    }
+    // discs and zips look the same for several systems: the folder decides first
+    if ["cue", "chd", "m3u", "ccd", "iso", "zip", "7z", "bin", "pbp", "cso"].contains(&ext.as_str()) {
+        let mut d = p.parent();
+        while let Some(dir) = d {
+            let n = dir.file_name().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+            if let Some(r) = ROM_SYSTEMS.iter().find(|r| r.folders.contains(&n.as_str())) {
+                return Some(r.key);
+            }
+            d = dir.parent();
+        }
     }
     if let Some(r) = ROM_SYSTEMS.iter().find(|r| r.ext.contains(&ext.as_str())) {
         return Some(r.key);
@@ -1222,7 +1313,7 @@ fn state_json(st: &State) -> Value {
         "romFolders": config(&st.paths)["romFolders"],
         "emulators": config(&st.paths)["emulators"],
         "console": console(),
-        "nativePlayer": if native_player().is_some() { json!(NATIVE) } else { json!([]) },
+        "nativePlayer": if native_player().is_some() { json!(native_systems()) } else { json!([]) },
         "sim": sim().is_some(),
         "android": cfg!(target_os = "android"),
         "simSticks": sim_sticks().iter().map(|p| { let n = p.file_name().unwrap().to_string_lossy().to_string(); json!({"name": n, "plugged": sim_plugged(&config(&st.paths)).contains(&n)}) }).collect::<Vec<_>>(),
@@ -1640,7 +1731,8 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                     let sys = s(g, "system");
                     if sys == "ports" && console() && sim().is_none() {
                         launch_port(Path::new(&s(g, "path")))?;
-                    } else if let Some(player) = native_player().filter(|_| NATIVE.contains(&sys.as_str())) {
+                    } else if let Some(player) = native_player().filter(|_| native_systems().iter().any(|s| *s == sys)) {
+                        if let Some(m) = bios_missing(&sys) { return Err(m); }
                         let save = save_path(&st.paths, &id)?;
                         let states = st.paths.data.join("states").join(&id);
                         let fresh = body.get("fresh").and_then(|v| v.as_bool()).unwrap_or(false);

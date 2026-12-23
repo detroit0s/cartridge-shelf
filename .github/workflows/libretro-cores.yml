@@ -1,0 +1,39 @@
+# Cross-builds the libretro cores the console image needs and Debian does not ship (PlayStation,
+# PC Engine, Neo Geo Pocket, Atari, 32X, arcade) for arm64, and keeps them on the "cores-arm64"
+# release of this repository; the image build fetches them from there. Run it by hand, or it runs
+# when its script changes. Release files do not count against the Actions storage quota.
+name: Libretro cores
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [rg40xxv-os]
+    paths: [rg40xxv/tools/build_cores.sh, .github/workflows/libretro-cores.yml]
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+
+      - name: Build the cores (arm64)
+        run: bash rg40xxv/tools/build_cores.sh /tmp/cores
+
+      - name: Put them on the cores-arm64 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd /tmp/cores
+          ls *_libretro.so
+          tar -cJf libretro-cores-aarch64.tar.xz *_libretro.so BUILT.txt
+          gh release view cores-arm64 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create cores-arm64 -R "$GITHUB_REPOSITORY" --title "Libretro cores (arm64)" --notes "Cross-built by the Libretro cores workflow; the card image build installs these into /opt/cartridge-shelf/cores."
+          gh release upload cores-arm64 libretro-cores-aarch64.tar.xz BUILT.txt --clobber -R "$GITHUB_REPOSITORY"

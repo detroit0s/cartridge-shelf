@@ -49,6 +49,9 @@ pub mod btn {
     pub const L: u32 = 1 << 9;
     pub const X: u32 = 1 << 10;
     pub const Y: u32 = 1 << 11;
+    /// Triggers, for cores whose games use them (libretro: PlayStation, N64…); our cores ignore them.
+    pub const L2: u32 = 1 << 12;
+    pub const R2: u32 = 1 << 13;
 }
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -105,6 +108,9 @@ pub trait Core {
     fn link_complete(&mut self, _received: u8) {}
     /// The cartridge ROM bytes, for Game Genie style patches (empty when the core has none).
     fn rom_mut(&mut self) -> &mut [u8] { &mut [] }
+    /// Cheat codes in the console's own formats, for cores that decode them themselves (libretro);
+    /// our cores decode in cheat.rs instead and ignore this.
+    fn set_cheat_codes(&mut self, _codes: &[(bool, String)]) {}
 }
 
 /// Pick a core from the system name ("gb", "gbc", "nes", "gba") or, if empty, from the ROM.

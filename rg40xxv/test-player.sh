@@ -73,3 +73,29 @@ first=$(head -c 1 saves/padtest.sav | od -An -tx1 | tr -d ' ')
 echo "save starts with $first ($(stat -c %s saves/padtest.sav) bytes)"
 test "$first" = 42
 echo "native player test passed"
+
+# a libretro core (Debian's genesis_plus_gx, when installed): a Master System program made here
+# paints the whole screen red; the player must load the core, run it and see red
+CORE=$(ls /usr/lib/*/libretro/genesis_plus_gx_libretro.so 2>/dev/null | head -1)
+if [ -n "$CORE" ]; then
+python3 - <<'PY'
+rom = bytearray(0x8000)
+code = bytes([
+    0xF3, 0xED, 0x56, 0x31, 0xF0, 0xDF,            # di ; im 1 ; ld sp,0xDFF0
+    0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0xC0, 0xD3, 0xBF,  # CRAM address 0
+    0x06, 0x20, 0x3E, 0x03, 0xD3, 0xBE, 0x10, 0xFC,  # all 32 colours = 3 (full red)
+    0x3E, 0x00, 0xD3, 0xBF, 0x3E, 0x87, 0xD3, 0xBF,  # register 7 = 0: backdrop = sprite palette entry 0
+    0x3E, 0x40, 0xD3, 0xBF, 0x3E, 0x81, 0xD3, 0xBF,  # register 1 = 0x40: display on
+    0x18, 0xFE])                                    # jr $
+rom[0:len(code)] = code
+rom[0x7FF0:0x7FF8] = b"TMR SEGA"                   # the header Sega's BIOS looks for
+rom[0x7FFF] = 0x4C                                 # 32 KB, export
+open("red.sms", "wb").write(rom)
+PY
+  "$BIN" --system sms --rom red.sms --core "$CORE" --bios "$T" --bench 120 | tee bench.txt
+  grep -q "picture 256x192" bench.txt
+  grep -E "average colour (2[0-9][0-9]|1[89][0-9]) [0-9] [0-9]$" bench.txt     # red, no green, no blue
+  echo "libretro core ok"
+else
+  echo "no genesis_plus_gx core on this machine: libretro test skipped"
+fi

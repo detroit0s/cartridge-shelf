@@ -86,7 +86,10 @@ pub fn system_name(k: &str) -> &'static str {
     match k {
         "gb" => "Game Boy", "gbc" => "Game Boy Color", "gba" => "Game Boy Advance", "nes" => "NES", "snes" => "Super NES",
         "md" => "Mega Drive", "n64" => "Nintendo 64", "nds" => "Nintendo DS", "3ds" => "Nintendo 3DS", "gc" => "GameCube",
-        "wii" => "Wii", "wiiu" => "Wii U", "psx" => "PlayStation", "ps2" => "PlayStation 2", "psp" => "PSP", "pc" => "PC", "ports" => "PC port", _ => "Game",
+        "wii" => "Wii", "wiiu" => "Wii U", "psx" => "PlayStation", "ps2" => "PlayStation 2", "psp" => "PSP", "pc" => "PC", "ports" => "PC port",
+        "sms" => "Master System", "gg" => "Game Gear", "segacd" => "Sega CD", "32x" => "Sega 32X", "pce" => "PC Engine", "pcecd" => "PC Engine CD",
+        "neogeo" => "Neo Geo", "arcade" => "Arcade", "ngp" => "Neo Geo Pocket", "ws" => "WonderSwan", "vb" => "Virtual Boy",
+        "a26" => "Atari 2600", "a78" => "Atari 7800", "lynx" => "Atari Lynx", "dc" => "Dreamcast", _ => "Game",
     }
 }
 

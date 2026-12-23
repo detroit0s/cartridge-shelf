@@ -22,6 +22,7 @@
 mod pad;
 mod buttons;
 mod dual;
+mod libretro;
 mod menu;
 mod shot;
 mod net;
@@ -32,10 +33,10 @@ use retro_cores::{btn, Core, SAMPLE_RATE};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool, link: bool }
+struct Args { system: String, rom: PathBuf, save: Option<PathBuf>, states: Option<PathBuf>, resume: bool, frames: Option<u64>, bench: Option<u64>, host: bool, join: Option<String>, ra: Option<PathBuf>, window: bool, link: bool, core: Option<PathBuf>, bios: Option<PathBuf> }
 
 fn args() -> Result<Args, String> {
-    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false, link: false };
+    let mut a = Args { system: String::new(), rom: PathBuf::new(), save: None, states: None, resume: false, frames: None, bench: None, host: false, join: None, ra: None, window: false, link: false, core: None, bios: None };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or(format!("{k} needs a value"));
@@ -50,12 +51,14 @@ fn args() -> Result<Args, String> {
             "--ra" => a.ra = Some(v()?.into()),
             "--window" => a.window = true,
             "--link" => a.link = true,
+            "--core" => a.core = Some(v()?.into()),      // a libretro core (.so / .dll) instead of our own
+            "--bios" => a.bios = Some(v()?.into()),      // the games card's bios folder, for cores that need one
             "--frames" => a.frames = Some(v()?.parse().map_err(|_| "bad --frames")?),
             "--bench" => a.bench = Some(v()?.parse().map_err(|_| "bad --bench")?),
             _ => return Err(format!("unknown option {k}")),
         }
     }
-    if a.rom.as_os_str().is_empty() && a.join.is_none() { return Err("usage: cartridge-play --system <gb|gbc|nes|gba|nds> --rom <file> [--save <file>] [--host | --join <address>]".into()); }
+    if a.rom.as_os_str().is_empty() && a.join.is_none() { return Err("usage: cartridge-play --system <gb|gbc|nes|gba|nds|…> --rom <file> [--save <file>] [--core <x_libretro.so> --bios <dir>] [--host | --join <address>]".into()); }
     if a.system.is_empty() {
         a.system = a.rom.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     }
@@ -122,6 +125,8 @@ fn pad_l2() -> bool { pad::PAD.lock().unwrap().buttons[6] }
 fn pad_right_stick() -> (f32, f32, bool) { let p = pad::PAD.lock().unwrap(); (p.axes[2], p.axes[3], p.buttons[11]) }
 /// Physical X held (with MENU: screenshot).
 fn pad_x() -> bool { pad::PAD.lock().unwrap().buttons[3] }
+/// Both sticks, for cores with analog controls.
+fn pad_sticks() -> [f32; 4] { let p = pad::PAD.lock().unwrap(); [p.axes[0], p.axes[1], p.axes[2], p.axes[3]] }
 
 /// The battery, as a percentage and whether it is charging (Linux handhelds; None elsewhere).
 fn battery() -> Option<(i32, bool)> {
@@ -180,7 +185,7 @@ fn pad_buttons() -> (u32, bool, bool, bool) {
     let p = pad::PAD.lock().unwrap();
     let b = &p.buttons;
     let mut m = 0;
-    for (i, bit) in [(1, btn::A), (0, btn::B), (3, btn::X), (2, btn::Y), (4, btn::L), (5, btn::R),
+    for (i, bit) in [(1, btn::A), (0, btn::B), (3, btn::X), (2, btn::Y), (4, btn::L), (5, btn::R), (6, btn::L2), (7, btn::R2),
                      (8, btn::SELECT), (9, btn::START), (12, btn::UP), (13, btn::DOWN), (14, btn::LEFT), (15, btn::RIGHT)] {
         if b[i] { m |= bit; }
     }
@@ -223,11 +228,11 @@ fn main() {
             // link cable: the host's Game Boy (its game and save) runs here too; ours goes to the host
             let own = read_rom(&a.rom);
             let my_name = Path::new(&a.rom).file_stem().unwrap_or_default().to_string_lossy().to_string();
-            let Some(mut mine) = retro_cores::create(&a.system, own.clone()) else { eprintln!("no core for this {} game", a.system); std::process::exit(3) };
+            let Some(mut mine) = create_core(&a, &a.system, &a.rom, own.clone()) else { eprintln!("no core for this {} game", a.system); std::process::exit(3) };
             let my_save = a.save.as_ref().and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
             mine.load_save_ram(&my_save);
             l.send(&net::Msg::Hello { system: a.system.clone(), name: my_name, rom: own, state: my_save, frame: 0 });
-            let Some(mut theirs) = retro_cores::create(&system, rom) else { eprintln!("no core for the host's {} game", system); std::process::exit(3) };
+            let Some(mut theirs) = create_core(&a, &system, Path::new(&name), rom) else { eprintln!("no core for the host's {} game", system); std::process::exit(3) };
             theirs.load_save_ram(&state);
             let mut d = dual::Dual::new(theirs, mine, 1);
             d.set_time(now_secs_2000());
@@ -238,7 +243,7 @@ fn main() {
             (core, Saver { path: save_path, last: Vec::new(), backed_up: false })
         } else {
             a.system = system; a.rom = PathBuf::from(format!("{name}")); a.save = None; a.states = None; a.resume = false;
-            let Some(mut core) = retro_cores::create(&a.system, rom) else { eprintln!("no core for the host's {} game", a.system); std::process::exit(3) };
+            let Some(mut core) = create_core(&a, &a.system, &a.rom, rom) else { eprintln!("no core for the host's {} game", a.system); std::process::exit(3) };
             if !state.is_empty() && !core.load_state(&state) { eprintln!("the host's state did not load"); }
             start_frame = frame;
             link = Some(l);
@@ -247,8 +252,8 @@ fn main() {
     } else {
         let rom = read_rom(&a.rom);
         RA_ROM.set(rom.clone()).ok();
-        let Some(mut core) = retro_cores::create(&a.system, rom.clone()) else {
-            eprintln!("no built-in core can play this {} game", a.system);
+        let Some(mut core) = create_core(&a, &a.system, &a.rom, rom.clone()) else {
+            eprintln!("no core can play this {} game", a.system);
             std::process::exit(3)
         };
         core.set_time(now_secs_2000());
@@ -263,7 +268,7 @@ fn main() {
                 Ok(net::Msg::Hello { system, name, rom, state, .. }) => (system, name, rom, state),
                 _ => { eprintln!("the friend did not send their game"); std::process::exit(4) }
             };
-            let Some(mut theirs) = retro_cores::create(&system, their_rom) else { eprintln!("no core for the friend's {system} game"); std::process::exit(3) };
+            let Some(mut theirs) = create_core(&a, &system, Path::new(&their_name), their_rom) else { eprintln!("no core for the friend's {system} game"); std::process::exit(3) };
             theirs.load_save_ram(&their_save);
             eprintln!("linked with {their_name}");
             let mut d = dual::Dual::new(core, theirs, 0);
@@ -295,6 +300,11 @@ fn main() {
         for _ in 0..n { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
         let s = t.elapsed().as_secs_f64();
         println!("{n} frames in {s:.2} s = {:.0} fps ({:.0}% of full speed)", n as f64 / s, 100.0 * n as f64 / s / core.fps());
+        // the picture, for tests: its size and its average colour
+        let (fb, w, h) = (core.framebuffer(), core.width(), core.height());
+        let px = (w * h).max(1) as u64;
+        let (r, g, b) = fb.chunks_exact(4).fold((0u64, 0u64, 0u64), |(r, g, b), p| (r + p[0] as u64, g + p[1] as u64, b + p[2] as u64));
+        println!("picture {w}x{h}, average colour {} {} {}", r / px, g / px, b / px);
         return;
     }
 
@@ -309,6 +319,26 @@ fn main() {
         std::process::exit(1);
     }
     saver.flush(core.as_ref());
+}
+
+/// A core for the game: ours for the systems we have, else the libretro core given with --core.
+/// `path` is the game's file (libretro cores for discs and zips read it themselves); a game that
+/// arrived over the network (online play) is written next to the states first.
+fn create_core(a: &Args, system: &str, path: &Path, rom: Vec<u8>) -> Option<Box<dyn Core>> {
+    if let Some(c) = retro_cores::create(system, rom.clone()) { return Some(c); }
+    let core = a.core.as_ref()?;
+    let save_dir = a.states.as_ref().and_then(|p| p.parent()).map(|d| d.join("libretro")).unwrap_or_else(|| std::env::temp_dir().join("cartridge-play"));
+    let bios = a.bios.clone().unwrap_or_else(|| save_dir.clone());
+    let path = if path.exists() { path.to_path_buf() } else {
+        let _ = std::fs::create_dir_all(&save_dir);
+        let p = save_dir.join(path.file_name().unwrap_or_default());
+        let _ = std::fs::write(&p, &rom);
+        p
+    };
+    match libretro::Libretro::new(core, system, &path, rom, &bios, &save_dir) {
+        Ok(c) => Some(Box::new(c)),
+        Err(e) => { eprintln!("{e}"); None }
+    }
 }
 
 /// The game's bytes, with a patch next to it (translation, hack) applied in memory.
@@ -399,6 +429,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut cheats = a.states.as_ref().and_then(|p| std::fs::read_to_string(cheats_file(p)).ok()).map(|t| retro_cores::cheat::Cheats::parse_file(&a.system, &t)).unwrap_or_else(|| retro_cores::cheat::Cheats::new(&a.system));
     if link.is_some() && cheats.any_on() { eprintln!("online play: cheats stay off"); for c in cheats.list.iter_mut() { c.on = false; } }
     cheats.sync(core);
+    core.set_cheat_codes(&cheats.list.iter().map(|c| (c.on, c.code.clone())).collect::<Vec<_>>());
     if cheats.any_on() && ra_session.is_some() { eprintln!("cheats are on: achievements paused for this session"); ra_session = None; }
     let mut rewind = Rewind::new();
     let mut rewinding = false;
@@ -407,6 +438,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut key_rw = false;
     let mut bmap = a.states.as_ref().map(|p| buttons::Buttons::load(p)).unwrap_or_default();
     let is_ds = a.system == "nds";
+    // PlayStation, N64, arcade…: L2 / R2 belong to the game; MENU + R2 fast-forwards, MENU + L2 rewinds
+    let triggers = libretro::uses_triggers(&a.system);
     let mut stylus = Stylus::new();
     let mut want_shot = false;
     let (mut x_was, mut key_shot) = (false, false);
@@ -501,6 +534,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 }
             }
             let (pb, pad_ff, menu, _) = pad_buttons();
+            let pad_ff = pad_ff && (!triggers || menu);
+            if triggers && menu && (pad_ff || pad_l2()) { menu_combo = true; }
             if menu && !menu_was { menu_down = Some(Instant::now()); menu_combo = false; }
             if !menu && menu_was && menu_down.take().is_some_and(|t| t.elapsed() < Duration::from_millis(600)) && !menu_combo {
                 // a tap on MENU: the pause menu (or back to the game)
@@ -561,6 +596,7 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     else if confirm && pause_sel < cheats.list.len() && link.is_none() {
                         cheats.list[pause_sel].on = !cheats.list[pause_sel].on;
                         cheats.sync(core);
+                        core.set_cheat_codes(&cheats.list.iter().map(|c| (c.on, c.code.clone())).collect::<Vec<_>>());
                         if let Some(p) = &a.states { let _ = std::fs::write(cheats_file(p), cheats.to_file()); }
                         if cheats.any_on() && ra_session.is_some() { eprintln!("cheats are on: achievements paused"); ra_session = None; }
                         menu_dirty = true;
@@ -640,7 +676,8 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                 }
             } else {
                 pad_prev = b;
-                core.set_buttons(if menu { b & !(btn::L | btn::R | btn::X) } else { b });
+                core.set_buttons(if menu { b & !(btn::L | btn::R | btn::X | btn::L2 | btn::R2) } else { b });
+                if libretro::wants_quit() { quit = true; }
                 if is_ds {
                     // the bottom screen's place on the window, for the mouse (the stick needs no geometry)
                     let (sw, sh) = (core.width() as i32, core.height() as i32);
@@ -652,7 +689,9 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     stylus.frame(core, bottom);
                 }
                 let ff = pad_ff || key_ff;
-                rewinding = (pad_l2() || key_rw) && !ff;
+                rewinding = ((pad_l2() && (!triggers || menu)) || key_rw) && !ff;
+                libretro::set_fast(ff);
+                { let [lx, ly, rx, ry] = pad_sticks(); libretro::set_analog(lx, ly, rx, ry); }
                 if rewinding {
                     // ---- rewind: step back through the buffer, no sound, the picture as it was
                     // two states back (4 frames), one frame forward to draw it: 3x backwards

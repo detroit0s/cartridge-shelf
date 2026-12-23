@@ -32,13 +32,19 @@ fn shape(system: &str) -> Shape {
         "n64" => s(320.0, 220.0, 32.0, 24.0, [30.0, 48.0, 260.0, 148.0]),
         "nds" | "3ds" => s(170.0, 160.0, 14.0, 8.0, [14.0, 28.0, 142.0, 116.0]),
         "gc" => Shape { w: 210.0 * u, h: 210.0 * u, d: 4.0 * u, r: 0.0, label: [0.0; 4], disc: true },
-        "wii" | "wiiu" | "psx" | "ps2" => Shape { w: 300.0 * u, h: 300.0 * u, d: 4.0 * u, r: 0.0, label: [0.0; 4], disc: true },
+        "wii" | "wiiu" | "psx" | "ps2" | "segacd" | "pcecd" | "dc" => Shape { w: 300.0 * u, h: 300.0 * u, d: 4.0 * u, r: 0.0, label: [0.0; 4], disc: true },
+        "sms" => s(300.0, 260.0, 26.0, 8.0, [30.0, 40.0, 240.0, 180.0]),
+        "gg" | "ngp" | "ws" | "lynx" => s(180.0, 160.0, 14.0, 6.0, [16.0, 26.0, 148.0, 110.0]),
+        "32x" | "a26" | "a78" => s(280.0, 300.0, 28.0, 10.0, [28.0, 36.0, 224.0, 200.0]),
+        "pce" => s(180.0, 220.0, 8.0, 4.0, [18.0, 30.0, 144.0, 150.0]),
+        "neogeo" | "arcade" => s(320.0, 300.0, 36.0, 10.0, [30.0, 40.0, 260.0, 200.0]),
+        "vb" => s(250.0, 300.0, 24.0, 10.0, [26.0, 40.0, 198.0, 220.0]),
         _ => s(240.0, 340.0, 28.0, 14.0, [30.0, 40.0, 180.0, 270.0]),
     }
 }
 
 fn shell_color(key: Option<&str>, system: &str) -> (V3, f32) {
-    let k = key.unwrap_or(match system { "gb" | "nes" | "nds" | "gc" | "wii" | "wiiu" => "grey", "snes" => "lightgrey", "gba" | "md" | "n64" | "gbc" => "charcoal", _ => "white" });
+    let k = key.unwrap_or(match system { "gb" | "nes" | "nds" | "gc" | "wii" | "wiiu" => "grey", "snes" => "lightgrey", "gba" | "md" | "n64" | "gbc" | "sms" | "gg" | "32x" | "neogeo" | "arcade" | "ngp" | "a26" | "a78" | "lynx" => "charcoal", "vb" => "red", _ => "white" });
     match k {
         "lightgrey" => (rgb(0xc3c2c9), 1.0), "charcoal" => (rgb(0x35363b), 1.0), "red" => (rgb(0xb8302d), 1.0), "blue" => (rgb(0x2e5db6), 1.0),
         "green" => (rgb(0x3d8a48), 1.0), "gold" => (rgb(0xc9a23a), 1.0), "white" => (rgb(0xe2dfd6), 1.0),
@@ -286,7 +292,7 @@ impl Scene {
         if rd.abs() > 0.0005 { self.row_pos += rd * approach(dt, 11.0); } else { self.row_pos = self.row_target as f32; }
         if let Some((t, _)) = &mut self.play_anim { *t = (*t + dt / 2.2).min(1.0); }
         // the consoles present in the whole library, in a fixed order
-        let order = ["nes", "snes", "md", "n64", "gb", "gbc", "gba", "nds", "3ds", "gc", "wii", "wiiu", "psx", "ps2", "pc"];
+        let order = ["nes", "snes", "md", "n64", "gb", "gbc", "gba", "nds", "3ds", "gc", "wii", "wiiu", "psx", "ps2", "sms", "gg", "segacd", "32x", "pce", "pcecd", "neogeo", "arcade", "ngp", "ws", "vb", "a26", "a78", "lynx", "dc", "psp", "pc"];
         let mut systems: Vec<String> = order.iter().filter(|s| all_games.iter().any(|g| g.system == **s)).map(|s| s.to_string()).collect();
         for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
         if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len()); }

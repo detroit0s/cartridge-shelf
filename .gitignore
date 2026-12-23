@@ -21,6 +21,9 @@ data/
 # downloaded 3D console models (large, third-party)
 models/*.glb
 
+# libretro cores for the PC simulator (downloaded; the console's come from CI)
+rg40xxv/cores-bin/
+
 # console simulator: its own games, pretend USB sticks and saves
 console-sim/
 rg40xxv/phone-sim/
