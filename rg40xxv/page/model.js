@@ -75,6 +75,7 @@ const STATUS = [
   ['done', 'The same shelf as an Android app: CartridgeShelf.apk built on CI from this branch (web shelf + backend in a WebView), installed from the phone, ROMs from a folder or the SD card, emulator apps for the newer consoles'],
   ['done', 'The phone\'s player caught up with the console\'s: cheats, rewind, turbo buttons, screenshots into the gallery, ROM patches, manuals, save sync, DS touch (all tested in the simulator)'],
   ['done', 'Touch controls on the phone: a pad on the shelf (L, MENU, R, D-pad, A, B) and in games (plus rewind, fast-forward, X/Y on DS, L/R, Select/Start), in the shelf\'s style or looking like the game\'s own console, hidden when a controller connects. First try on a phone found the shelf pushed half off the screen; fixed, the APK rebuilt from e5290fd'],
+  ['done', 'This page\'s 3D model has an Inside view: the console pulled apart in layers (front shell, screen panel, membranes, main board with its chips, slots, ports and stick modules, battery, back grip with the shoulder boards), each part named on hover; an approximation from how this console family is built'],
   ['done', 'GitHub Actions storage cleaned up after the 2 GB alert: 211 old build artifacts deleted, the image built only for console changes from now on, builds kept five days (GitHub recounts usage within 12 hours; until then uploads are refused)'],
   ['now', 'The console is on its way: ordered 22 Dec at JustinGames, handed to PostNL on 23 Dec with the corrected address, expected Thursday 24 Dec between 08:00 and 21:30. First boot as soon as it arrives: the checklist is rg40xxv/FIRST-BOOT.md'],
   ['', 'On the console: speed, HDMI and TV mode, stick calibration (stock firmware snaps the sticks), the battery save at 3%, a real link cable trade between two devices, a PDF manual, the Wi-Fi update with a token. On the phone: a real game through the touch pad, the console-look skins, the DS touch screen, a Bluetooth controller hiding the pad'],
@@ -148,8 +149,16 @@ const key = new THREE.DirectionalLight(0xffffff, 0.8); key.position.set(120, 200
 const rim = new THREE.DirectionalLight(0xffffff, 0.35); rim.position.set(-200, 80, -150); scene.add(rim);
 
 const root = new THREE.Group(); scene.add(root);
+// the console in layers, front to back; the Inside view slides each layer by its dz (mm)
+const front = new THREE.Group(), panel = new THREE.Group(), membr = new THREE.Group(), board = new THREE.Group(), batt = new THREE.Group(), back = new THREE.Group();
+const LAYERS3D = [[front, 46], [panel, 30], [membr, 16], [board, 0], [batt, -16], [back, -36]];
+for (const [g, dz] of LAYERS3D) { g.userData.dz = dz; root.add(g); }
+let cur = front;                       // where mk() puts new parts
+const innerParts = [];                 // hidden behind an opaque shell unless the Inside view is on
 const S = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.5, metalness: 0 }, o));
-const mk = (name, geo, mat, x = 0, y = 0, z = 0, parent = root) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); parent.add(m); return m; };
+const mk = (name, geo, mat, x = 0, y = 0, z = 0, parent = cur) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(x, y, z); parent.add(m); return m; };
+const ip = (...a) => { const m = mk(...a); innerParts.push(m); return m; };
+const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 // rounded rectangle with its own radius per corner [bottom-left, bottom-right, top-right, top-left]
 function rr(w, h, r, cx = 0, cy = 0) {
   const [bl, br, tr, tl] = Array.isArray(r) ? r : [r, r, r, r];
@@ -177,30 +186,31 @@ const shell = S(0x2e3038, { roughness: 0.18, transparent: true, opacity: 0.72 })
 const keys = S(0x15161a, { roughness: 0.25 });
 const recess = S(0x24262d, { roughness: 0.4, transparent: true, opacity: 0.85 });
 const black = S(0x0d0e11, { roughness: 0.6 }), metal = S(0xaeb3ba, { metalness: 0.85, roughness: 0.3 });
-const glass = S(0x040405, { roughness: 0.04, metalness: 0.1 });
+const glass = S(0x05070a, { roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.22 });
 const hole = S(0x030304, { roughness: 0.9 });
+const pcb = S(0x0e2e1d, { roughness: 0.7, envMapIntensity: 0.25 });
 
-// ---- body: square top corners, round bottom corners (a Game Boy Color footprint)
-const outline = (b) => rr(W - 2 * b, H - 2 * b, [9, 9, 4, 4].map((r) => Math.max(1, r - b)));
+// ---- body: square top corners, round bottom corners (a Game Boy Color footprint), with the screen
+// window cut out of the front (the glass overlaps its edge by 2 mm, the panel sits behind it)
+const GLASS_H = 62, GY = TOP - 1.5 - GLASS_H / 2;
+const outline = (b) => { const s = rr(W - 2 * b, H - 2 * b, [9, 9, 4, 4].map((r) => Math.max(1, r - b))); s.holes.push(rr(W - 7 + 2 * b, GLASS_H - 4 + 2 * b, 1.5, 0, GY)); return s; };
 mk('Shell', slab(outline, -FZ, D, 2.4), shell);
 // grip on the lower half of the back, with the shoulder buttons side by side on its top edge
+cur = back;
 const GRIP_TOP = 0, GRIP_D = 6;
 const gripShape = (b) => rr(W - 6 - 2 * b, TOP + GRIP_TOP - 1 - 2 * b, [8, 8, 3, 3].map((r) => Math.max(1, r - b)), 0, (GRIP_TOP - TOP + 1) / 2);
 mk('Shell', slab(gripShape, -FZ - GRIP_D, GRIP_D + 1, 2.2), shell);
 [['L2 trigger', -30], ['L1 shoulder button', -18], ['R1 shoulder button', 18], ['R2 trigger', 30]].forEach(([n, x]) =>
   mk(n, slab((b) => rr(10.5 - 2 * b, 3.4 - 2 * b, 0.9), 0, 3.2, 0.7).rotateX(-Math.PI / 2), keys, x, GRIP_TOP - 1, -FZ - 3));
-[[-34, 57], [34, 57], [-34, -57], [34, -57]].forEach(([x, y]) => mk('Screw', cyl(1.3, 0.6, 16), metal, x, y, -FZ - (y < 0 ? GRIP_D : 0) - 0.05));
-
-// ---- inside, visible through the transparent shell: the board, the battery, the speaker
-const inner = new THREE.Group(); root.add(inner);
-mk('Main board (Allwinner H700, 1 GB)', new THREE.BoxGeometry(74, 118, 1.2), S(0x1a2621, { roughness: 0.7 }), 0, 0, -1.5, inner);
-[[0, 30, 14, 14, 'H700'], [16, 30, 10, 7, ''], [-18, 22, 12, 9, ''], [22, 6, 8, 8, '']].forEach(([x, y, w, h]) =>
-  mk('Main board (Allwinner H700, 1 GB)', new THREE.BoxGeometry(w, h, 1.4), S(0x101113, { roughness: 0.5 }), x, y, -0.4, inner));
-mk('Battery (3200 mAh)', new THREE.BoxGeometry(62, 46, 6), S(0x2b2d33, { roughness: 0.6 }), 0, -34, -FZ - 2, inner);
-mk('Speaker', cyl(7, 3), S(0x1b1c20, { roughness: 0.4 }), 27, -50, 2.5, inner);
+[[-34, 57], [34, 57], [-34, -57], [34, -57]].forEach(([x, y]) => mk('Screw', cyl(1.3, 0.6, 16), metal, x, y, -FZ - (y < 0 ? GRIP_D : 0) - 0.05, y < 0 ? back : front));
+// the shoulder boards sit in the grip, a tactile switch under each shoulder button
+[['L', -24, [-30, -18]], ['R', 24, [18, 30]]].forEach(([side, x, sw]) => {
+  ip(`Shoulder board (${side}1, ${side}2)`, box(26, 7, 1), pcb, x, GRIP_TOP - 4.5, -FZ - 3);
+  sw.forEach((sx) => ip('Tactile switch', box(4, 2.2, 4), S(0x2a2a2e, { roughness: 0.5 }), sx, GRIP_TOP - 2.9, -FZ - 3));
+});
+cur = front;
 
 // ---- screen: glass across the top, the 3.5" 640 x 480 panel inside it
-const GLASS_H = 62, GY = TOP - 1.5 - GLASS_H / 2;
 mk('Screen glass', slab((b) => rr(W - 3 - 2 * b, GLASS_H - 2 * b, 2.5), FZ - 0.3, 0.9, 0.3), glass, 0, GY, 0);
 {
   const cv = document.createElement('canvas'); cv.width = 640; cv.height = 480; const q = cv.getContext('2d');
@@ -216,7 +226,7 @@ mk('Screen glass', slab((b) => rr(W - 3 - 2 * b, GLASS_H - 2 * b, 2.5), FZ - 0.3
   q.fillStyle = '#8b93a3'; q.font = '18px Inter, sans-serif'; q.fillText('Game Boy Color · card 2', 320, 420);
   const tex = new THREE.CanvasTexture(cv); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
   const screenMat = new THREE.MeshBasicMaterial({ map: tex, toneMapped: false });
-  mk('Screen: the native Cartridge Shelf (3.5" IPS, 640 × 480)', new THREE.PlaneGeometry(71, 53.25), screenMat, 0, GY + 0.5, FZ + 0.62);
+  mk('Screen: the native Cartridge Shelf (3.5" IPS, 640 × 480)', new THREE.PlaneGeometry(71, 53.25), screenMat, 0, GY + 0.5, FZ - 0.38, panel);
   // a real frame of the native shelf (screen.png, rendered by the program itself) replaces the drawing once loaded
   new THREE.TextureLoader().load('screen.png', (t) => { t.encoding = THREE.sRGBEncoding; t.anisotropy = 8; screenMat.map = t; screenMat.needsUpdate = true; });
 }
@@ -250,14 +260,15 @@ mk('Menu button', cyl(2.4, 1.8), keys, 0, Y(72), FZ + 0.6);
   const m = mk(n, slab((b) => rr(7 - 2 * b, 2.8 - 2 * b, 1.4 - b), FZ - 0.3, 1.6, 0.35), keys, x, Y(91), 0);
   m.rotation.z = 0.5; m.position.set(x, Y(91), 0);
 });
-// two analog sticks in round wells, under the D-pad and the face buttons (no light ring on this model)
+// two analog sticks in round wells, under the D-pad and the face buttons (no light ring on this model);
+// the caps belong to the stick modules on the board and poke through the shell
 for (const [i, [x, y]] of STICKS.entries()) {
   const n = (i ? 'Right' : 'Left') + ' analog stick';
   mk('Shell', new THREE.TorusGeometry(11, 0.8, 10, 60), recess, x, y, FZ + 0.05);
-  mk(n, cyl(10.2, 0.6), black, x, y, FZ + 0.3);
-  mk(n, cyl(4.2, 5), black, x, y, FZ + 2);
-  mk(n, cyl(7.2, 2.2), keys, x, y, FZ + 5);
-  mk(n, new THREE.TorusGeometry(6.6, 0.9, 12, 48), keys, x, y, FZ + 6.1);
+  mk(n, cyl(10.2, 0.6), black, x, y, FZ + 0.3, board);
+  mk(n, cyl(4.2, 5), black, x, y, FZ + 2, board);
+  mk(n, cyl(7.2, 2.2), keys, x, y, FZ + 5, board);
+  mk(n, new THREE.TorusGeometry(6.6, 0.9, 12, 48), keys, x, y, FZ + 6.1, board);
 }
 // speaker: slanted slots in the bottom-right corner
 for (let i = 0; i < 5; i++) {
@@ -279,6 +290,58 @@ side('Power button', 6, Y(10), W / 2 - 0.4);
   const g = new THREE.PlaneGeometry(w, h); g.rotateX(-Math.PI / 2); mk(n, g, hole, x, TOP + 0.05, -1);
 });
 { const g = new THREE.PlaneGeometry(9, 3.2); g.rotateX(Math.PI / 2); mk('USB-C (charging)', g, hole, 0, -TOP - 0.05, -1); }
+// ---- inside: one main board the height of the body, the SoC on its back under a thermal pad, the
+// battery behind its lower half, silicone membranes between the board and the front buttons
+const chip = S(0x111216, { roughness: 0.45 }), can = S(0x9ea3aa, { metalness: 0.9, roughness: 0.4, envMapIntensity: 0.6 });
+const BZ = -1.5, BF = BZ + 0.6, BB = BZ - 0.6;            // board centre, front face, back face
+{
+  const b = ip('Main board', box(74, 118, 1.2), pcb, 0, 0, BZ, board);
+  // back side: the chips (they face the back shell, which spreads their heat)
+  const on_back = (name, w, h, d, x, y, mat = chip) => ip(name, box(w, h, d), mat, x, y, BB - d / 2, board);
+  const on_front = (name, w, h, d, x, y, mat = chip) => ip(name, box(w, h, d), mat, x, y, BF + d / 2, board);
+  on_back('Allwinner H700 (4 × Cortex-A53 1.5 GHz, Mali-G31)', 14, 14, 1, 0, 30);
+  ip('Thermal pad (SoC to the back shell)', box(18, 18, 1.6), S(0x6f8aa8, { roughness: 0.9 }), 0, 30, BB - 1 - 0.8, board);
+  on_back('LPDDR4 RAM, 1 GB', 11, 12.5, 1, -19, 30);
+  on_back('AXP717 power management', 6, 6, 1, 22, 12);
+  on_back('Charger and audio chips', 4, 4, 0.8, 14, 2); on_back('Charger and audio chips', 4, 3, 0.8, -8, 6);
+  on_back('Wi-Fi 5 / Bluetooth module (shielded)', 12, 10, 2, 20, 46, can);
+  on_front('Wi-Fi antenna (flex on the top edge)', 22, 3, 0.3, -12, 58, S(0xb87333, { metalness: 0.6, roughness: 0.4 }));
+  on_back('microSD slot TF1 (the system card)', 15, 14, 2, -29, Y(78), can);
+  on_back('microSD slot TF2 (the games card)', 15, 14, 2, -29, Y(90), can);
+  // ports on the top edge and the bottom edge, mounted through the board
+  ip('USB-C (OTG: controllers, data)', box(9, 7.5, 3.2), can, 12, TOP - 5.5, BZ, board);
+  ip('mini-HDMI (TV out)', box(7, 6, 3), can, -10, TOP - 5, BZ, board);
+  { const g = new THREE.CylinderGeometry(2.3, 2.3, 7, 24); ip('Headphone jack', g, chip, -24, TOP - 5.5, BZ, board); }
+  ip('USB-C (charging)', box(9, 7.5, 3.2), can, 0, -TOP + 5.5, BZ, board);
+  on_back('Battery connector', 5, 3, 2, 12, -12, S(0xe8e4d8, { roughness: 0.6 }));
+  on_front('Screen connector (the panel\'s flex plugs in here)', 16, 3.5, 1.4, 0, Y(67), S(0xe8e4d8, { roughness: 0.6 }));
+  on_front('Speaker connector', 3, 3, 1.5, 26, -44, S(0xe8e4d8, { roughness: 0.6 }));
+  // carbon contacts under every face button
+  const pad = S(0xc9a227, { metalness: 0.7, roughness: 0.35 });
+  const spots = [[DP[0], DP[1] + 7], [DP[0] + 7, DP[1]], [DP[0], DP[1] - 7], [DP[0] - 7, DP[1]], [ABXY[0], ABXY[1] + 7], [ABXY[0] + 7, ABXY[1]], [ABXY[0], ABXY[1] - 7], [ABXY[0] - 7, ABXY[1]], [0, Y(72)], [-6.5, Y(91)], [6.5, Y(91)]];
+  spots.forEach(([x, y]) => ip('Button contact', cyl(2.4, 0.2, 20), pad, x, y, BF + 0.1, board));
+  // the two stick modules stand on the board and poke through the front shell
+  STICKS.forEach(([x, y], i) => {
+    const n = (i ? 'Right' : 'Left') + ' analog stick module';
+    ip(n, box(13, 13, 7), S(0x2b2d33, { roughness: 0.55 }), x, y, BF + 3.5, board);
+    ip(n, box(15, 15, 0.5), can, x, y, BF + 7.2, board);
+  });
+  ip('Speaker (bottom right, behind the slots)', cyl(7, 3), chip, 27, -50, BF + 1.5, board);
+  ip('Vibration motor', cyl(5, 3), chip, -26, -52, BF + 1.5, board);
+}
+// the battery behind the lower half, in the grip
+ip('Battery, 3.7 V 3200 mAh lithium-polymer', box(62, 46, 6), S(0x3b3e45, { metalness: 0.5, roughness: 0.45, envMapIntensity: 0.5 }), 0, -34, -FZ - 2, batt);
+ip('Battery, 3.7 V 3200 mAh lithium-polymer', box(50, 30, 0.2), S(0x1d1f24, { roughness: 0.8 }), 0, -34, -FZ - 2 - 3.1, batt);
+// the screen panel behind the glass, its flex folding down to the board
+ip('Screen panel (3.5" IPS, 640 × 480)', box(76, 58, 2.2), S(0x33363c, { metalness: 0.4, roughness: 0.5 }), 0, GY, FZ - 1.5, panel);
+ip('Screen flex cable', box(18, 9, 0.3), S(0xb86b2a, { roughness: 0.6 }), 0, GY - 29 - 3.5, FZ - 2.7, panel);
+// silicone membranes with a dome under each button
+const sil = S(0xcdc8ba, { roughness: 0.8, transparent: true, opacity: 0.85, envMapIntensity: 0.3 });
+ip('Silicone membrane (D-pad)', box(30, 30, 1.2), sil, DP[0], DP[1], -0.2, membr);
+ip('Silicone membrane (A, B, X, Y)', box(30, 30, 1.2), sil, ABXY[0], ABXY[1], -0.2, membr);
+ip('Silicone membrane (Start, Select)', box(22, 8, 1.2), sil, 0, Y(91), -0.2, membr);
+ip('Silicone membrane (Menu)', box(9, 9, 1.2), sil, 0, Y(72), -0.2, membr);
+
 root.rotation.x = -0.1;
 
 // colours of the three models sold
@@ -292,9 +355,17 @@ function paint(c) {
   keys.color.setHex(c.keys); recess.color.setHex(c.rec);
   for (const m of [shell, keys, recess]) m.envMapIntensity = c.env;
   for (const n in faceLabels) { const old = faceLabels[n].material; faceLabels[n].material = label(n, 6, 6, LETTERS[c.letters][n], 150); old.map.dispose(); old.dispose(); }
-  inner.visible = c.inner;
+  curColor = c; syncInner();
   shell.needsUpdate = true;
 }
+let curColor = COLORS[0], inside = false, k = 0;
+function syncInner() { for (const m of innerParts) m.visible = inside || curColor.inner; }
+$('views').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  inside = b.dataset.v === '1'; syncInner(); idle = 0;
+  $('inside-note').style.display = inside ? '' : 'none';
+  for (const x of $('views').children) x.setAttribute('aria-pressed', x === b);
+});
 $('colors').innerHTML = COLORS.map((c, i) => `<button type="button" data-i="${i}" aria-pressed="${i === 0}"><i style="background:${c.swatch}"></i>${esc(c.name)}</button>`).join('');
 $('colors').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -309,7 +380,8 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const r = renderer.domElement.getBoundingClientRect();
   mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(mouse, camera);
-  const hit = ray.intersectObjects(root.children, true).find((h) => h.object.visible && h.object.parent.visible && !h.object.userData.print);
+  const seeThrough = shell.opacity < 0.9;
+  const hit = ray.intersectObjects(root.children, true).find((h) => h.object.visible && h.object.parent.visible && !h.object.userData.print && !(seeThrough && h.object.name === 'Shell'));
   if (hit && hit.object.name !== 'Shell') { tip.textContent = hit.object.name; tip.style.display = 'block'; tip.style.left = (e.clientX - r.left + 14) + 'px'; tip.style.top = (e.clientY - r.top + 10) + 'px'; }
   else tip.style.display = 'none';
 });
@@ -321,6 +393,11 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let idle = 0; controls.addEventListener('start', () => { idle = -1; });
 renderer.setAnimationLoop(() => {
   if (!still && idle >= 0) { idle += 1; if (idle > 30) root.rotation.y = Math.sin(idle / 240) * 0.5; }
+  // the Inside view: layers slide apart, the shells go nearly clear
+  const t = inside ? 1 : 0; k += (t - k) * (still ? 1 : 0.08); if (Math.abs(t - k) < 0.001) k = t;
+  for (const [g, dz] of LAYERS3D) g.position.z = dz * k;
+  shell.opacity = curColor.op + (0.1 - curColor.op) * k; shell.transparent = shell.opacity < 0.999;
+  recess.opacity = 0.85 + (0.15 - 0.85) * k; glass.opacity = 0.22 + (0.08 - 0.22) * k;
   controls.update(); renderer.render(scene, camera);
 });
 }
