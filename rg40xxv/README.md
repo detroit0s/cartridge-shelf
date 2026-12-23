@@ -221,3 +221,50 @@ More, all in the native shelf's menu:
 
 Everything in PLAN.md is built; what is left is the first boot on the real console (and measuring how
 smooth the shelf is there: if WPE on the G31 is still not smooth, a flat 2D shelf mode is the next step).
+
+## The December batch: thirteen more things
+
+All in the native shelf and the native player (the web shelf has the same menus), tested in the PC
+simulator; the console itself is the next test.
+
+- **Low battery**: at 3 % (not charging) the player warns, saves the auto state and the battery save
+  and quits to the shelf, so a flat battery never loses a game.
+- **Buttons and turbo** (pause menu → Buttons): A, B, X, Y, L1, R1, Select and Start can each play any
+  other; Y makes a button turbo (pressed every other frame while held). Kept per game in
+  `data/states/<id>.buttons`.
+- **ROM patches**: an `.ips` or `.bps` file next to the game (`<game>.ips`, `<game>.bps` or
+  `<game>.<ext>.ips`) is applied in memory when the game loads; the file on the card is never changed.
+  Translations and hacks without a patched copy. The patched game is what RetroAchievements hashes.
+- **DS stylus**: the right stick moves a cursor on the bottom screen, R3 (pressing the stick in) taps.
+  In the PC window a mouse works directly. DS games open in "fit" (1.25×: both screens on the 480-line
+  display) and smooth by default.
+- **Screenshots**: MENU + X, F12 on a PC, or Screenshot in the pause menu, into `data/shots/<id>/`.
+  The cartridge menu lists them (Screenshots); pick one to see it behind the shelf, make it the cover,
+  or delete it. A game with no cover shows its latest screenshot on the shelf by itself.
+- **Cheats online** (Cheats → Find cheats online): the libretro cheat database on GitHub, looked up by
+  the game's name (the console's folder listing is cached a week). Only codes the player understands are
+  offered (GameShark, Game Genie, CodeBreaker); add one switched on, or all of them switched off.
+- **Manuals**: a `.txt` or `.pdf` with the game's name next to it (or in a `manuals` folder beside it)
+  shows up as Manual in the cartridge menu, a page at a time. PDFs are read with `pdftotext` on the
+  console and kept as text in `data/manuals/`; a `.txt` works on a PC too.
+- **Shelf** (MENU → Shelf): the plank in dark wood, light oak, brushed metal, black or holiday red, on
+  the console and in the PC app.
+- **Sync saves** (MENU → Sync saves): one device picks "Let the other device connect" and shows an
+  address and a 4-digit code (port 47904); the other picks "Connect to the other device…" and types
+  them. Battery saves, auto and quick states, cheats, button maps and video settings then go both ways,
+  the newer file wins, with its time carried over; games match by console and name, so the PC app and
+  the console share saves. Play on the PC, continue on the console.
+- **Updates over Wi-Fi** (MENU → System update → Download the latest build): fetches the update file of
+  the last successful build from GitHub Actions and stages it like an update from a card. The repository
+  is private, so it needs a GitHub token: a file `github.txt` on the CARTRIDGE drive with the token on
+  the first line (and `owner/repo` on a second line if it is not `detroit0s/cartridge-shelf`), read once
+  at boot into `data/github.txt`.
+- **Link cable** (a Game Boy game's menu → Host a link cable / Join a link cable…): both consoles run
+  both Game Boys, the cable emulated between them a scanline at a time (the Game Boy core now has its
+  serial port), and keep in step over Wi-Fi like online play. Each player presses the buttons of their
+  own Game Boy, sees its own screen and keeps its own save; the games can differ (Red and Blue). Hosts
+  show up as "link cable" in the join list. The PC app can be one end.
+- **TV mode**: with a cable in the mini-HDMI port the shelf shows "TV" in its header, keeps its
+  480-line layout and scales it to the screen; games scale by whole pixels as before. A Bluetooth
+  controller drives both. Try the layout on a PC with `cartridge-shelf-ui --window --size 1280x960`.
+  Whether the compositor puts the picture on the TV is the first thing to check on the console.
