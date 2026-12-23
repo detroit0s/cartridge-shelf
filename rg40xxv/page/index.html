@@ -132,14 +132,14 @@ footer{padding:26px 0 40px;color:var(--dim);font-size:13px}
     <div>
       <h2>Install it</h2>
       <ol class="steps">
-        <li>Download the image: GitHub → Actions → <b>RG40XX V image</b> → latest run → <code>cartridge-shelf-rg40xxv</code> (about 300 MB). Every push builds the RG35XX Pro image; a manual run with device <code>rg40xx-v</code> makes the RG40XX V one.</li>
+        <li>Download the image: GitHub → Releases → <b>Card image (rg35xx-pro), latest build</b> → <code>cartridge-shelf-rg40xxv.img.xz</code> (about 300 MB; <code>IMAGE-VERSION.txt</code> says which build). Every push that touches the console builds it and replaces the release's files. The same files are also Actions artifacts (<b>RG40XX V image</b> → latest run) for five days; a manual run with device <code>rg40xx-v</code> makes the RG40XX V image.</li>
         <li>Flash it to <b>card 1</b> with Raspberry Pi Imager (Use custom) or balenaEtcher.</li>
         <li>Optional, on the card's <code>CARTRIDGE</code> drive: <code>wifi.txt</code> (network name, then password) and <code>sgdb.txt</code> (your SteamGridDB key, for covers and backgrounds). Both are read once and removed.</li>
         <li>Card 1 in slot <b>TF1</b>, your games card (FAT32 or exFAT, any folders) in <b>TF2</b>, power on.</li>
         <li>Games are filed by extension, or by folder for discs and zips (<code>psx</code>, <code>segacd</code>, <code>pcecd</code>, <code>neogeo</code>, <code>arcade</code>…). Systems that need one take their BIOS file from a <code>bios</code> folder on the games card: PlayStation <code>scph1001.bin</code>, Sega CD <code>bios_CD_U.bin</code>, PC Engine CD <code>syscard3.pce</code>, Neo Geo <code>neogeo.zip</code>; the shelf names the missing one.</li>
         <li>First start takes longer: storage grows to fill the card. A factory reset is an empty file <code>reset-system</code> on <code>CARTRIDGE</code>.</li>
         <li>Want to see it first? Open <code>rg40xxv/offline/rg40xxv-simulator.html</code> from the repository on a phone or PC: the shelf with the console's buttons around it, no install.</li>
-        <li>Later versions: copy the <code>cartridge-update</code> folder of a new build to the games card and pick MENU → System update. No reflash; the old system is kept.</li>
+        <li>Later versions: copy the <code>cartridge-update</code> folder of a new build (the release's <code>cartridge-update.tar</code>, unpacked) to the games card and pick MENU → System update. No reflash; the old system is kept. Or MENU → System update over Wi-Fi with a <code>github.txt</code> token on the card.</li>
         <li>On a phone: GitHub → Actions → <b>Android app build</b> → latest run → <code>cartridge-shelf-android</code> → install <code>CartridgeShelf.apk</code> (allow installs from your browser or file manager when asked). Put ROMs in a <code>ROMs</code> folder in the phone's storage or on an SD card and let the app manage all files. Hold the phone upright: the shelf sits above the touch buttons; a Bluetooth controller hides them. Saves travel to the console with MENU → Sync saves.</li>
       </ol>
     </div>
