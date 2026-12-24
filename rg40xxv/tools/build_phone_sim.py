@@ -9,7 +9,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 APP = os.path.join(ROOT, 'app')
 OUT = os.path.join(ROOT, 'rg40xxv', 'phone-sim')
 
-FILES = ['app.js', 'gfx.js', 'style.css', 'systems.js', 'errlog.js', 'console-pad.js', 'poweron.js', 'mock-backend.js',
+FILES = ['app.js', 'gfx.js', 'style.css', 'systems.js', 'lang.js', 'errlog.js', 'console-pad.js', 'poweron.js', 'mock-backend.js',
          'vendor/three.module.min.js', 'vendor/fonts/PressStart2P.woff2', 'vendor/fonts/VT323.woff2']
 DIRS = ['vendor/addons']
 

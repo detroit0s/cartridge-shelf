@@ -38,6 +38,18 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
     CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String) }
 
+/// The system apps: cases on a shelf of their own, the first entry of the consoles row.
+const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
+fn apps() -> Vec<Game> {
+    APPS.iter().map(|(id, name)| Game { id: format!("app:{id}"), name: lang::tr(name).to_string(), system: "__apps".into(), path: String::new(), cover: None, hero: None, color: None, last_played: None, plays: 0, playtime: 0, favorite: false }).collect()
+}
+fn app_act(g: &Game) -> Option<Act> {
+    match g.id.as_str() {
+        "app:music" => Some(Act::MediaList("music", 0)), "app:video" => Some(Act::MediaList("video", 0)), "app:pictures" => Some(Act::MediaList("pictures", 0)),
+        "app:books" => Some(Act::MediaList("books", 0)), "app:files" => Some(Act::Files(String::new(), 0)), _ => None,
+    }
+}
+
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
 struct App {
@@ -133,7 +145,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -242,6 +254,7 @@ impl App {
     /// The games on the shelf: all of them, or those of the console picked in the row.
     fn view(&self) -> Vec<Game> {
         let mut v: Vec<Game> = match &self.filter {
+            Some(f) if f == "__apps" => apps(),
             Some(f) if f == "__fav" => self.lib.games.iter().filter(|g| g.favorite).cloned().collect(),
             Some(sys) => self.lib.games.iter().filter(|g| g.system == *sys).cloned().collect(),
             None => self.lib.games.clone(),
@@ -452,14 +465,14 @@ impl App {
         }
         let n = self.view().len();
         if self.row_focus {
-            let rn = self.row_systems.len() + 1;   // + "all"
+            let rn = self.row_systems.len() + 2;   // + the system apps + "all"
             match b {
                 Btn::Left => { if self.row_sel > 0 { self.row_sel -= 1; self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
                 Btn::Right => { if self.row_sel + 1 < rn { self.row_sel += 1; self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
                 Btn::Confirm => {
-                    self.filter = if self.row_sel == 0 { None } else { self.row_systems.get(self.row_sel - 1).cloned() };
+                    self.filter = match self.row_sel { 0 => Some("__apps".to_string()), 1 => None, k => self.row_systems.get(k - 2).cloned() };
                     self.set_sel(0); self.row_focus = false; self.sfx_q.push("select");
-                    let t = match &self.filter { Some(s) => format!("{} {}", system_name(s), lang::tr("games")), None => lang::tr("All games").to_string() };
+                    let t = match &self.filter { Some(s) if s == "__apps" => lang::tr("System apps").to_string(), Some(s) if s == "__fav" => lang::tr("Favourites").to_string(), Some(s) => format!("{} {}", system_name(s), lang::tr("games")), None => lang::tr("All games").to_string() };
                     self.toast(&t, false);
                 }
                 Btn::Back | Btn::Up => { self.row_focus = false; self.sfx_q.push("back"); }
@@ -468,12 +481,15 @@ impl App {
             return;
         }
         match b {
-            Btn::Down => { if !self.row_systems.is_empty() { self.row_focus = true; self.sfx_q.push("move"); } }
+            Btn::Down => {
+                self.row_sel = match &self.filter { None => 1, Some(f) if f == "__apps" => 0, Some(f) => self.row_systems.iter().position(|s| s == f).map(|p| p + 2).unwrap_or(1) };
+                self.row_focus = true; self.sfx_q.push("move");
+            }
             Btn::Left => { if n > 0 { let s = self.sel(); self.set_sel(s.saturating_sub(1)); self.sfx_q.push(if s == 0 { "bump" } else { "move" }); } }
             Btn::Right => { if n > 0 { let s = self.sel(); self.set_sel((s + 1).min(n - 1)); self.sfx_q.push(if s + 1 >= n { "bump" } else { "move" }); } }
             Btn::L1 => { let s = self.sel(); self.set_sel(s.saturating_sub(5)); }
             Btn::R1 => { let s = self.sel(); self.set_sel((s + 5).min(n.saturating_sub(1))); }
-            Btn::Confirm | Btn::Up | Btn::X | Btn::Y => { if n > 0 { self.sfx_q.push("select"); self.act(Act::CartMenu); } }
+            Btn::Confirm | Btn::Up | Btn::X | Btn::Y => { if n > 0 { self.sfx_q.push("select"); match self.game().and_then(|g| app_act(&g)) { Some(a) => self.act(a), None => self.act(Act::CartMenu) } } }
             Btn::Start | Btn::Menu | Btn::Select => { self.sfx_q.push("select"); self.act(Act::MainMenu(0)) }
             _ => {}
         }
@@ -795,8 +811,6 @@ impl App {
         items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
-        items.push(noted("Media", "music, videos, pictures, books", Act::Media));
-        items.push(noted("Files", "browse the cards", Act::Files(String::new(), 0)));
         items.push(noted("Sync saves", "with the PC or another console", Act::Sync));
         let (have, all) = self.achievements();
         items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
@@ -908,9 +922,9 @@ impl App {
             noted("Videos", "mp4, mkv, avi…", Act::MediaList("video", 0)),
             noted("Pictures", "jpg, png…", Act::MediaList("pictures", 0)),
             noted("Books", "txt, pdf", Act::MediaList("books", 0)),
-            item("Back", Act::MainMenu(13)),
+            item("Back", Act::Close),
         ];
-        Menu::new("MEDIA", items).text("Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.").cancel(Act::MainMenu(13))
+        Menu::new("MEDIA", items).text("Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.").cancel(Act::Close)
     }
     fn media_list_menu(&self, kind: &'static str, sel: usize) -> Menu {
         let list: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default();
@@ -957,10 +971,10 @@ impl App {
             items.push(noted(name, &note, act));
         }
         if !path.is_empty() { items.push(item("New folder…", Act::FileMkdir(path.to_string()))); }
-        items.push(item("Back", if path.is_empty() { Act::MainMenu(17) } else { Act::Files(String::new(), 0) }));
+        items.push(item("Back", if path.is_empty() { Act::Close } else { Act::Files(String::new(), 0) }));
         let title = if path.is_empty() { "FILES".to_string() } else { std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_else(|| "FILES".into()) };
         let text = if path.is_empty() { "The games cards. Pick one to browse it; on a file or folder, A offers to open, move or delete it.".to_string() } else { format!("{} · {} items", path, list.len()) };
-        Menu::new(&title, items).text(&text).sel_at(sel).cancel(if path.is_empty() { Act::MainMenu(17) } else { Act::Files(String::new(), 0) })
+        Menu::new(&title, items).text(&text).sel_at(sel).cancel(if path.is_empty() { Act::Close } else { Act::Files(String::new(), 0) })
     }
     fn file_menu(&self, path: &str, dir: bool) -> Menu {
         let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
@@ -1212,12 +1226,12 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         }
         // the selected game, or the console under the cursor
         if self.row_focus {
-            let name = if self.row_sel == 0 { "All games".to_string() } else { self.row_systems.get(self.row_sel - 1).map(|s| system_name(s).to_string()).unwrap_or_default() };
+            let name = match self.row_sel { 0 => lang::tr("System apps").to_string(), 1 => lang::tr("All games").to_string(), k => self.row_systems.get(k - 2).map(|s| lang::tr(system_name(s)).to_string()).unwrap_or_default() };
             let tw = pix.width(&name, 14);
             pix.draw(r, &ui.proj, &name, (w - tw) / 2.0 + 3.0, h * 0.62 + 3.0, 14, [0.0, 0.0, 0.0, 0.9]);
             pix.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.62, 14, rgba(INK, 1.0));
-            let n = if self.row_sel == 0 { self.lib.games.len() } else { self.row_systems.get(self.row_sel - 1).map(|s| self.lib.games.iter().filter(|g| g.system == *s).count()).unwrap_or(0) };
-            let meta = format!("{n} {} · A TO SHOW THEM", if n == 1 { "GAME" } else { "GAMES" });
+            let n = match self.row_sel { 0 => APPS.len(), 1 => self.lib.games.len(), k => self.row_systems.get(k - 2).map(|s| if s == "__fav" { self.lib.games.iter().filter(|g| g.favorite).count() } else { self.lib.games.iter().filter(|g| g.system == *s).count() }).unwrap_or(0) };
+            let meta = format!("{n} {} · A TO SHOW THEM", if self.row_sel == 0 { "APPS" } else if n == 1 { "GAME" } else { "GAMES" });
             let mw = term.width(&meta, 18);
             term.draw(r, &ui.proj, &meta, (w - mw) / 2.0, h * 0.62 + 26.0, 18, rgba(DIM, 1.0));
         } else if let Some(g) = self.game() {
@@ -1228,7 +1242,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
                 pix.draw(r, &ui.proj, &name, (w - tw) / 2.0, h * 0.665, 14, rgba(INK, 1.0));
                 let played = g.last_played.as_deref().map(|d| format!("PLAYED {}", ago(d).to_uppercase())).unwrap_or_else(|| "NEVER PLAYED".into());
                 let sys = system_name(&g.system).to_uppercase();
-                let rest = format!(" · {played} · {}/{}", self.sel() + 1, self.view().len());
+                let rest = if g.id.starts_with("app:") { format!(" · {}/{}", self.sel() + 1, self.view().len()) } else { format!(" · {played} · {}/{}", self.sel() + 1, self.view().len()) };
                 let mw = term.width(&sys, 18) + term.width(&rest, 18);
                 let x0 = (w - mw) / 2.0;
                 let sw = term.draw(r, &ui.proj, &sys, x0, h * 0.665 + 26.0, 18, rgba(ACCENT, 1.0));

@@ -16,7 +16,11 @@
     id: `mock${i}`, type: 'rom', name, system, path: `/games/${system}/${name}.${system}`, color, cover: `mock-cover-${i}.png`, hero: `mock-hero-${i}.png`,
     plays, playtime, lastPlayed: plays ? iso(now - daysAgo * 86400000) : null, added: iso(now - 20 * 86400000), sgdbId: null, icon: null, artTried: true,
   }));
+  games[1].favorite = true; games[3].favorite = true;   // two favourites, so the Favourites shelf shows
   const lib = { settings: { sort: 'az', sound: true, theme: 'neon', clean: '20', achievements: {} }, games, hiddenRoms: [], hiddenSteam: [] };
+  // the pretend games card for the file manager (folders are objects, files their size)
+  const fsTree = { 'usb-games': { gb: { 'Moon Harvest.gb': 262144, 'Pad Test.gb': 32768 }, gbc: { 'Pixel Quest.gbc': 1048576, 'Tide Pool.gbc': 524288 }, nes: { 'Castle of Echoes.nes': 393216, 'Castle of Echoes.txt': 4100 }, music: { Chiptunes: { 'Boss Rush.mp3': 4200000, 'Overworld Theme.mp3': 3800000 }, 'Rainy Day Mix.flac': 31000000 }, pictures: { 'Beach.jpg': 2400000, 'Mountain.png': 3100000 }, books: { 'Game Boy Manual.pdf': 2200000 }, bios: {}, 'README.txt': 900 } };
+  const fsNode = (p) => { if (!p.startsWith('/media/')) return null; let n = fsTree; for (const part of p.slice(7).split('/').filter(Boolean)) { if (!n || typeof n !== 'object') return null; n = n[part]; } return n; };
   const native = ['gb', 'gbc', 'nes', 'gba', 'nds', 'ports'];
   let wifiConnected = null, btConnected = new Set(), running = 0, brightness = 80, volume = 60, raUser = null, sgdb = false, uploadCode = '7312', portInstall = null, led = { mode: 'solid', color: '#20b4ff', brightness: 60 }, cheats = {}, ota = 0;
   // pretend screenshots (drawn on the spot) for the first two sample games
@@ -61,7 +65,7 @@
     switch (name) {
       case 'library': return state();
       case 'ping': return { ok: true };
-      case 'settings': for (const k of ['sort', 'sound', 'theme', 'shelf', 'clean', 'filter', 'achievements']) if (k in body) lib.settings[k] = body[k]; return state();
+      case 'settings': for (const k of ['sort', 'sound', 'theme', 'shelf', 'clean', 'filter', 'achievements', 'lang']) if (k in body) lib.settings[k] = body[k]; return state();
       case 'manual': { const pages = ['PRETEND MANUAL\n\nThis is page one of a pretend manual. On the console, a .txt or .pdf next to the game is read here.\n\nCONTROLS\nD-pad moves, A jumps, B runs.', 'PAGE TWO\n\nHints: hold B to run faster. Collect every coin on a level for a bonus.']; const p = Math.min(body.page || 0, 1); return { pages: 2, page: p, text: pages[p], file: 'pretend.txt' }; }
       case 'shots-list': return { shots: shots[body.id] || [] };
       case 'shot-cover': { const x = g(); if (x) x.cover = 'shot'; return state({ message: 'Screenshot set as the cover' }); }
@@ -88,7 +92,27 @@
         return { cheats: cheats[body.id] || [], system: sys, formats };
       }
       case 'add-playtime': { const x = g(); if (x) x.playtime += body.seconds || 0; return state(); }
-      case 'update': { const x = g(); if (x && body.name) x.name = body.name; if (x && body.color) x.color = body.color; return state(); }
+      // media and files on the pretend games card
+      case 'media-list': { const kind = body.kind; const L = (dir, n, ext, size) => ({ name: n, path: `/media/usb-games/${dir}/${n}.${ext}`, dir: dir.split('/').pop(), size });
+        const items = kind === 'music' ? [L('music/Chiptunes', 'Boss Rush', 'mp3', 4200000), L('music/Chiptunes', 'Overworld Theme', 'mp3', 3800000), L('music/Chiptunes', 'Title Screen', 'ogg', 2100000), L('music', 'Rainy Day Mix', 'flac', 31000000)]
+          : kind === 'video' ? [L('videos', 'Speedrun - Castle of Echoes', 'mp4', 180000000), L('videos', 'Unboxing', 'mkv', 420000000)]
+          : kind === 'pictures' ? [L('pictures', 'Beach', 'jpg', 2400000), L('pictures', 'Mountain', 'png', 3100000), L('pictures/Shots', 'High score', 'png', 310000)]
+          : [L('books', 'Castle of Echoes - Guide', 'txt', 12000), L('books', 'Game Boy Manual', 'pdf', 2200000)];
+        await sleep(400); return { kind, items }; }
+      case 'media-play': running = Date.now() + 6000; return { ok: true, running: true, fake: true };
+      case 'media-pic': return { file: `mock-hero-${(body.path || '').length % games.length}.png` };
+      case 'read': { const pages = ['THE GUIDE\n\nThis is a pretend book from the "books" folder of the games card. On the console, any .txt or .pdf in that folder opens here, page by page.', 'Page two.\n\nChapter 1: the first dungeon.\n\nTake the left door; the key is behind the torch.', 'Page three.\n\nThe end.']; const n = Math.min(body.page || 0, pages.length - 1); return { pages: pages.length, page: n, text: pages[n], file: (body.path || '').split('/').pop() }; }
+      case 'files-list': {
+        if (!body.path) return { path: '', parent: null, items: [{ name: 'usb-games', path: '/media/usb-games', dir: true, size: 0, root: true }] };
+        const node = fsNode(body.path); if (!node || typeof node !== 'object') throw new Error('That folder is not on a games card.');
+        const items = Object.entries(node).map(([name, v]) => ({ name, path: `${body.path}/${name}`, dir: typeof v === 'object', size: typeof v === 'object' ? 0 : v }));
+        items.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name));
+        return { path: body.path, parent: body.path === '/media/usb-games' ? null : body.path.slice(0, body.path.lastIndexOf('/')), items }; }
+      case 'file-dests': return { dests: [{ name: 'usb-games (the card\'s root)', path: '/media/usb-games' }, ...Object.entries(fsTree['usb-games']).filter(([, v]) => typeof v === 'object').map(([n]) => ({ name: n, path: `/media/usb-games/${n}` }))] };
+      case 'file-move': { const name = body.path.split('/').pop(); const from = fsNode(body.path.slice(0, body.path.lastIndexOf('/'))); const to = fsNode(body.to); if (!from || !to || !(name in from)) throw new Error('Only within the games cards.'); if (name in to) throw new Error('There is already a file of that name there.'); to[name] = from[name]; delete from[name]; return { ok: true }; }
+      case 'file-delete': { const name = body.path.split('/').pop(); const from = fsNode(body.path.slice(0, body.path.lastIndexOf('/'))); if (!from || !(name in from)) throw new Error('Only files on the games cards.'); if (typeof from[name] === 'object' && Object.keys(from[name]).length) throw new Error('Only empty folders can be deleted here.'); delete from[name]; return { ok: true }; }
+      case 'file-mkdir': { const d = fsNode(body.path); if (!d || !(body.name || '').trim()) throw new Error('Only on the games cards, with a plain name.'); d[body.name.trim()] = {}; return { ok: true }; }
+      case 'update': { const x = g(); if (x && body.name) x.name = body.name; if (x && body.color) x.color = body.color; if (x && 'favorite' in body) x.favorite = !!body.favorite; return state(); }
       case 'remove': lib.games = games.filter((x) => x.id !== body.id); return state();
       case 'hw-status': case 'hw-set': if (body.brightness) brightness = body.brightness; if (body.volume != null) volume = body.volume; return { available: true, battery: { percent: 72, charging: false }, brightness, volume, fake: true };
       case 'power': if (body.action === 'reboot') setTimeout(() => location.reload(), 800); return { ok: true, sim: true };

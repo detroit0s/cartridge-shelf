@@ -119,6 +119,8 @@ fn console_model(r: &Renderer, system: &str) -> ConsoleModel {
         "gba" => { p.push((bx(1.9, 0.85, 0.3, 0.3), v3(0.0, 0.0, 0.0), [0.3, 0.3, 0.55, 1.0], 0.3)); p.push((plain(0.8, 0.55, 0.02), v3(0.0, 0.42, 0.16), screen, 0.6)); p.push((plain(0.3, 0.3, 0.03), v3(-0.65, 0.4, 0.16), dark, 0.0)); p.push((plain(0.14, 0.14, 0.04), v3(0.6, 0.45, 0.16), dark, 0.2)); v3(0.0, 0.87, -0.1) }
         "nds" | "3ds" => { p.push((bx(1.6, 0.35, 0.95, 0.12), v3(0.0, 0.0, 0.0), light, 0.3)); p.push((bx(1.6, 0.12, 0.95, 0.1), v3(0.0, 0.33, -0.45), light, 0.3)); p.push((plain(0.75, 0.55, 0.02), v3(0.0, 0.25, 0.3), screen, 0.6)); v3(0.0, 0.05, -0.5) }
         "gc" => { p.push((bx(1.5, 1.3, 1.5, 0.12), v3(0.0, 0.0, 0.0), [0.35, 0.25, 0.6, 1.0], 0.3)); p.push((plain(0.6, 0.05, 0.6), v3(0.0, 1.3, 0.0), dark, 0.0)); v3(0.0, 1.3, 0.0) }
+        // the system apps: a small slab with four coloured tiles, like a home screen
+        "__apps" => { p.push((bx(1.5, 0.12, 1.1, 0.06), v3(0.0, 0.0, 0.0), dark, 0.4)); p.push((bx(1.3, 0.06, 0.9, 0.03), v3(0.0, 0.12, 0.0), [0.1, 0.11, 0.16, 1.0], 0.6)); for (i, c) in [[0.25, 0.55, 0.85, 1.0], [0.9, 0.3, 0.35, 1.0], [0.3, 0.75, 0.45, 1.0], [0.9, 0.75, 0.2, 1.0]].iter().enumerate() { p.push((bx(0.42, 0.1, 0.32, 0.04), v3(-0.32 + 0.64 * (i % 2) as f32, 0.2, -0.22 + 0.44 * (i / 2) as f32), *c, 0.5)); } v3(0.0, 1.0, 0.0) }
         "all" => { p.push((bx(1.6, 0.25, 1.2, 0.1), v3(0.0, 0.0, 0.0), dark, 0.3)); for (i, c) in [[0.75, 0.25, 0.3, 1.0], [0.25, 0.55, 0.85, 1.0], [0.9, 0.75, 0.2, 1.0]].iter().enumerate() { p.push((bx(0.9, 0.22, 0.8, 0.04), v3(0.08 * (i as f32 - 1.0), 0.25 + 0.23 * i as f32, 0.0), *c, 0.35)); } v3(0.0, 1.0, 0.0) }
         "wii" | "wiiu" => { p.push((bx(0.5, 2.0, 1.8, 0.08), v3(0.0, 0.0, 0.0), [0.92, 0.92, 0.95, 1.0], 0.5)); p.push((plain(0.06, 1.2, 0.08), v3(0.26, 1.0, 0.3), dark, 0.0)); v3(0.3, 1.0, 0.3) }
         _ => { p.push((bx(1.2, 2.2, 2.0, 0.08), v3(0.0, 0.0, 0.0), [0.15, 0.15, 0.18, 1.0], 0.5)); p.push((plain(0.05, 0.05, 0.05), v3(0.3, 1.6, 1.0), [0.2, 0.8, 1.0, 1.0], 0.0)); v3(0.0, 2.2, 0.5) }
@@ -165,7 +167,7 @@ impl Scene {
             plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
-            play_anim: None, dim: 0.0, row_focus: false, row_pos: 0.0, row_target: 0, row_systems: vec![], label_font,
+            play_anim: None, dim: 0.0, row_focus: false, row_pos: 1.0, row_target: 1, row_systems: vec![], label_font,
         })
     }
 
@@ -296,11 +298,12 @@ impl Scene {
         let mut systems: Vec<String> = order.iter().filter(|s| all_games.iter().any(|g| g.system == **s)).map(|s| s.to_string()).collect();
         for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
         if all_games.iter().any(|g| g.favorite) { systems.insert(0, "__fav".to_string()); }   // the favourites come first
-        if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len()); }
+        if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len() + 1); }
         if let Some((_, pi)) = self.play_anim {
-            if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k + 1; }
+            if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k + 2; }
         }
         if !self.consoles.contains_key("all") { let m = console_model(r, "all"); self.consoles.insert("all".into(), m); }
+        if !self.consoles.contains_key("__apps") { let m = console_model(r, "__apps"); self.consoles.insert("__apps".into(), m); }
         for s in self.row_systems.clone() { if !self.consoles.contains_key(&s) { let m = console_model(r, &s); self.consoles.insert(s.clone(), m); self.start_model(&s); } }
         self.poll_models(r);
         // build the cases near the camera, drop the far ones
@@ -362,7 +365,9 @@ impl Scene {
         r.draw3(&self.floor, &M4::translate(v3(0.0, FLOOR_Y, 6.0)), &vp, [1.0, 1.0, 1.0, 1.0], Some(&self.floor_tex), th.floor_gloss, lights, eye);
         r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, self.plank_look.0, None, self.plank_look.1, lights, eye);
         // the consoles row (front, below the shelf)
-        for (k, sys) in std::iter::once(&"all".to_string()).chain(self.row_systems.iter()).enumerate() {
+        // the system apps first, then every game, then the consoles
+        let (apps, all) = ("__apps".to_string(), "all".to_string());
+        for (k, sys) in [&apps, &all].into_iter().chain(self.row_systems.iter()).enumerate() {
             let Some(m) = self.consoles.get(sys) else { continue };
             let o = k as f32 - self.row_pos;
             let anim = self.play_anim.map(|(t, _)| ease_in_out((t * 1.6).min(1.0))).unwrap_or(0.0);

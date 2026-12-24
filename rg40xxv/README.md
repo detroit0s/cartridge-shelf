@@ -606,14 +606,16 @@ The console's own firmware (and the community images) offer a few things beyond 
   then starts with a Favourites shelf. The web shelf has the same item.
 - **Search.** MENU → Search types a name on the on-screen keyboard; the shelf shows the matching
   games and the count in the corner says `12 · "mario"`. An empty search clears it.
-- **Media.** MENU → Media lists the music, videos, pictures and books on the games cards, from
+- **The System apps shelf.** The consoles row starts with a System apps entry, left of All games:
+  pick it and the shelf shows five cases, Music, Videos, Pictures, Books and Files. A opens the app.
+- **Media.** The Music, Videos, Pictures and Books apps list the files on the games cards, from
   folders named `music`, `videos`, `pictures` and `books` (subfolders too; the French, Dutch,
   German and Spanish names work as well). Music and videos play with mpv on top of the shelf,
   driven by the pad: A pauses, left and right seek 10 s (L2 / R2 a minute), L and R change track,
   up and down set the volume, X cycles subtitles, Y the audio track, B or START leaves. Music plays
   the whole folder from the chosen track and loops; a video resumes where it was left. Pictures
   show behind the shelf with next and previous. Text and PDF books open in the manual reader.
-- **Files.** MENU → Files browses the games cards: folders first, sizes, `..`, a new folder from the
+- **Files.** The Files app browses the games cards: folders first, sizes, `..`, a new folder from the
   keyboard. On a file or folder: open, move to another folder of its card (across cards a file is
   copied then removed), or delete after a confirmation. Only empty folders can be deleted, and the
   backend refuses any path outside the cards.

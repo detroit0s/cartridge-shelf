@@ -124,6 +124,8 @@ static TABLE: &[(&str, [&str; 4])] = &[
     ("Pictures", ["Photos", "Foto's", "Bilder", "Fotos"]),
     ("Books", ["Livres", "Boeken", "Bücher", "Libros"]),
     // the consoles row, the shelf
+    ("System apps", ["Applications", "Systeemapps", "System-Apps", "Apps del sistema"]),
+    ("System", ["Système", "Systeem", "System", "Sistema"]),
     ("All games", ["Tous les jeux", "Alle spellen", "Alle Spiele", "Todos los juegos"]),
     ("games", ["jeux", "spellen", "Spiele", "juegos"]),
     ("Game", ["Jeu", "Spel", "Spiel", "Juego"]),

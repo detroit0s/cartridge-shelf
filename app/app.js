@@ -109,7 +109,7 @@ import { createGfx } from './gfx.js';
 
   // ------------------------------------------------------------------ helpers
   function hash(s) { let h = 7; for (const ch of s) h = (h * 31 + ch.codePointAt(0)) | 0; return Math.abs(h); }
-  function sysOf(g) { return g.type === 'rom' ? g.system : (g.type === 'steam' ? 'steam' : 'pc'); }
+  function sysOf(g) { return g.type === 'rom' ? g.system : g.type === 'app' ? 'apps' : (g.type === 'steam' ? 'steam' : 'pc'); }
   function shellKey(g) {
     if (SHELLS[g.color]) return g.color;
     const def = SYSTEMS[sysOf(g)]?.shell;
@@ -130,9 +130,10 @@ import { createGfx } from './gfx.js';
   }
 
   let toastTimer;
+  const tr = (s) => (window.LANG ? window.LANG.tr(s) : s);   // the shelf's language (lang.js)
   function toast(msg, err = false) {
     const t = $('#toast');
-    t.textContent = msg;
+    t.textContent = tr(msg);
     t.classList.toggle('err', err);
     t.classList.add('show');
     clearTimeout(toastTimer);
@@ -147,7 +148,12 @@ import { createGfx } from './gfx.js';
   function hideBusy() { clearTimeout(busyTimer); $('#busy').hidden = true; }
 
   // ------------------------------------------------------------------ building the shelf
+  let search = '';   // MENU > Search: only the games whose name contains this
+  // the system apps: cases on a shelf of their own, the first entry of the consoles row
+  const APPS = [['music', 'Music'], ['video', 'Videos'], ['pictures', 'Pictures'], ['books', 'Books'], ['files', 'Files']];
+  const appGames = () => APPS.map(([k, name]) => ({ id: `app:${k}`, type: 'app', name: tr(name), system: 'apps', path: '', cover: null, hero: null, plays: 0, playtime: 0, lastPlayed: null }));
   function sortGames() {
+    if ((lib.settings.filter || 'all') === 'apps') return appGames();
     const arr = lib.games.filter((g) => !g.offline); // games on an unplugged USB stick
     const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true });
     const s = lib.settings.sort;
@@ -156,9 +162,9 @@ import { createGfx } from './gfx.js';
     else if (s === 'played') arr.sort((a, b) => (b.playtime || 0) - (a.playtime || 0) || (b.plays || 0) - (a.plays || 0) || byName(a, b));
     else arr.sort(byName);
     const f = lib.settings.filter || 'all';
-    if (f === 'all') return arr;
-    if (f === 'pc') return arr.filter((g) => g.type !== 'rom');
-    return arr.filter((g) => g.type === 'rom' && g.system === f);
+    let out = f === 'all' ? arr : f === 'fav' ? arr.filter((g) => g.favorite) : f === 'pc' ? arr.filter((g) => g.type !== 'rom') : arr.filter((g) => g.type === 'rom' && g.system === f);
+    if (search) { const q = search.toLowerCase(); out = out.filter((g) => g.name.toLowerCase().includes(q)); }
+    return out;
   }
 
   function makeCart(g, i) {
@@ -167,6 +173,7 @@ import { createGfx } from './gfx.js';
 
   function setLibrary(state, keepId) {
     lib = state.library;
+    window.LANG?.set(lib.settings.lang);
     sgdb = !!state.sgdb;
     githubToken = !!state.githubToken;
     romFolders = state.romFolders || [];
@@ -202,7 +209,7 @@ import { createGfx } from './gfx.js';
     $('#info').hidden = empty;
     $('#hints').hidden = empty;
     const f = lib.settings.filter || 'all';
-    const label = f === 'all' ? '' : ` · ${f === 'pc' ? 'PC' : SYSTEMS[f]?.name.toUpperCase()}`;
+    const label = (f === 'all' ? '' : ` · ${f === 'pc' ? 'PC' : f === 'fav' ? tr('Favourites').toUpperCase() : f === 'apps' ? tr('System apps').toUpperCase() : SYSTEMS[f]?.name.toUpperCase()}`) + (search ? ` · "${search}"` : '');
     $('#count').textContent = empty && f === 'all' ? '' : `${view.length} CARTRIDGE${view.length === 1 ? '' : 'S'}${label}`;
     if (empty && f !== 'all') {
       $('#empty h1').textContent = 'NOTHING HERE';
@@ -321,8 +328,8 @@ import { createGfx } from './gfx.js';
     meta.replaceChildren();
     const src = document.createElement('span');
     src.className = 'src';
-    src.textContent = (SYSTEMS[sysOf(g)]?.name || 'PC').toUpperCase();
-    meta.append(src, ` · ${g.lastPlayed ? 'PLAYED ' + ago(g.lastPlayed) : 'NEVER PLAYED'} · ${target + 1}/${view.length}`);
+    src.textContent = (g.type === 'app' ? tr('System') : SYSTEMS[sysOf(g)]?.name || 'PC').toUpperCase();
+    meta.append(src, g.type === 'app' ? ` · ${target + 1}/${view.length}` : ` · ${g.lastPlayed ? 'PLAYED ' + ago(g.lastPlayed) : 'NEVER PLAYED'} · ${target + 1}/${view.length}`);
     clearTimeout(heroTimer);
     heroTimer = setTimeout(() => setHero(view[target]), now ? 0 : 280);
   }
@@ -336,11 +343,11 @@ import { createGfx } from './gfx.js';
     ov.hidden = false;
     ov.classList.toggle('docked', !!o.side);
     ov.classList.toggle('wide', !!o.wide);
-    $('#panel-title').textContent = o.title || '';
+    $('#panel-title').textContent = tr(o.title || '');
     $('#panel-extra').replaceChildren(...(o.content ? [o.content] : []));
     const pt = $('#panel-text');
     pt.hidden = !o.text;
-    pt.textContent = o.text || '';
+    pt.textContent = tr(o.text || '');
     const inp = $('#panel-input');
     inp.hidden = o.input == null;
     if (o.input != null) {
@@ -358,11 +365,11 @@ import { createGfx } from './gfx.js';
         applyShell(sw, it.swatch);
         li.append(sw);
       }
-      li.append(document.createTextNode(it.label));
+      li.append(document.createTextNode(tr(it.label)));
       if (it.note) {
         const n = document.createElement('span');
         n.className = 'note';
-        n.textContent = it.note;
+        n.textContent = tr(it.note);
         li.append(n);
       }
       if (it.disabled) li.classList.add('disabled');
@@ -707,6 +714,134 @@ import { createGfx } from './gfx.js';
         { label: 'Back', act: () => cartMenu(g) },
       ],
       onCancel: () => cartMenu(g),
+    });
+  }
+
+  // ------------------------------------------------------------------ search, media and files (the stock firmware's extras)
+  async function searchGames() {
+    const v = await askText('SEARCH GAMES', search, { text: 'Type part of a name. An empty search shows everything again.' });
+    if (v == null) return mainMenu('Search');
+    search = v.trim();
+    await run('settings', {}, 'Searching');
+    select(0, false);
+    toast(search ? `${view.length} ${view.length === 1 ? 'game' : 'games'} for "${search}"` : 'Search cleared');
+  }
+  function openApp(g) {
+    const k = g.id.slice(4);
+    const ki = MEDIA_KINDS.findIndex((m) => m[0] === k);
+    if (ki >= 0) return mediaList(k, ki, 0);
+    if (k === 'files') return filesMenu('');
+  }
+  const MEDIA_KINDS = [['music', 'Music', 'mp3, flac, ogg…'], ['video', 'Videos', 'mp4, mkv, avi…'], ['pictures', 'Pictures', 'jpg, png…'], ['books', 'Books', 'txt, pdf']];
+  function mediaMenu(sel = 0) {
+    openMenu({
+      title: 'MEDIA', sel,
+      text: 'Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.',
+      items: [
+        ...MEDIA_KINDS.map(([k, label, note], i) => ({ label, note, act: () => mediaList(k, i, 0) })),
+        { label: 'Back', act: () => closeMenu() },
+      ],
+      onCancel: () => closeMenu(),
+    });
+  }
+  async function mediaList(kind, ki, sel = 0) {
+    const st = await run('media-list', { kind }, 'Looking on the cards', { keepMenu: true });
+    if (!st) return mediaMenu(ki);
+    const items = st.items || [];
+    const size = (n) => (n >= 1 << 20 ? `${n >> 20} MB` : `${Math.max(1, n >> 10)} KB`);
+    const folder = { music: 'music', video: 'videos', pictures: 'pictures', books: 'books' }[kind];
+    openMenu({
+      title: MEDIA_KINDS[ki][1].toUpperCase(), sel,
+      text: items.length ? `${items.length} files` : `Nothing found. Put the files in a folder named ${folder} on the games card.`,
+      items: [
+        ...items.map((f, i) => ({ label: f.name, note: `${f.dir} · ${size(f.size)}`, act: () =>
+          kind === 'pictures' ? pictureView(items, i, ki) : kind === 'books' ? bookMenu(f, 0, ki, i) : playMedia(kind, f, ki, i) })),
+        { label: 'Back', act: () => mediaMenu(ki) },
+      ],
+      onCancel: () => mediaMenu(ki),
+    });
+  }
+  async function playMedia(kind, f, ki, i) {
+    closeMenu();
+    const st = await run('media-play', { kind, path: f.path }, 'Starting');
+    if (st) toast(st.fake ? `Pretend playing ${f.name} (the console plays it with mpv)` : `Playing ${f.name}`);
+  }
+  async function pictureView(items, i, ki) {
+    const f = items[i];
+    const st = await run('media-pic', { path: f.path }, '', { keepMenu: true });
+    if (!st) return mediaList('pictures', ki, i);
+    const img = document.createElement('img');
+    img.src = `/covers/${st.file}`;
+    img.style.cssText = 'max-width:100%;max-height:52vh;display:block;margin:0 auto 8px;border-radius:4px';
+    openMenu({
+      title: f.name.toUpperCase(), wide: true, content: img,
+      items: [
+        i + 1 < items.length && { label: 'Next', note: `${i + 2} of ${items.length}`, act: () => pictureView(items, i + 1, ki) },
+        i > 0 && { label: 'Previous', note: `${i} of ${items.length}`, act: () => pictureView(items, i - 1, ki) },
+        { label: 'Back', act: () => mediaList('pictures', ki, i) },
+      ],
+      onCancel: () => mediaList('pictures', ki, i),
+    });
+  }
+  async function bookMenu(f, page, ki, i) {
+    const st = await run('read', { path: f.path, page }, page === 0 ? 'Opening' : '', { keepMenu: true });
+    if (!st) return mediaList('books', ki, i);
+    openMenu({
+      title: `${(st.file || f.name).toUpperCase()} · PAGE ${st.page + 1}/${st.pages}`, text: st.text,
+      items: [
+        st.page + 1 < st.pages && { label: 'Next page', note: `${st.page + 2} of ${st.pages}`, act: () => bookMenu(f, st.page + 1, ki, i) },
+        st.page > 0 && { label: 'Previous page', note: `${st.page} of ${st.pages}`, act: () => bookMenu(f, st.page - 1, ki, i) },
+        { label: 'Close', act: () => mediaList('books', ki, i) },
+      ],
+      onCancel: () => mediaList('books', ki, i),
+    });
+  }
+  async function filesMenu(path, sel = 0) {
+    const st = await run('files-list', { path }, '', { keepMenu: true });
+    if (!st) return closeMenu();
+    const items = st.items || [];
+    const size = (n) => (n >= 1 << 20 ? `${n >> 20} MB` : `${Math.max(1, n >> 10)} KB`);
+    const back = () => (path ? filesMenu('') : closeMenu());
+    openMenu({
+      title: path ? path.split('/').pop().toUpperCase() : 'FILES', sel,
+      text: path ? `${path} · ${items.length} items` : 'The games cards. Pick one to browse it; on a file or folder, A offers to open, move or delete it.',
+      items: [
+        st.parent != null && { label: '..', note: 'up', act: () => filesMenu(st.parent) },
+        ...items.map((f) => ({ label: f.name, note: f.dir ? 'folder' : size(f.size), act: () => (!path || f.root ? filesMenu(f.path) : fileMenu(f, path)) })),
+        path && { label: 'New folder…', act: async () => {
+            const v = await askText('NEW FOLDER', '');
+            if (v && v.trim()) { if (await run('file-mkdir', { path, name: v.trim() }, '')) toast('Done'); }
+            filesMenu(path);
+          } },
+        { label: 'Back', act: back },
+      ],
+      onCancel: back,
+    });
+  }
+  function fileMenu(f, dir) {
+    openMenu({
+      title: f.name.toUpperCase(), side: true,
+      items: [
+        f.dir && { label: 'Open', act: () => filesMenu(f.path) },
+        { label: 'Move to…', note: 'a folder of this card', act: async () => {
+            const st = await run('file-dests', { path: f.path }, '', { keepMenu: true });
+            if (!st) return filesMenu(dir);
+            openMenu({
+              title: 'MOVE TO', text: `Where should "${f.name}" go?`,
+              items: [
+                ...(st.dests || []).map((d) => ({ label: d.name, act: async () => { if (await run('file-move', { path: f.path, to: d.path }, 'Moving')) toast('Done'); filesMenu(dir); } })),
+                { label: 'Back', act: () => filesMenu(dir) },
+              ],
+              onCancel: () => filesMenu(dir),
+            });
+          } },
+        { label: 'Delete', act: async () => {
+            if (await askYesNo('DELETE?', `Delete "${f.name}" from the card? This cannot be undone.${f.dir ? ' Only an empty folder can be deleted.' : ''}`)) { if (await run('file-delete', { path: f.path }, 'Deleting')) toast('Done'); }
+            filesMenu(dir);
+          } },
+        { label: 'Back', act: () => filesMenu(dir) },
+      ],
+      onCancel: () => filesMenu(dir),
     });
   }
 
@@ -1161,6 +1296,7 @@ import { createGfx } from './gfx.js';
     const g = view[target];
     if (!g || busy) return;
     Sfx.open();
+    if (g.type === 'app') return openApp(g);
     if (NATIVE.includes(g.system) || g.type === 'rom') {
       // the auto state is the native player's; manuals and screenshots belong to any ROM game
       try { const st = await api('native-state', { id: g.id }); g.__auto = NATIVE.includes(g.system) && !!st.auto; g.__manual = !!st.manual; g.__shots = st.shots || 0; } catch { g.__auto = false; }
@@ -1203,6 +1339,7 @@ import { createGfx } from './gfx.js';
       title: 'MENU',
       sel,
       items: [
+        { label: 'Search', note: search || 'find a game by name', act: searchGames },
         // the console has no PC games or folder pickers: games come from ~/roms and USB sticks
         // (three items either way, so the menu positions below stay the same)
         ...(CONSOLE ? [
@@ -1214,7 +1351,7 @@ import { createGfx } from './gfx.js';
                 : 'Plug in a USB stick with your ROMs (any folders), or copy them into the "roms" folder of the console over the network. ') +
                 'Games appear by themselves. Games on a stick hide again when you unplug it; their play time and art are kept.' +
                 (usbDrives.length ? `\n\nUSB sticks plugged in: ${usbDrives.length}` : '\n\nNo USB stick plugged in right now.'),
-              items: [{ label: 'OK', act: () => mainMenu(1) }],
+              items: [{ label: 'OK', act: () => mainMenu(2) }],
             }) },
           { label: 'Restart console', act: () => power('reboot') },
         ] : [
@@ -1226,37 +1363,43 @@ import { createGfx } from './gfx.js';
             const opts = filterOptions();
             const next = opts[(opts.indexOf(s.filter || 'all') + 1) % opts.length];
             await run('settings', { filter: next }, 'Saving', { keepMenu: true });
-            mainMenu(3);
+            mainMenu(4);
           } },
         { label: 'Sort', note: SORTS[s.sort] || SORTS.az, act: async () => {
             const keys = Object.keys(SORTS);
             const next = keys[(keys.indexOf(s.sort) + 1) % keys.length];
             await run('settings', { sort: next }, 'Saving', { keepMenu: true });
-            mainMenu(4);
+            mainMenu(5);
           } },
         { label: 'Sound', note: s.sound === false ? 'OFF' : 'ON', act: async () => {
             await run('settings', { sound: s.sound === false }, 'Saving', { keepMenu: true });
-            mainMenu(5);
+            mainMenu(6);
           } },
         { label: 'Clean shelf', note: CLEAN[s.clean ?? '20'] || CLEAN[20], act: async () => {
             const keys = Object.keys(CLEAN);
             const next = keys[(keys.indexOf(String(s.clean ?? '20')) + 1) % keys.length];
             await run('settings', { clean: next }, 'Saving', { keepMenu: true });
             armClean();
-            mainMenu(6);
+            mainMenu(7);
           } },
         { label: 'Room', note: THEMES[s.theme] || THEMES.neon, act: async () => {
             const keys = Object.keys(THEMES);
             const next = keys[(keys.indexOf(s.theme || 'neon') + 1) % keys.length];
             await run('settings', { theme: next }, 'Redecorating', { keepMenu: true });
             unlock('decorator');
-            mainMenu(7);
+            mainMenu(8);
           } },
         { label: 'Shelf', note: SHELVES[s.shelf] || SHELVES.wood, act: async () => {
             const keys = Object.keys(SHELVES);
             const next = keys[(keys.indexOf(s.shelf || 'wood') + 1) % keys.length];
             await run('settings', { shelf: next }, 'Changing the shelf', { keepMenu: true });
             mainMenu('Shelf');
+          } },
+        { label: 'Language', note: window.LANG?.name() || 'English', act: async () => {
+            const next = window.LANG.next();
+            await run('settings', { lang: next }, 'Saving', { keepMenu: true });
+            window.LANG.set(next);
+            mainMenu('Language');
           } },
         { label: 'Stats & achievements', note: `${unlockedCount()}/${ACHIEVEMENTS.length}`, act: statsMenu },
         { label: 'Sync saves', note: 'with the console', act: () => syncMenu() },
@@ -1583,11 +1726,13 @@ import { createGfx } from './gfx.js';
 
   function filterOptions() {
     const sys = new Set(lib.games.filter((g) => g.type === 'rom').map((g) => g.system));
-    return ['all', 'pc', ...Object.keys(CONSOLES).filter((k) => sys.has(k))];
+    return ['all', 'apps', ...(lib.games.some((g) => g.favorite) ? ['fav'] : []), 'pc', ...Object.keys(CONSOLES).filter((k) => sys.has(k))];
   }
   function filterName(f) {
     if (!f || f === 'all') return 'Everything';
     if (f === 'pc') return 'PC games';
+    if (f === 'fav') return 'Favourites';
+    if (f === 'apps') return 'System apps';
     return SYSTEMS[f]?.name || f;
   }
 
@@ -2178,7 +2323,8 @@ import { createGfx } from './gfx.js';
   // ------------------------------------------------------------------ console shelf: filter by console
   let rowFocus = null; // which console is focused when the shelf has keyboard / controller focus
   function consoleKeys() {
-    const keys = ['all'];
+    const keys = ['apps', 'all'];   // the system apps first, then every game
+    if (lib.games.some((g) => g.favorite)) keys.push('fav');
     if (lib.games.some((g) => g.type !== 'rom')) keys.push('pc');
     const sys = new Set(lib.games.filter((g) => g.type === 'rom').map((g) => g.system));
     for (const k of Object.keys(CONSOLES)) if (sys.has(k)) keys.push(k);
@@ -2216,7 +2362,7 @@ import { createGfx } from './gfx.js';
     if (next !== cur) {
       await run('settings', { filter: next }, 'Switching');
       select(0, false);
-      toast(next === 'all' ? 'All games' : `${(SYSTEMS[next]?.name || 'PC').toUpperCase()} GAMES`);
+      toast(next === 'all' ? 'All games' : next === 'fav' ? 'Favourites' : next === 'apps' ? 'System apps' : `${(SYSTEMS[next]?.name || 'PC').toUpperCase()} GAMES`);
     }
   }
 

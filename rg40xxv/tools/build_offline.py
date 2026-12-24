@@ -77,7 +77,7 @@ mods = {
 }
 # the add-ons import 'three' and each other by relative paths: map those too
 import json as _json
-for name in ['errlog.js', 'console-pad.js', 'systems.js', 'mock-backend.js', 'poweron.js']:
+for name in ['errlog.js', 'console-pad.js', 'systems.js', 'lang.js', 'mock-backend.js', 'poweron.js']:
     shelf = shelf.replace(f'<script src="{name}"></script>', script(read(os.path.join(SIM, name))) if os.path.exists(os.path.join(SIM, name)) else '')
 shelf = shelf.replace('<script type="module" src="app.js"></script>', '<script type="module">\n' + fix_imports(fix_search(read(os.path.join(SIM, 'app.js')))).replace('</script', '<\\/script') + '\n</script>')
 css = read(os.path.join(SIM, 'style.css'))

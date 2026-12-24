@@ -1708,7 +1708,7 @@ export function createGfx({ canvas, carts, systems, shells }) {
   let shelfItems = [];
   let shelfKeys = '';
   let csActive = 'all', csHover = null, csFocus = null;
-  const LABELS = { all: 'ALL GAMES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U', psx: 'PLAYSTATION', psp: 'PSP', ps2: 'PS2' };
+  const LABELS = { all: 'ALL GAMES', apps: 'SYSTEM APPS', fav: 'FAVOURITES', pc: 'PC', nes: 'NES', snes: 'SUPER NES', md: 'GENESIS', n64: 'N64', gb: 'GAME BOY', gbc: 'GB COLOR', gba: 'GB ADVANCE', nds: 'DS', '3ds': '3DS', gc: 'GAMECUBE', wii: 'WII', wiiu: 'WII U', psx: 'PLAYSTATION', psp: 'PSP', ps2: 'PS2' };
 
   function miniAll() {
     const g = new THREE.Group();
@@ -1718,6 +1718,26 @@ export function createGfx({ canvas, carts, systems, shells }) {
       k.rotation.y = (i - 1.5) * 0.12;
       g.add(k);
     });
+    g.scale.setScalar(1.15);
+    return g;
+  }
+  function miniFav() {
+    // the favourites: a gold stack of cartridges with a star-coloured top
+    const g = new THREE.Group();
+    const cols = ['#f2c230', '#f7d96b', '#e2a61b', '#ffe9a0'];
+    cols.forEach((c, i) => {
+      const k = mesh(rb(3.4, 0.55, 4.8, 0.06, 2), plastic(c, { rough: 0.3, coat: 0.7 }), (i % 2 ? 0.25 : -0.2), i * 0.58, 0);
+      k.rotation.y = (i - 1.5) * 0.12;
+      g.add(k);
+    });
+    g.scale.setScalar(1.15);
+    return g;
+  }
+  function miniApps() {
+    // the system apps: a slab with four coloured tiles, like a home screen
+    const g = new THREE.Group();
+    g.add(mesh(rb(5.0, 0.4, 3.6, 0.15, 2), plastic('#1d1f2a', { rough: 0.5, coat: 0.3 }), 0, 0, 0));
+    ['#3a7be0', '#e2403b', '#3fb35a', '#f2c230'].forEach((c, i) => g.add(mesh(rb(1.5, 0.3, 1.1, 0.1, 2), plastic(c, { rough: 0.35, coat: 0.6 }), -1.1 + 2.2 * (i % 2), 0.35, -0.75 + 1.5 * Math.floor(i / 2))));
     g.scale.setScalar(1.15);
     return g;
   }
@@ -1778,6 +1798,8 @@ export function createGfx({ canvas, carts, systems, shells }) {
       let model;
       if (k === 'all') model = miniAll();
       else if (k === 'pc') model = miniPC();
+      else if (k === 'fav') model = miniFav();
+      else if (k === 'apps') model = miniApps();
       else {
         const c = buildConsole(k);
         model = c.g;
