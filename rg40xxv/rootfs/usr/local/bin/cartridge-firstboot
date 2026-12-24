@@ -1,15 +1,42 @@
 #!/bin/sh
 # Runs at every boot (cheap when there is nothing to do):
-#  - first boot: grow the STORAGE partition to the end of the card;
+#  - first boot: STORAGE grows to 8 GB and the rest of the card becomes a GAMES partition (exFAT,
+#    shown by Windows and macOS when the card is in a PC), unless one is already there or the card
+#    is small (then STORAGE takes the whole card as before);
 #  - Wi-Fi from the card: a file wifi.txt on the CARTRIDGE (FAT) partition with two lines, the network
 #    name and its password, becomes an iwd network (then the file is removed);
 #  - SSH for development: authorized_keys on the CARTRIDGE partition enables key login as root.
 set -u
 STORAGE_DEV="$(findmnt -no SOURCE /storage)"
-if [ -n "$STORAGE_DEV" ] && [ ! -f /storage/.grown ]; then
+# (also when an older first boot left STORAGE tiny next to a GAMES partition made on the PC)
+if [ -n "$STORAGE_DEV" ] && { [ ! -f /storage/.grown ] || [ "$(blockdev --getsize64 "$STORAGE_DEV")" -lt 1073741824 ]; }; then
   DISK="/dev/$(lsblk -no PKNAME "$STORAGE_DEV")"
   PART="$(cat /sys/class/block/$(basename "$STORAGE_DEV")/partition)"
-  growpart "$DISK" "$PART" && resize2fs "$STORAGE_DEV"
+  NEXT=$((PART + 1))
+  SECTORS="$(blockdev --getsz "$DISK")"
+  P2_START="$(cat /sys/class/block/$(basename "$STORAGE_DEV")/start)"
+  FREE_GB=$(( (SECTORS - P2_START) * 512 / 1073741824 ))
+  if [ -b "${DISK}p${NEXT}" ]; then
+    # a GAMES partition was made on the PC: STORAGE fills the gap before it
+    echo ', +' | sfdisk --no-reread --no-tell-kernel -N "$PART" "$DISK" && partx -u "$DISK" && resize2fs "$STORAGE_DEV"
+  elif [ "$FREE_GB" -ge 12 ]; then
+    echo ', 8G' | sfdisk --no-reread --no-tell-kernel -N "$PART" "$DISK" && partx -u "$DISK" && resize2fs "$STORAGE_DEV"
+    echo ', , 7' | sfdisk --no-reread --no-tell-kernel --append "$DISK" && partx -u "$DISK"
+    sleep 1
+    if [ -b "${DISK}p${NEXT}" ]; then
+      mkfs.exfat -L GAMES "${DISK}p${NEXT}"
+      M="$(mktemp -d)"
+      if mount -t exfat "${DISK}p${NEXT}" "$M"; then
+        mkdir -p "$M/bios" "$M/psx" "$M/segacd" "$M/pcecd" "$M/neogeo" "$M/arcade" "$M/n64" "$M/psp" "$M/dreamcast" "$M/ports"
+        printf 'Cartridge Shelf: your games.\r\n\r\nDrop ROM files anywhere on this drive (any folders). Discs and zips go in the folder named after their console: psx, segacd, pcecd, neogeo, arcade, n64, psp, dreamcast. BIOS files the cores need go in bios.\r\n' > "$M/README.txt"
+        umount "$M"
+      fi
+      rmdir "$M"
+      udevadm trigger --action=add "${DISK}p${NEXT}" 2>/dev/null || true
+    fi
+  else
+    growpart "$DISK" "$PART" && resize2fs "$STORAGE_DEV"
+  fi
   touch /storage/.grown
 fi
 
