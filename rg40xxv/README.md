@@ -508,13 +508,18 @@ channels with the linked lists and the ordering table, the three timers with the
 modes, the controller port with the digital pad protocol and a memory card with the read, write and
 ID commands, the memory card as the game's save). The BIOS comes from the bios folder on the games
 card (`scph1001.bin`, `scph5501.bin`, `scph7001.bin` or any other SCPH dump); nothing of it is in
-the image or the repository. A PS-X EXE runs without a BIOS (the test sample is one). The core runs at
-5 to 6x real speed on a desktop core (direct RAM and BIOS paths for the CPU, a decoded-instruction
-cache for RAM and BIOS that RAM writes invalidate, the CPU running blocks of 16 with the program
-counter in a register and the delay slot folded into its branch, the peripherals stepped every 128
-cycles, the GPU stepping its shading along each row); the interpreter costs about 20 host cycles per
-instruction and the next step would be a recompiler. So around real speed on the console for simple
-scenes and below it for busy ones for now: the player picks
+the image or the repository. A PS-X EXE runs without a BIOS (the test sample is one). The CPU runs
+through a recompiler (`jit/`): basic blocks of R3000A code become native code, x86-64 on the PC and
+AArch64 on the console, from one compiler over two small backends. Registers stay in memory, RAM
+reads and writes have their fast path inline (stores check the cache-isolation bit and a table of
+pages holding code, whose blocks a write throws away), the load delay slot is exact (the value waits
+in a register, and across blocks in the CPU's own delay fields), branches carry their delay slot,
+exceptions report the exact address, and the GTE, COP0, divisions and everything outside RAM go
+through small helpers. The interpreter stays for the web build, for code outside RAM and the BIOS,
+and as `CARTRIDGE_PSX_INTERP=1`. A test runs 200 random instruction streams on both and compares
+registers and memory. On a desktop core the recompiler runs the bench loop at about 30x real speed
+(the interpreter 6x), so a game should hold full speed on the console once the CI run on an ARM
+machine confirms the AArch64 backend; until the console has shown it: the player picks
 pcsx_rearmed first for PlayStation discs and ours when the libretro core is missing, or always with
 `CARTRIDGE_OWN_PSX=1` in the player's environment (over SSH: `CARTRIDGE_OWN_PSX=1 cartridge-play ...`). Save states,
 rewind, cheats (raw `80000000-801FFFFF`), RetroAchievements (id 12) and the phone come with it.

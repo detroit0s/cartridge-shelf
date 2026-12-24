@@ -84,8 +84,8 @@ pub struct Cpu {
     pub current_pc: u32,
     pub hi: u32, pub lo: u32,
     pub sr: u32, pub cause: u32, pub epc: u32, pub bad_vaddr: u32,
-    load_reg: u8, load_val: u32,
-    in_delay: bool, branch_taken: bool,
+    pub(crate) load_reg: u32, pub(crate) load_val: u32,
+    pub(crate) in_delay: bool, pub(crate) branch_taken: bool,
     pub gte: Gte,
     /// Cycles since the start (33.8688 MHz).
     pub cycles: u64,
@@ -124,7 +124,7 @@ impl Cpu {
     }
     /// The interrupt line from I_STAT & I_MASK into cause bit 10.
     pub fn set_irq(&mut self, on: bool) { if on { self.cause |= 1 << 10; } else { self.cause &= !(1 << 10); } }
-    fn irq_pending(&self) -> bool { self.sr & 1 != 0 && (self.sr & self.cause & 0xFF00) != 0 }
+    pub(crate) fn irq_pending(&self) -> bool { self.sr & 1 != 0 && (self.sr & self.cause & 0xFF00) != 0 }
 
     /// Runs up to `max` instructions (a branch and its delay slot count as one); returns the cycles.
     /// The program counter lives in a local for the whole run.
@@ -175,7 +175,7 @@ impl Cpu {
         if lreg != 0 { self.regs[lreg] = lval; }
         let link = pc.wrapping_add(8);
         let rel = pc.wrapping_add(4).wrapping_add(simm << 2);
-        macro_rules! load { ($v:expr) => {{ self.load_reg = rt as u8; self.load_val = $v; cycles += 1; }} }
+        macro_rules! load { ($v:expr) => {{ self.load_reg = rt as u32; self.load_val = $v; cycles += 1; }} }
         match d.op {
             SLL => self.set(rd, vt << sa),
             SRL => self.set(rd, vt >> sa),

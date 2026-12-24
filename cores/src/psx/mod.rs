@@ -9,6 +9,8 @@ pub mod cdrom;
 pub mod cpu;
 pub mod gpu;
 pub mod gte;
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+pub mod jit;
 pub mod mdec;
 pub mod spu;
 
@@ -79,7 +81,15 @@ pub struct Psx {
     audio: Vec<f32>,
     /// Decoded instructions for every RAM and BIOS word (RAM entries cleared on writes).
     icache: Vec<cpu::Dec>,
+    /// The recompiler (None on targets without one, or with CARTRIDGE_PSX_INTERP set) and what its code reads.
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    jit: Option<Box<jit::Jit>>,
+    ram_ptr: *mut u8,
+    code_pages_ptr: *mut u8,
+    jit_cond: u32,
 }
+// the raw pointers point into the machine's own vectors
+unsafe impl Send for Psx {}
 
 const BIOS_NAMES: &[&str] = &["scph1001.bin", "scph5501.bin", "scph7001.bin", "scph7501.bin", "scph5500.bin", "scph5502.bin", "scph7502.bin", "scph1000.bin", "scph5000.bin", "scph7000.bin", "scph9002.bin", "scph101.bin", "psxonpsp660.bin", "ps1_rom.bin"];
 
@@ -93,7 +103,15 @@ impl Psx {
             mem_ctrl: [0; 9], ram_size: 0, cache_ctrl: 0, line: 0, line_acc: 0, spu_acc: 0, dot_acc: 0, buttons: 0, rs_frac: 0, rs_last: (0, 0), frames: 0, stall: 0,
             audio: Vec::with_capacity(8192),
             icache: vec![cpu::Dec { op: cpu::INVALID, ..Default::default() }; 0x80000 + 0x20000],
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+            jit: None,
+            ram_ptr: core::ptr::null_mut(), code_pages_ptr: core::ptr::null_mut(), jit_cond: 0,
         };
+        p.ram_ptr = p.ram.as_mut_ptr();
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        if std::env::var_os("CARTRIDGE_PSX_INTERP").is_none() {
+            if let Some(mut j) = jit::Jit::new(jit::layout()) { p.code_pages_ptr = j.code_pages.as_mut_ptr(); p.jit = Some(Box::new(j)); }
+        }
         p.sio.card_flag = 0x08;
         // a fresh memory card: the directory frames as the BIOS formats them
         p.memcard[0] = b'M'; p.memcard[1] = b'C'; p.memcard[0x7F] = 0x0E;
@@ -292,9 +310,55 @@ impl Psx {
         if self.mdec.output.len() >= words as usize { self.dma1_pending = false; self.dma_run(1); }
     }
 
+    // ---- the recompiler
+    /// A word of code for the recompiler (RAM or BIOS; anything else reads as a NOP).
+    fn code_word(&self, pc: u32) -> u32 {
+        let p = pc & 0x1FFFFFFF;
+        if p < 0x800000 { self.ram_read32(p) } else if (0x1FC00000..0x1FC80000).contains(&p) && !self.bios.is_empty() { let i = (p & 0x7FFFC) as usize; u32::from_le_bytes(self.bios[i..i + 4].try_into().unwrap()) } else { 0 }
+    }
+    /// A RAM write at offset `i`: blocks compiled from that page go.
+    #[inline] fn jit_touch(&mut self, i: usize) {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        if let Some(j) = self.jit.as_mut() { let page = i >> 10; if j.code_pages[page] != 0 { j.invalidate_page(page); } }
+        let _ = i;
+    }
+    /// One block through the recompiler (or one instruction interpreted where there is no block).
+    #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+    fn jit_step(&mut self) -> u32 {
+        self.cpu.set_irq(self.i_stat & self.i_mask != 0);
+        if self.cpu.irq_pending() { self.cpu.current_pc = self.cpu.pc; self.cpu.exception(cpu::EXC_INT); return 1; }
+        let pc = self.cpu.pc;
+        let mut jit = self.jit.take().unwrap();
+        let block = jit.block(self, pc);
+        let c = match block {
+            Some(f) => unsafe { f(self as *mut Psx) },
+            None => { let mut cpu = core::mem::take(&mut self.cpu); let c = cpu.run(self, 1); self.cpu = cpu; c }
+        };
+        self.jit = Some(jit);
+        self.cpu.cycles += c as u64;
+        c
+    }
+    #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+    fn jit_step(&mut self) -> u32 { 0 }
+    /// Tests: run on the interpreter even where the recompiler exists.
+    pub fn disable_jit(&mut self) {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        { self.jit = None; }
+    }
+    /// Tests: the CPU registers, HI, LO and the program counter.
+    pub fn debug_cpu(&self) -> ([u32; 32], u32, u32, u32) { (self.cpu.regs, self.cpu.hi, self.cpu.lo, self.cpu.pc) }
+    /// Tests: a piece of RAM.
+    pub fn debug_ram(&self, off: usize, len: usize) -> Vec<u8> { self.ram[off..off + len].to_vec() }
+    fn jit_on(&self) -> bool {
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+        return self.jit.is_some();
+        #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+        return false;
+    }
+
     // ---- memory
     #[inline] fn ram_read32(&self, a: u32) -> u32 { let i = (a & 0x1FFFFC) as usize; u32::from_le_bytes(self.ram[i..i + 4].try_into().unwrap()) }
-    #[inline] fn ram_write32(&mut self, a: u32, v: u32) { let i = (a & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; }
+    #[inline] fn ram_write32(&mut self, a: u32, v: u32) { let i = (a & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; self.jit_touch(i); }
 
     fn io_read(&mut self, a: u32, size: u32) -> u32 {
         match a {
@@ -364,7 +428,7 @@ impl Psx {
         if va >= 0xFFFE0000 { if va == 0xFFFE0130 { self.cache_ctrl = v; } return; }
         let a = va & 0x1FFFFFFF;
         match a {
-            0x00000000..=0x007FFFFF => { let i = (a & 0x1FFFFF) as usize; self.icache[i >> 2].op = cpu::INVALID; match size { 1 => self.ram[i] = v as u8, 2 => self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.ram_write32(a, v) } }
+            0x00000000..=0x007FFFFF => { let i = (a & 0x1FFFFF) as usize; self.icache[i >> 2].op = cpu::INVALID; self.jit_touch(i); match size { 1 => self.ram[i] = v as u8, 2 => self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.ram_write32(a, v) } }
             0x1F800000..=0x1F8003FF => { let i = (a & 0x3FF) as usize; match size { 1 => self.scratch[i] = v as u8, 2 => self.scratch[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.scratch[i..i + 4].copy_from_slice(&v.to_le_bytes()) } }
             0x1F801000..=0x1F802FFF => self.io_write(a, v, size),
             _ => {}
@@ -390,11 +454,11 @@ impl Psx {
         }
         self.gpu.odd = self.line < vblank_start && self.line & 1 != 0;
         self.line_acc += LINE_CYCLES as i64;
-        let mut cpu = core::mem::take(&mut self.cpu);
+        let use_jit = self.jit_on();
+        let mut cpu = if use_jit { Cpu::default() } else { core::mem::take(&mut self.cpu) };
         let mut pend = 0u32;
         while self.line_acc > 0 {
-            cpu.set_irq(self.i_stat & self.i_mask != 0);
-            let c = if self.stall > 0 { let s = self.stall.min(64); self.stall -= s; s } else { cpu.run(self, 16) };
+            let c = if self.stall > 0 { let s = self.stall.min(64); self.stall -= s; s } else if use_jit { self.jit_step() } else { cpu.set_irq(self.i_stat & self.i_mask != 0); cpu.run(self, 16) };
             self.line_acc -= c as i64;
             pend += c;
             if pend < 128 && self.line_acc > 0 { continue; }
@@ -408,7 +472,7 @@ impl Psx {
             while self.spu_acc >= SPU_CYCLES { self.spu_acc -= SPU_CYCLES; self.spu.sample(); if self.spu.irq { self.spu.irq = false; self.raise(9); } }
             if self.gpu.irq { self.gpu.irq = false; self.raise(1); }
         }
-        self.cpu = cpu;
+        if !use_jit { self.cpu = cpu; }
         // hblank: timer 1 counts it, timer 0 counts dots
         let (w, _) = self.gpu.display_size();
         let dots = match w { 256 => 341, 320 => 426, 368 => 487, 512 => 682, _ => 853 };
@@ -446,9 +510,9 @@ impl cpu::Bus for Psx {
         if (0x1FC00000..0x1FC80000).contains(&p) && !self.bios.is_empty() { let i = (p & 0x7FFFC) as usize; return u32::from_le_bytes(self.bios[i..i + 4].try_into().unwrap()); }
         self.read(a, 4)
     }
-    #[inline] fn write8(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFF) as usize; self.ram[i] = v as u8; self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v & 0xFF, 1) } }
-    #[inline] fn write16(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v & 0xFFFF, 2) } }
-    #[inline] fn write32(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v, 4) } }
+    #[inline] fn write8(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFF) as usize; self.ram[i] = v as u8; self.icache[i >> 2].op = cpu::INVALID; self.jit_touch(i); } else { self.write(a, v & 0xFF, 1) } }
+    #[inline] fn write16(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; self.jit_touch(i); } else { self.write(a, v & 0xFFFF, 2) } }
+    #[inline] fn write32(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; self.jit_touch(i); } else { self.write(a, v, 4) } }
     #[inline] fn fetch(&mut self, pc: u32) -> cpu::Dec {
         let p = pc & 0x1FFFFFFF;
         let idx = if p < 0x800000 { ((p & 0x1FFFFC) >> 2) as usize } else if (0x1FC00000..0x1FC80000).contains(&p) { 0x80000 + ((p & 0x7FFFC) >> 2) as usize } else { return cpu::decode(self.read32(pc)); };
@@ -483,7 +547,13 @@ impl Core for Psx {
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("PSX", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();
-        if crate::state::load_all("PSX", STATE_VERSION, self, data).is_ok() { for d in self.icache.iter_mut() { d.op = cpu::INVALID; } return true; }
+        if crate::state::load_all("PSX", STATE_VERSION, self, data).is_ok() {
+            for d in self.icache.iter_mut() { d.op = cpu::INVALID; }
+            self.ram_ptr = self.ram.as_mut_ptr();
+            #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+            if let Some(j) = self.jit.as_mut() { j.invalidate_all(); }
+            return true;
+        }
         let _ = crate::state::load_all("PSX", STATE_VERSION, self, &keep);
         false
     }

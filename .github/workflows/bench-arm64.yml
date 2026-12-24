@@ -26,6 +26,11 @@ jobs:
           echo "## Our cores on the arm64 runner (A53 code)" >> "$GITHUB_STEP_SUMMARY"
           ./target/release/emu-bench 600 | tee -a "$GITHUB_STEP_SUMMARY"
           echo >> "$GITHUB_STEP_SUMMARY"; echo "The console's A53 at 1.5 GHz: about a fifth of these numbers." >> "$GITHUB_STEP_SUMMARY"
+      - name: The PlayStation recompiler on AArch64 (random programs against the interpreter)
+        run: |
+          cd cores && cargo test --release --test psx_jit --test states psx -- --test-threads=1 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "PlayStation, interpreter for comparison:" >> "$GITHUB_STEP_SUMMARY"
+          CARTRIDGE_PSX_INTERP=1 ./target/release/emu-bench 600 psx | tee -a "$GITHUB_STEP_SUMMARY"
       - name: The native player with a libretro core (Master System, arm64)
         run: |
           sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0 libretro-genesisplusgx python3

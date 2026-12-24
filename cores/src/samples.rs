@@ -387,8 +387,26 @@ pub fn psx() -> Vec<u8> {
     gp0(&mut code, 0x00F0_0000);            //   (0, 240)
     gp0(&mut code, 0x0078_0000);            //   (0, 120)
     gp0(&mut code, 0x00F0_00A0);            //   (160, 240)
-    let here = 0x8001_0000 + code.len() as u32 * 4;
-    code.push(0x0800_0000 | ((here >> 2) & 0x3FF_FFFF));   // j here
+    // then a loop of ordinary work, the kind a game does: a running sum over a table
+    let loop_start = 0x8001_0000 + code.len() as u32 * 4;
+    code.extend_from_slice(&[
+        lui(2, 0x8010), ori(2, 2, 0),            // t = table at 0x80100000
+        0x2403_0100,                             // addiu v1, zero, 0x100     (count)
+        0x2404_0000,                             // addiu a0, zero, 0         (sum)
+        // loop:
+        0x8C45_0000,                             // lw a1, 0(v0)
+        0x2442_0004,                             // addiu v0, v0, 4
+        0x0085_2021,                             // addu a0, a0, a1
+        0x0004_2840,                             // sll a1, a0, 1
+        0x00A4_2826,                             // xor a1, a1, a0
+        0xAC45_0000,                             // sw a1, 0(v0)
+        0x2463_FFFF,                             // addiu v1, v1, -1
+        0x0083_302A,                             // slt a2, a0, v1
+        0x00C4_3025,                             // or a2, a2, a0
+        0x1460_FFF6,                             // bne v1, zero, loop
+        0x0000_0000,                             // nop
+    ]);
+    code.push(0x0800_0000 | ((loop_start >> 2) & 0x3FF_FFFF));   // j back to the table loop
     code.push(0);
     let mut exe = vec![0u8; 0x800];
     exe[..8].copy_from_slice(b"PS-X EXE");
