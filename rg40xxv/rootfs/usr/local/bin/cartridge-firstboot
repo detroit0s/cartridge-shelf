@@ -27,8 +27,10 @@ if [ -n "$STORAGE_DEV" ] && { [ ! -f /storage/.grown ] || [ "$(blockdev --getsiz
       mkfs.exfat -L GAMES "${DISK}p${NEXT}"
       M="$(mktemp -d)"
       if mount -t exfat "${DISK}p${NEXT}" "$M"; then
-        mkdir -p "$M/bios" "$M/psx" "$M/segacd" "$M/pcecd" "$M/neogeo" "$M/arcade" "$M/n64" "$M/psp" "$M/dreamcast" "$M/ports"
-        printf 'Cartridge Shelf: your games.\r\n\r\nDrop ROM files anywhere on this drive (any folders). Discs and zips go in the folder named after their console: psx, segacd, pcecd, neogeo, arcade, n64, psp, dreamcast. BIOS files the cores need go in bios.\r\n' > "$M/README.txt"
+        # the card's layout: games by console under roms, the media folders the System apps read, bios, ports, models
+        for d in gb gbc gba nes snes md n64 nds psx segacd pcecd neogeo arcade psp dreamcast; do mkdir -p "$M/roms/$d"; done
+        mkdir -p "$M/bios" "$M/ports" "$M/music" "$M/videos" "$M/pictures" "$M/books" "$M/models"
+        printf 'Cartridge Shelf: your games card.\r\n\r\nroms\\      your games, one folder per console (gb, gbc, gba, nes, snes, md, n64, nds, psx...). Any subfolders are fine; discs and zips must sit inside the folder named after their console (psx, segacd, pcecd, neogeo, arcade, n64, psp, dreamcast).\r\nbios\\      the BIOS files some consoles need (the shelf says which when one is missing).\r\nports\\     PortMaster ports, installed from the shelf.\r\nmusic\\ videos\\ pictures\\ books\\   played, shown and read by the System apps on the shelf.\r\nmodels\\    your own .glb console models for the consoles row (optional).\r\n' > "$M/README.txt"
         umount "$M"
       fi
       rmdir "$M"

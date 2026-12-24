@@ -5,7 +5,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 // ------------------------------------------------------------------ page content
 const LAYERS = [
-  ['Your games', 'The GAMES drive of the system card (exFAT, shown by Windows), or a second microSD in TF2; any folders', 1],
+  ['Your games', 'The GAMES drive of the system card (exFAT, shown by Windows) or a second microSD in TF2: roms by console, bios, ports, music, videos, pictures, books, models', 1],
   ['Cartridge Shelf', 'The shelf drawn natively (Rust, SDL2, OpenGL ES): the 3D room, menus, Wi-Fi, updates, art; our Rust emulator cores in the native player', 1],
   ['Our system', 'Debian trixie: boot screen and chime, controls bridge, Wi-Fi, sound, saves on a separate layer', 1],
   ['Linux kernel 7.2 + drivers', 'Screen, buttons, GPU (Panfrost), sound, Wi-Fi, battery, HDMI. From ROCKNIX', 0],
@@ -116,7 +116,7 @@ $('status').innerHTML = STATUS.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`
 const BOOT_PREP = [
   'Flash cartridge-shelf-rg40xxv.img.xz (build 20261224-fdcaff5, downloaded and verified, in rg40xxv-image on the PC; the 32 GB card already carries 9b50e8b plus the fdcaff5 update in CARTRIDGE\\update) to the system card with Raspberry Pi Imager or balenaEtcher: 16 GB or more. Keep the stock card as it is, so the stock firmware stays a fallback.',
   'With the flashed card still in the PC, on its CARTRIDGE drive, optional and read once: wifi.txt (network name, then password), sgdb.txt (the SteamGridDB key), authorized_keys (an SSH public key), github.txt (a GitHub token for updates over Wi-Fi).',
-  'Games on the GAMES drive of the flashed card (K: on the PC) or on a second card: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), a Super NES one with a coprocessor such as Star Fox or Super Mario RPG for the libretro host (the cores are in this image), a plain Super NES, Master System, Game Gear, Mega Drive, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, 7800 or Lynx one for our own cores (all in this image), a PlayStation game as .cue + .bin and a bios folder with its BIOS file (all the cores are in this image), and the cartridge-update folder from the same build at its root, for the card update test later.',
+  'Games on the GAMES drive of the flashed card (K: on the PC) or on a second card, in roms\\<console>: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), a Super NES one with a coprocessor such as Star Fox or Super Mario RPG for the libretro host (the cores are in this image), a plain Super NES, Master System, Game Gear, Mega Drive, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, 7800 or Lynx one for our own cores (all in this image), a PlayStation game as .cue + .bin and a bios folder with its BIOS file (all the cores are in this image), and the cartridge-update folder from the same build at its root, for the card update test later.',
   'Charge the console first; the stock firmware boots once to check the hardware works at all.',
 ];
 const BOOT_STEPS = [

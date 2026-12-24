@@ -16,8 +16,11 @@ lives on the microSD card in the first slot (TF1); take the card out and the con
 - **Card 1 (system):** a microSD of 4 GB or more (16–32 GB recommended), goes in slot **TF1**.
 - **Games:** the **GAMES** drive of the system card (exFAT, made by the console at first boot or by the
   flash script, shown by Windows and macOS when the card is in a PC), or any second microSD formatted
-  FAT32 or exFAT in slot **TF2**. Put your games in any
-  folders on it.
+  FAT32 or exFAT in slot **TF2**. The card is laid out like this (the first boot and the flash script make
+  the folders, and a README on the card repeats it): `roms\<console>\` for the games (gb, gbc, gba, nes,
+  snes, md, n64, nds, psx…; any subfolders, but discs and zips must sit under the folder named after their
+  console), `bios\`, `ports\`, `music\`, `videos\`, `pictures\`, `books\` for the System apps, and
+  `models\` for your own .glb console models.
 - [Raspberry Pi Imager](https://www.raspberrypi.com/software/) or [balenaEtcher](https://etcher.balena.io/) on the PC.
 
 ## Flash
