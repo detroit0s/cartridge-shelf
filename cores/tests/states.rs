@@ -171,3 +171,17 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("md", samples::md());
 }
+
+/// Super NES: the sample sets colour 0 red and the display on; 256 x 224 must be red, states exact.
+#[test] fn snes() {
+    let mut core = create("snes", samples::snes()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (256, 224));
+    let fb = core.framebuffer();
+    let want = [255, 0, 0, 255];
+    let red = fb.chunks_exact(4).take(256 * 224).filter(|p| p == &&want[..]).count();
+    assert_eq!(red, 256 * 224, "the screen is not red: {red} of {} pixels; {}", 256 * 224, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("snes", samples::snes());
+}

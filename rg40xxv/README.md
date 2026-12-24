@@ -451,10 +451,40 @@ phone come with it. Not there yet: Sega CD and 32X (those stay on the libretro c
 interlaced double-resolution mode, the Master System mode of the VDP, EEPROM saves, PAL timing,
 the exact DMA bandwidth (transfers complete at once).
 
+
+## Our Super NES core
+
+`cores/src/snes/`: the 65C816 (`cpu.rs`: every instruction and addressing mode, the 8- and 16-bit
+widths of the M and X flags, the direct page and the stack in bank 0, the data and program banks,
+emulation mode, decimal arithmetic, the block moves, the interrupts with their native and emulation
+vectors, time counted by the bus at 6, 8 or 12 master clocks per access; unit tests), the SPC700
+(`spc700.rs`: all 256 instructions with the chip's cycle counts, the bit instructions, the word
+operations on YA, MUL and DIV with the original's odd quotient, decimal adjust, TCALL and PCALL;
+unit tests), the sound unit (`apu.rs`: 64 KB, the three timers, the four ports, and in place of the
+64-byte boot ROM a high-level version of the same upload handshake: $AA $BB, $CC with the
+destination, bytes acknowledged by their index, the jump; tested with an upload), the S-DSP
+(`dsp.rs`: eight voices of BRR samples with the four filters, Gaussian interpolation from the chip's
+512-entry table, ADSR and GAIN envelopes stepped by the rate counter, pitch modulation, noise, the
+echo buffer in the sound RAM with its 8-tap FIR and feedback, main and echo volumes, the key-on
+delay; rules checked against the public snes9x source), the S-PPU (`ppu.rs`: modes 0-7 with the
+offset-per-tile modes, the 512-pixel modes 5 and 6 and pseudo-hires blended down to 256, mode 7 with
+EXTBG, 8x8 and 16x16 tiles, the four tilemap sizes, mosaic, 128 sprites with the 32 per line and 34
+tiles per line limits and the priority rotation, the two windows with their logic on every layer
+and on colour math, main and sub screens, add and subtract with halving, clip and prevent windows,
+direct colour, brightness, forced blank, the H/V latch) and the machine (`mod.rs`: 128 KB of work
+RAM and its port, the eight DMA channels with the transfer patterns and HDMA direct and indirect
+tables, NMI and the H/V timer IRQ, the joypads by hand or auto-read, the multiplier and divider,
+open bus, LoROM / HiROM / ExHiROM found from the header with its battery RAM size, ROM mirroring).
+The SPC700 is kept in step with the main CPU at every port access. Save states, rewind, cheats (raw
+`7E0000-7FFFFF`), RetroAchievements (id 3, work RAM then save RAM), online play and the phone come
+with it. Cartridges with a coprocessor (SA-1, Super FX, DSP-1..4, Cx4, S-DD1, SPC7110, ST01x) are
+refused by the core and the player falls back to snes9x. Not there yet: interlace, the sprite
+vertical hires, the exact per-dot timing (the picture is drawn line by line, DMA completes at the
+bus rate but without the PPU in between), PAL.
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800, Lynx and Mega Drive. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800, Lynx, Mega Drive and Super NES. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -466,7 +496,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 
 | System (folder, extensions) | Core | From |
 |---|---|---|
-| Super NES (`snes`: .sfc .smc) | snes9x | Debian package |
+| Super NES (`snes`: .sfc .smc) runs on our own core; cartridges with a coprocessor (SA-1, Super FX, DSP, Cx4, S-DD1, SPC7110) fall back to the libretro core | snes9x (stays as the fallback) | Debian package |
 | Sega CD (`segacd`: .cue .chd); Mega Drive (`md`: .md .gen .bin), Master System (`sms`) and Game Gear (`gg`) run on our own cores | genesis_plus_gx (stays as the fallback) | Debian package |
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |

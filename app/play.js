@@ -9,7 +9,7 @@ const ROM_URL = q.get('rom');
 const GAME_ID = q.get('id');
 const TOKEN = q.get('token');
 const NAME = q.get('name') || 'game';
-const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, sms: 5, gg: 6, pce: 7, ngp: 8, ws: 9, vb: 10, a26: 11, a78: 12, lynx: 13, md: 14 }[SYSTEM];
+const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, sms: 5, gg: 6, pce: 7, ngp: 8, ws: 9, vb: 10, a26: 11, a78: 12, lynx: 13, md: 14, snes: 15, sfc: 15 }[SYSTEM];
 const DS = SYSTEM === 'nds';
 const ON_CONSOLE = (() => { try { return !!parent.__console; } catch { return false; } })(); // Raspberry Pi build
 // console simulator: run this many times slower, like a Raspberry Pi CM5 would (0 = full speed)
@@ -305,7 +305,7 @@ async function screenshot() {
 }
 
 // ---------------------------------------------------------------- cheats (the shelf's list, applied by the core)
-const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba', 'sms', 'gg', 'pce', 'ngp', 'ws', 'vb', 'a26', 'a78', 'lynx', 'md'];
+const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba', 'sms', 'gg', 'pce', 'ngp', 'ws', 'vb', 'a26', 'a78', 'lynx', 'md', 'snes'];
 let cheats = [];                 // [{ on, name, code }] as the shelf keeps them
 let cheatsOn = false;
 function applyCheats() {
@@ -1337,7 +1337,7 @@ async function main() {
     const n = ex.patch_rom(copyIn(romBytes), romBytes.length, copyIn(pb), pb.length);
     if (n) { romBytes = u8().slice(ex.patched_ptr(), ex.patched_ptr() + n); toast('Patch applied'); } else toast('The patch next to the game did not apply');
   }
-  if (!bootCore()) return fallback('unsupported cartridge');
+  if (!bootCore()) return fallback(SYSTEM === 'snes' ? 'a cartridge with a coprocessor (SA-1, Super FX, DSP, Cx4, S-DD1, SPC7110)' : 'unsupported cartridge');
 
   try {
     const s = await api('save-read', { id: GAME_ID });

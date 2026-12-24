@@ -609,7 +609,7 @@ const ROM_SYSTEMS: &[RomSys] = &[
 // systems that are played in an external emulator (too big / heavy for the built-in one)
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu", "psx", "psp", "ps2"];
 /// Systems the native player (cartridge-play, Linux handhelds) runs with our own cores.
-const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "sms", "gg", "pce", "ngp", "ws", "vb", "a26", "a78", "lynx", "md", "ports"];
+const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "sms", "gg", "pce", "ngp", "ws", "vb", "a26", "a78", "lynx", "md", "snes", "ports"];
 /// Systems a libretro core plays in the native player, with the core files that do (the first
 /// found in the cores folder wins). Same table as rg40xxv/player/src/libretro.rs.
 const LIBRETRO: &[(&str, &[&str])] = &[
@@ -894,9 +894,11 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states);
-    if !NATIVE.contains(&sys) {
-        let core = libretro_core(sys).ok_or_else(|| format!("No emulator core for {sys} on this console."))?;
-        cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir());
+    // the libretro core is the fallback when our own core refuses a cartridge (a coprocessor)
+    match libretro_core(sys) {
+        Some(core) => { cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir()); }
+        None if !NATIVE.contains(&sys) => return Err(format!("No emulator core for {sys} on this console.").into()),
+        None => {}
     }
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
@@ -944,9 +946,10 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
     let mut cmd = std::process::Command::new(player);
     cmd.arg("--system").arg(sys).arg("--rom").arg(rom).arg("--save").arg(save).arg("--states").arg(states).arg("--window");
-    if !NATIVE.contains(&sys) {
-        let core = libretro_core(sys).ok_or_else(|| format!("No emulator core for {sys} in rg40xxv/cores-bin."))?;
-        cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir());
+    match libretro_core(sys) {
+        Some(core) => { cmd.arg("--core").arg(core).arg("--bios").arg(bios_dir()); }
+        None if !NATIVE.contains(&sys) => return Err(format!("No emulator core for {sys} in rg40xxv/cores-bin.").into()),
+        None => {}
     }
     if resume { cmd.arg("--resume"); }
     if host { cmd.arg("--host"); }
@@ -1353,6 +1356,7 @@ fn cheat_formats(sys: &str) -> &'static str {
         "a78" => "address:value (1800-27FF is the RAM)",
         "lynx" => "address:value (0000-FFFF is the RAM)",
         "md" => "address:value (FF0000-FFFFFF is the RAM)",
+        "snes" => "address:value (7E0000-7FFFFF is the RAM)",
         "nds" | "ports" => "address:value",
         _ => "the console's own codes (Game Genie, Action Replay, GameShark…), as the emulator core decodes them",
     }
@@ -1370,7 +1374,7 @@ fn check_cheat_code(sys: &str, code: &str) -> Res<()> {
             "gb" | "gbc" => hex && matches!(clean.len(), 8 | 6 | 9),
             "nes" => matches!(clean.len(), 6 | 8) && clean.chars().all(|c| "APZLGITYEOXUKSVN".contains(c)),
             "gba" => hex && clean.len() == 12 && matches!(clean.chars().next(), Some('3') | Some('8')),
-            "sms" | "gg" | "pce" | "ngp" | "ws" | "vb" | "a26" | "a78" | "lynx" | "md" | "nds" | "ports" => false,
+            "sms" | "gg" | "pce" | "ngp" | "ws" | "vb" | "a26" | "a78" | "lynx" | "md" | "snes" | "nds" | "ports" => false,
             _ => clean.len() >= 4 && clean.chars().all(|c| c.is_ascii_alphanumeric()),   // a libretro core decodes it
         };
         if !ok { return bad(&format!("\"{part}\" is not a code this game's core knows")); }

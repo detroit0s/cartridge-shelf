@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx()), ("md", "md", md())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx()), ("md", "md", md()), ("snes", "snes", snes())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -334,5 +334,30 @@ pub fn md() -> Vec<u8> {
     // every other vector points at an RTE
     rom[0x300..0x302].copy_from_slice(&0x4E73u16.to_be_bytes());
     for v in 2..64 { if v != 1 { rom[v * 4..v * 4 + 4].copy_from_slice(&0x0000_0300u32.to_be_bytes()); } }
+    rom
+}
+
+/// Super NES: a LoROM cartridge that sets colour 0 red, turns the screen on and loops.
+pub fn snes() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    let code: [u8; 0x22] = [
+        0x78,                   // SEI
+        0x18, 0xFB,             // CLC XCE          native mode
+        0xE2, 0x20,             // SEP #$20         8-bit A
+        0xA9, 0x80, 0x8D, 0x00, 0x21,   // LDA #$80 STA $2100    forced blank
+        0x9C, 0x21, 0x21,       // STZ $2121        colour 0
+        0xA9, 0x1F, 0x8D, 0x22, 0x21,   // LDA #$1F STA $2122    red, low byte
+        0x9C, 0x22, 0x21,       // STZ $2122        high byte
+        0xA9, 0x0F, 0x8D, 0x00, 0x21,   // LDA #$0F STA $2100    screen on, full brightness
+        0xA9, 0x80, 0x8D, 0x00, 0x42,   // LDA #$80 STA $4200    NMI on
+        0x80, 0xFE,             // BRA *
+        0x40,                   // RTI   ($8021: every other vector)
+    ];
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0x7FC0..0x7FD5].copy_from_slice(b"CARTRIDGE SHELF TEST ");
+    rom[0x7FD5] = 0x20; rom[0x7FD6] = 0x00; rom[0x7FD7] = 0x05; rom[0x7FD8] = 0x00; rom[0x7FDA] = 0x33;
+    rom[0x7FDC] = 0xFF; rom[0x7FDD] = 0xFF; rom[0x7FDE] = 0x00; rom[0x7FDF] = 0x00;
+    for v in [0x7FE4, 0x7FE6, 0x7FE8, 0x7FEA, 0x7FEE, 0x7FF4, 0x7FF8, 0x7FFA, 0x7FFE] { rom[v] = 0x21; rom[v + 1] = 0x80; }
+    rom[0x7FFC] = 0x00; rom[0x7FFD] = 0x80;
     rom
 }
