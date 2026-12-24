@@ -5,7 +5,7 @@ the hardware, so this is the order to try things in and what to look at when one
 
 ## Before it arrives
 
-1. Image: `D:\claude_projectes\rg40xxv-image\cartridge-shelf-rg40xxv.img.xz` (build 20261224-743602e from the release, the latest green CI
+1. Image: `D:\claude_projectes\rg40xxv-image\cartridge-shelf-rg40xxv.img.xz` (build 20261224-e1edcd7 from the release, the latest green CI
    build of `rg40xxv-os`; `cartridge-update\VERSION` next to it says which).
 2. Flash it to the **system card** with Raspberry Pi Imager (Use custom) or balenaEtcher. A 16 GB or
    larger card; the stock card can be reused once its stock firmware is backed up, but a second card
