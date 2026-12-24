@@ -132,5 +132,24 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce())]
+}
+
+/// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
+/// the (empty) background; the whole display must come out red.
+pub fn pce() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x2000];
+    let mut code: Vec<u8> = vec![
+        0xD4,                                               // CSH
+        0xA9, 0x00, 0x8D, 0x02, 0x04, 0x8D, 0x03, 0x04,     // LDA #0 ; STA $0402 ; STA $0403 (colour address 0)
+        0xA9, 0x38, 0x8D, 0x04, 0x04,                       // LDA #$38 ; STA $0404 (red = 7)
+        0xA9, 0x00, 0x8D, 0x05, 0x04,                       // LDA #0 ; STA $0405
+        0x03, 0x05, 0x13, 0x80, 0x23, 0x00,                 // ST0 #5 ; ST1 #$80 ; ST2 #0 (background on)
+    ];
+    let lp = code.len();
+    code.extend_from_slice(&[0xE6, 0x00, 0xA5, 0x00, 0x03, 0x07, 0x8D, 0x02, 0x00, 0x9C, 0x03, 0x00]);   // loop: INC $00 ; LDA $00 ; ST0 #7 ; STA $0002 ; STZ $0003 (scroll x)
+    code.push(0x80); code.push((lp as i32 - (code.len() as i32 + 2)) as u8);                               // BRA loop
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0x1FFE] = 0x00; rom[0x1FFF] = 0xE0;                 // reset vector: $E000 (bank 0 under MPR7 = 0)
+    rom
 }

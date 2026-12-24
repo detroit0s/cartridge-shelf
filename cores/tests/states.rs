@@ -60,3 +60,16 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(blue > 10000, "the clear colour is not there: {blue} blue pixels");
     round_trip("nds", samples::nds_3d());
 }
+
+/// PC Engine: the sample paints colour 0 red; the 256 x 240 display must be red, states exact.
+#[test] fn pce() {
+    let mut core = create("pce", samples::pce()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (256, 240));
+    let fb = core.framebuffer();
+    let red = fb.chunks_exact(4).filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 0).count();
+    assert_eq!(red, 256 * 240, "the screen is not red: {red} of {} pixels; {}", 256 * 240, core.debug());
+    assert!(audio.len() > 1500, "a frame of sound is about 1606 values: {}", audio.len());
+    round_trip("pce", samples::pce());
+}

@@ -285,10 +285,29 @@ ours; it runs about 29x real speed on a desktop core. Not there yet: the TMS9918
 Both systems were listed as libretro systems before; our core now takes them (genesis_plus_gx
 stays the fallback if ours is ever removed from the list).
 
+## Our PC Engine core
+
+`cores/src/pce/`: the HuC6280 (`cpu.rs`: a 65C02 with the eight mapping registers, the T flag's
+memory-to-memory logic, the block transfers TII / TDD / TIN / TIA / TAI, TST, BBR / BBS, RMB / SMB,
+TRB / TSB, the register swaps and clears, ST0-ST2, the two clock speeds, decimal mode; unit tests
+for the arithmetic, the T flag, the blocks, the bit tests, the mapping and the interrupts), the
+HuC6270 video controller (`vdc.rs`: the tile map of 32 / 64 / 128 by 32 / 64, 16 palettes, 64
+sprites of 16 / 32 by 16 / 32 / 64 with flips and priority, 16 per line, sprite 0 collision, the
+raster compare and vertical blank interrupts, VRAM and SATB DMA, the display window the game
+programs: 256 to 512 wide, up to 242 lines) with the HuC6260's 512 colours of 9 bits and grey
+mode, the six wavetable channels with noise and direct sample modes and the two balances
+(`psg.rs`; the LFO is not applied), the timer, the IRQ mask, one joypad read as a multitap's five,
+8 KB of RAM, HuCards up to 1 MB (the 384 KB layout mirrored as the hardware does), 32 KB of
+cartridge RAM at banks `$40-$43` for the cards that have it, and the Street Fighter II mapper.
+Save states, rewind, cheats (raw `2000-3FFF` addresses), RetroAchievements (id 8, RAM at `$0000`),
+online play and the phone's web player come with it; about 30x real speed on a desktop core.
+Not there yet: the SuperGrafx (two VDCs, 32 KB of RAM), the CD-ROM unit (`pcecd` stays on the
+beetle core), the Arcade Card, the LFO, the 6-button pad and the mouse.
+
 ## The other consoles: libretro cores in our player
 
-Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System and Game
-Gear. For the rest the native
+Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
+Gear and PC Engine. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -304,7 +323,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | Mega Drive (`md`: .md .gen), Master System (`sms`), Game Gear (`gg`), Sega CD (`segacd`: .cue .chd) | genesis_plus_gx | Debian package |
 | WonderSwan (`ws`: .ws .wsc), Virtual Boy (`vb`: .vb) | beetle wswan / vb | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
-| PC Engine / TurboGrafx (`pce`: .pce; `pcecd`: .cue .chd) | beetle pce fast | Libretro cores workflow |
+| PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
 | Neo Geo Pocket (`ngp`: .ngp .ngc), Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) | beetle ngp, stella2014, prosystem, handy | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
