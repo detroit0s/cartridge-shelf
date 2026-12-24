@@ -15,8 +15,11 @@ the hardware, so this is the order to try things in and what to look at when one
    - `sgdb.txt`: the SteamGridDB key, for covers and backgrounds.
    - `authorized_keys`: an SSH public key, for `ssh root@<console>` (key only, no password).
    - `github.txt`: a GitHub token, for MENU → System update over Wi-Fi.
-4. **Games card** (FAT32 or exFAT, any folders): a few ROMs, ideally one per system (GB, GBC, NES, GBA,
-   DS), plus `cartridge-update\` from the same build at its root, to test the card update later.
+4. **Games** on the **GAMES** drive of the flashed card (`K:` on the PC; exFAT, any folders) or on a second
+   card: a few ROMs, ideally one per system (GB, GBC, NES, GBA, DS), plus `cartridge-update\` from the
+   same build at its root, to test the card update later. The 32 GB card was flashed on 24 Dec at 19:33
+   with image 9b50e8b and the GAMES partition; the system update of build fdcaff5 (the one that mounts
+   GAMES on the console) goes in `CARTRIDGE\update` (SYSTEM, SYSTEM.md5, VERSION) or comes over Wi-Fi.
 
 ## The first ten minutes
 

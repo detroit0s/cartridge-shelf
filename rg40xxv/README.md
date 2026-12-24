@@ -14,7 +14,9 @@ lives on the microSD card in the first slot (TF1); take the card out and the con
 - The image: GitHub → Actions → "RG40XX V image" → latest successful run → download
   `cartridge-shelf-rg40xxv` (a zip holding `cartridge-shelf-rg40xxv.img.xz`, about 300 MB).
 - **Card 1 (system):** a microSD of 4 GB or more (16–32 GB recommended), goes in slot **TF1**.
-- **Card 2 (games):** any microSD formatted FAT32 or exFAT, goes in slot **TF2**. Put your games in any
+- **Games:** the **GAMES** drive of the system card (exFAT, made by the console at first boot or by the
+  flash script, shown by Windows and macOS when the card is in a PC), or any second microSD formatted
+  FAT32 or exFAT in slot **TF2**. Put your games in any
   folders on it.
 - [Raspberry Pi Imager](https://www.raspberrypi.com/software/) or [balenaEtcher](https://etcher.balena.io/) on the PC.
 
@@ -27,7 +29,7 @@ lives on the microSD card in the first slot (TF1); take the card out and the con
 3. Optional, before ejecting: on the card's **CARTRIDGE** drive
    - Wi-Fi: create `wifi.txt` with two lines: the network name, then the password.
    - Developer access: put your SSH public key in a file called `authorized_keys` (root login by key only).
-4. Card 1 in TF1, card 2 (games) in TF2, power on.
+4. Card 1 in TF1 (a games card in TF2 is optional), power on.
 
 The first start takes longer: the storage partition grows to fill the card.
 
