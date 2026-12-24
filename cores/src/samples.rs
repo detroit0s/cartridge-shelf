@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx()), ("md", "md", md())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -301,5 +301,38 @@ pub fn lynx() -> Vec<u8> {
     let mut rom = vec![0x80, 0x08, 0x02, 0x00, (code.len() >> 8) as u8, code.len() as u8];
     rom.extend_from_slice(b"BS93");
     rom.extend_from_slice(&code);
+    rom
+}
+
+/// Mega Drive: a cartridge whose program sets colour 0 to red, turns the display on in the
+/// 320-pixel mode and loops; the whole 320 x 224 picture must be red.
+pub fn md() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x1000];
+    rom[0..4].copy_from_slice(&0x00FF_FF00u32.to_be_bytes());   // stack
+    rom[4..8].copy_from_slice(&0x0000_0200u32.to_be_bytes());   // entry
+    rom[0x100..0x104].copy_from_slice(b"SEGA");
+    rom[0x1F0..0x1F3].copy_from_slice(b"JUE");
+    let code: Vec<u16> = vec![
+        0x4DF9, 0x00C0, 0x0004,          // LEA $C00004,A6        the control port
+        0x3CBC, 0x8004,                  // MOVE.W #$8004,(A6)    reg 0: no HInt
+        0x3CBC, 0x8174,                  // MOVE.W #$8174,(A6)    reg 1: display on, VInt on, DMA on, mode 5
+        0x3CBC, 0x8700,                  // MOVE.W #$8700,(A6)    reg 7: background colour 0
+        0x3CBC, 0x8C81,                  // MOVE.W #$8C81,(A6)    reg 12: 320 pixels
+        0x3CBC, 0x8F02,                  // MOVE.W #$8F02,(A6)    reg 15: auto-increment 2
+        0x2CBC, 0xC000, 0x0000,          // MOVE.L #$C0000000,(A6)  CRAM write at 0
+        0x3B7C, 0x000E, 0xFFFC,          // MOVE.W #$000E,-4(A5)? -> use absolute: replaced below
+        0x60FE,                          // BRA *
+    ];
+    // simpler: write the colour through the data port with an absolute address
+    let code: Vec<u16> = {
+        let mut c = code; c.truncate(c.len() - 4);
+        c.extend_from_slice(&[0x33FC, 0x000E, 0x00C0, 0x0000]);   // MOVE.W #$000E,$C00000.L   red (BBB0GGG0RRR0)
+        c.extend_from_slice(&[0x60FE]);                            // BRA *
+        c
+    };
+    for (i, w) in code.iter().enumerate() { rom[0x200 + i * 2..0x202 + i * 2].copy_from_slice(&w.to_be_bytes()); }
+    // every other vector points at an RTE
+    rom[0x300..0x302].copy_from_slice(&0x4E73u16.to_be_bytes());
+    for v in 2..64 { if v != 1 { rom[v * 4..v * 4 + 4].copy_from_slice(&0x0000_0300u32.to_be_bytes()); } }
     rom
 }

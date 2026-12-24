@@ -157,3 +157,17 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("lynx", samples::lynx());
 }
+
+/// Mega Drive: the sample sets colour 0 red and the display on; 320 x 224 must be red, states exact.
+#[test] fn md() {
+    let mut core = create("md", samples::md()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (320, 224));
+    let fb = core.framebuffer();
+    let want = [14 * 18, 0, 0, 255];
+    let red = fb.chunks_exact(4).take(320 * 224).filter(|p| p == &&want[..]).count();
+    assert_eq!(red, 320 * 224, "the screen is not red: {red} of {} pixels; {}", 320 * 224, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("md", samples::md());
+}

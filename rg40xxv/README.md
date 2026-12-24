@@ -425,10 +425,36 @@ Option 1 on L or X, Option 2 on R or Y, Pause on START. Save states, rewind, che
 `0000-FFFF`), RetroAchievements (id 13), online play and the phone come with it. Not there yet:
 the cartridge EEPROM saves, the ComLynx cable, the LCD ghosting look, PAL.
 
+## Our Mega Drive core
+
+`cores/src/md/`: the 68000 (`m68k.rs`: every instruction of the original chip with its
+addressing modes, the user and supervisor stacks, the condition codes, the exceptions and the
+seven interrupt levels with autovectors, the standard cycle counts; unit tests for arithmetic and
+flags, multiply and divide, shifts, BCD, memory forms, MOVEM, the stack, DBcc, bit instructions,
+traps, interrupts and privilege), the Z80 of the Master System core as the sound CPU (its 8 KB,
+the FM and PSG ports, the bank register and the 32 KB window into the 68k's space, the bus
+request and reset), the VDP in mode 5 (`vdp.rs`: VRAM, the 64 colours, the vertical scroll RAM,
+two planes of 32 to 128 cells with full, per-cell and per-line horizontal scroll and full or
+two-cell vertical scroll, the window, 80 sprites with their link list, sizes, masking and
+per-line limits, the priority order and the shadow / highlight mode, the control port's two-word
+commands, the data port with auto-increment, the three DMA kinds, the status register, the HV
+counter, the line and frame interrupts, 256 or 320 by 224 or 240), the YM2612 (`ym2612.rs`: six
+channels of four operators with the eight algorithms and feedback, envelopes with key scaling and
+SSG-EG, detune and multiple, the LFO's tremolo and vibrato, channel 3's own operator frequencies,
+the two timers, the DAC on channel 6, panning; the sine, power and envelope tables generated as the
+chip's, checked against the public Genesis Plus GX source), the SN76489 of the Master System core,
+the two controller ports with the 3- and 6-button pad protocol, 64 KB of work RAM, the cartridge
+with the header's save RAM range (or the bank register choosing between ROM and RAM when they
+overlap) and the 512 KB bank mapper of the largest games. No TMSS ROM. Save states, rewind,
+cheats (raw `FF0000-FFFFFF`), RetroAchievements (id 1, work RAM then save RAM), online play and the
+phone come with it. Not there yet: Sega CD and 32X (those stay on the libretro cores), the
+interlaced double-resolution mode, the Master System mode of the VDP, EEPROM saves, PAL timing,
+the exact DMA bandwidth (transfers complete at once).
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800, Lynx and Mega Drive. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -441,7 +467,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | System (folder, extensions) | Core | From |
 |---|---|---|
 | Super NES (`snes`: .sfc .smc) | snes9x | Debian package |
-| Mega Drive (`md`: .md .gen), Master System (`sms`), Game Gear (`gg`), Sega CD (`segacd`: .cue .chd) | genesis_plus_gx | Debian package |
+| Sega CD (`segacd`: .cue .chd); Mega Drive (`md`: .md .gen .bin), Master System (`sms`) and Game Gear (`gg`) run on our own cores | genesis_plus_gx (stays as the fallback) | Debian package |
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |

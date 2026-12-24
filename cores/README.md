@@ -15,6 +15,7 @@ Cartridge Shelf's own emulators, written from scratch in Rust:
 | `src/a26/` | Atari 2600 (6507 with exact cycles and the undocumented opcodes, the TIA drawn clock by clock: playfield, players, missiles, ball, collisions, HMOVE, the two sound channels; the RIOT timer and switches; F8 / F6 / F4 / FA / E0 / 3F bank switching and Superchip RAM) |
 | `src/a78/` | Atari 7800 (the 2600's 6502 and TIA sound, MARIA with its display list lists, display lists, write and indirect modes, holey DMA, the four read modes and cycle stealing, the display list interrupt; the RIOT; .a78 header cartridge types: SuperGame and its RAM / ROM / large variants, Absolute, Activision; a POKEY) |
 | `src/lynx/` | Atari Lynx (65C02, Mikey's timers with their chain, four audio channels, interrupts, display DMA and palette, Suzy's sprite engine with scaling, stretch, tilt, packed and literal data, eight types and collisions, the multiplier and divider, the cartridge shifter and counter, the loader decryption in place of the boot ROM, BS93 homebrew) |
+| `src/md/` | Sega Mega Drive / Genesis (68000 with every instruction and the exceptions, the Z80 sound CPU with its bank window, the VDP's two planes with every scroll mode, window, 80 sprites, shadow / highlight, DMA and interrupts, the YM2612 with its generated tables, the SN76489, 3- and 6-button pads, header save RAM and the 512 KB bank mapper) |
 
 ## Build for the launcher
 
