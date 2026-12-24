@@ -518,10 +518,11 @@ exceptions report the exact address, and the GTE, COP0, divisions and everything
 through small helpers. The interpreter stays for the web build, for code outside RAM and the BIOS,
 and as `CARTRIDGE_PSX_INTERP=1`. A test runs 200 random instruction streams on both and compares
 registers and memory. On a desktop core the recompiler runs the bench loop at about 30x real speed
-(the interpreter 6x), so a game should hold full speed on the console once the CI run on an ARM
-machine confirms the AArch64 backend; until the console has shown it: the player picks
-pcsx_rearmed first for PlayStation discs and ours when the libretro core is missing, or always with
-`CARTRIDGE_OWN_PSX=1` in the player's environment (over SSH: `CARTRIDGE_OWN_PSX=1 cartridge-play ...`). Save states,
+(the interpreter 6x), and the run on GitHub's ARM machine confirmed the AArch64 backend: all 200
+random programs agree there too, 2693% against 438% interpreted. The player now picks our core first
+for PlayStation discs and pcsx_rearmed when ours refuses the image (.chd, .pbp); until the console
+has shown it with a real disc, `CARTRIDGE_PSX_LIBRETRO=1` in the player's environment puts pcsx_rearmed
+first again (over SSH: `CARTRIDGE_PSX_LIBRETRO=1 cartridge-play ...`). Save states,
 rewind, cheats (raw `80000000-801FFFFF`), RetroAchievements (id 12) and the phone come with it.
 Not there yet: .chd and .pbp images (they fall back to pcsx_rearmed), the analog pad, the second
 port and multitaps, the CD-ROM's exact seek times, per-pixel GPU timing (polygons draw at once), the
