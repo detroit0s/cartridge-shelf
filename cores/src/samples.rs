@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -191,5 +191,46 @@ pub fn ws() -> Vec<u8> {
     rom[0xFFF0..0xFFF5].copy_from_slice(&[0xEA, 0x00, 0x00, 0x00, 0x20]);
     // footer: save type none, flags horizontal
     rom[0xFFF6..0x10000].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    rom
+}
+
+/// Virtual Boy: a cartridge whose program fills the whole left framebuffer 0 with shade 3, sets
+/// full brightness, turns the display on without drawing, and then loops reading a VIP register;
+/// the picture must come out bright red.
+pub fn vb() -> Vec<u8> {
+    struct A(Vec<u8>);
+    impl A {
+        fn op(&mut self, op: u16, reg2: u16, reg1: u16) { self.0.extend_from_slice(&(op << 10 | reg2 << 5 | reg1).to_le_bytes()); }
+        fn imm(&mut self, op: u16, reg2: u16, reg1: u16, imm: u16) { self.op(op, reg2, reg1); self.0.extend_from_slice(&imm.to_le_bytes()); }
+        fn bcond(&mut self, cond: u16, target: usize) { let d = (target as i32 - self.0.len() as i32) as u16 & 0x1FF; self.0.extend_from_slice(&(0x20u16 << 10 | cond << 9 | d).to_le_bytes()); }
+    }
+    let mut a = A(Vec::new());
+    a.imm(0x2F, 1, 0, 0);            // MOVHI 0,r0,r1        r1 = 0: framebuffer 0 of the left eye
+    a.imm(0x28, 2, 0, 0x6000);       // MOVEA 0x6000,r0,r2   r2 = bytes left
+    a.op(0x10, 3, 0x1F);             // MOV -1,r3
+    let lp = a.0.len();
+    a.imm(0x37, 3, 1, 0);            // ST.W r3,0[r1]
+    a.op(0x11, 1, 4);                // ADD 4,r1
+    a.op(0x11, 2, 0x1C);             // ADD -4,r2
+    a.bcond(10, lp);                 // BNE loop
+    a.imm(0x2F, 4, 0, 0x0005);       // MOVHI 5,r0,r4        r4 = 0x50000
+    a.imm(0x2C, 4, 4, 0xF800);       // ORI 0xF800,r4,r4     r4 = 0x5F800: the VIP registers
+    a.op(0x10, 5, 0x10);             // MOV 16,r5
+    a.op(0x14, 5, 1);                // SHL 1,r5             32
+    a.imm(0x35, 5, 4, 0x24);         // ST.H r5,0x24[r4]     BRTA
+    a.imm(0x35, 5, 4, 0x28);         // ST.H r5,0x28[r4]     BRTC
+    a.op(0x14, 5, 1);                // SHL 1,r5             64
+    a.imm(0x35, 5, 4, 0x26);         // ST.H r5,0x26[r4]     BRTB
+    a.op(0x10, 6, 2);                // MOV 2,r6
+    a.imm(0x35, 6, 4, 0x22);         // ST.H r6,0x22[r4]     DPCTRL: display on
+    let lp2 = a.0.len();
+    a.imm(0x31, 7, 4, 0x40);         // LD.H 0x40[r4],r7     read XPSTTS
+    a.bcond(5, lp2);                 // BR loop
+    let mut rom = vec![0u8; 0x10000];
+    rom[..a.0.len()].copy_from_slice(&a.0);
+    // the reset vector is the last 16 bytes of the ROM (0xFFFFFFF0): JR back to the start
+    let disp = (-(0xFFF0i32)) as u32 & 0x3FF_FFFF;
+    rom[0xFFF0..0xFFF2].copy_from_slice(&((0x2Au16 << 10) | ((disp >> 16) as u16 & 0x3FF)).to_le_bytes());
+    rom[0xFFF2..0xFFF4].copy_from_slice(&(disp as u16).to_le_bytes());
     rom
 }

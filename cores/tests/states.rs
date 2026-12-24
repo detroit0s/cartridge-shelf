@@ -99,3 +99,17 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1272 values: {}", audio.len());
     round_trip("ws", samples::ws());
 }
+
+/// Virtual Boy: the sample fills the left framebuffer with the brightest shade; 384 x 224 must be
+/// red, states exact.
+#[test] fn vb() {
+    let mut core = create("vb", samples::vb()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (384, 224));
+    let fb = core.framebuffer();
+    let red = fb.chunks_exact(4).filter(|p| p[0] >= 250 && p[1] == 0 && p[2] == 0).count();
+    assert_eq!(red, 384 * 224, "the screen is not red: {red} of {} pixels; {}", 384 * 224, core.debug());
+    assert!(audio.len() > 1500, "a frame of sound is about 1910 values: {}", audio.len());
+    round_trip("vb", samples::vb());
+}

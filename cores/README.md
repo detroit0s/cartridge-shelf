@@ -11,6 +11,7 @@ Cartridge Shelf's own emulators, written from scratch in Rust:
 | `src/pce/` | PC Engine (HuC6280 with mapping registers and block transfers, HuC6270 VDC with 64 sprites and raster interrupts, HuC6260 colours, six wavetable voices, timer, HuCards to 1 MB, cartridge RAM, Street Fighter II mapper) |
 | `src/ngp/` | Neo Geo Pocket / Color (TLCS-900/H with its register banks and block moves, K1GE/K2GE graphics with two planes and chained sprites, T6W28 stereo sound with two DACs, Z80 sound CPU, timers, DMA, RTC, flash saves, the BIOS as high-level stubs) |
 | `src/ws/` | WonderSwan / Color (V30MZ with the 80186 additions, two tile layers and 128 sprites with windows in 2bpp / 4bpp planar / packed, four wave channels with voice, sweep and noise, sound and general DMA, timers, keypad, RTC, internal EEPROM, SRAM or EEPROM saves from the footer, vertical games turned) |
+| `src/vb/` | Virtual Boy (V810 with bit strings and floats, the VIP with its 32 worlds in normal / H-bias / affine / object modes and the frame timing, the VSU's five waves and noise with envelopes and sweep, timer, pad serial read, 64 KB save RAM; the left eye shown in red) |
 
 ## Build for the launcher
 

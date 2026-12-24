@@ -609,7 +609,7 @@ const ROM_SYSTEMS: &[RomSys] = &[
 // systems that are played in an external emulator (too big / heavy for the built-in one)
 const EXTERNAL: &[&str] = &["3ds", "gc", "wii", "wiiu", "psx", "psp", "ps2"];
 /// Systems the native player (cartridge-play, Linux handhelds) runs with our own cores.
-const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "sms", "gg", "pce", "ngp", "ws", "ports"];
+const NATIVE: &[&str] = &["gb", "gbc", "nes", "gba", "nds", "sms", "gg", "pce", "ngp", "ws", "vb", "ports"];
 /// Systems a libretro core plays in the native player, with the core files that do (the first
 /// found in the cores folder wins). Same table as rg40xxv/player/src/libretro.rs.
 const LIBRETRO: &[(&str, &[&str])] = &[
@@ -1348,6 +1348,7 @@ fn cheat_formats(sys: &str) -> &'static str {
         "pce" => "address:value (2000-3FFF is the RAM)",
         "ngp" => "address:value (4000-7FFF is the RAM)",
         "ws" => "address:value (0000-FFFF is the RAM)",
+        "vb" => "address:value (05000000-0500FFFF is the RAM)",
         "nds" | "ports" => "address:value",
         _ => "the console's own codes (Game Genie, Action Replay, GameShark…), as the emulator core decodes them",
     }
@@ -1365,7 +1366,7 @@ fn check_cheat_code(sys: &str, code: &str) -> Res<()> {
             "gb" | "gbc" => hex && matches!(clean.len(), 8 | 6 | 9),
             "nes" => matches!(clean.len(), 6 | 8) && clean.chars().all(|c| "APZLGITYEOXUKSVN".contains(c)),
             "gba" => hex && clean.len() == 12 && matches!(clean.chars().next(), Some('3') | Some('8')),
-            "sms" | "gg" | "pce" | "ngp" | "ws" | "nds" | "ports" => false,
+            "sms" | "gg" | "pce" | "ngp" | "ws" | "vb" | "nds" | "ports" => false,
             _ => clean.len() >= 4 && clean.chars().all(|c| c.is_ascii_alphanumeric()),   // a libretro core decodes it
         };
         if !ok { return bad(&format!("\"{part}\" is not a code this game's core knows")); }
