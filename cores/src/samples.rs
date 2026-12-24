@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx()), ("md", "md", md()), ("snes", "snes", snes())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx()), ("md", "md", md()), ("snes", "snes", snes()), ("psx", "psx", psx())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -360,4 +360,39 @@ pub fn snes() -> Vec<u8> {
     for v in [0x7FE4, 0x7FE6, 0x7FE8, 0x7FEA, 0x7FEE, 0x7FF4, 0x7FF8, 0x7FFA, 0x7FFE] { rom[v] = 0x21; rom[v + 1] = 0x80; }
     rom[0x7FFC] = 0x00; rom[0x7FFD] = 0x80;
     rom
+}
+
+/// PlayStation: a PS-X EXE that sets the display up and fills VRAM red through the GPU.
+pub fn psx() -> Vec<u8> {
+    let lui = |rt: u32, imm: u32| 0x3C00_0000 | rt << 16 | imm;
+    let ori = |rt: u32, rs: u32, imm: u32| 0x3400_0000 | rs << 21 | rt << 16 | imm;
+    let sw = |rt: u32, base: u32, off: u32| 0xAC00_0000 | base << 21 | rt << 16 | off;
+    let li = |rt: u32, v: u32| [lui(rt, v >> 16), ori(rt, rt, v & 0xFFFF)];
+    let mut code: Vec<u32> = vec![lui(8, 0x1F80), ori(8, 8, 0x1810)];   // t0 = GP0; GP1 = t0 + 4
+    let gp1 = |code: &mut Vec<u32>, v: u32| { code.extend_from_slice(&li(9, v)); code.push(sw(9, 8, 4)); };
+    let gp0 = |code: &mut Vec<u32>, v: u32| { code.extend_from_slice(&li(9, v)); code.push(sw(9, 8, 0)); };
+    gp1(&mut code, 0x0000_0000);            // reset
+    gp1(&mut code, 0x0800_0001);            // 320 x 240, NTSC, 15-bit
+    gp1(&mut code, 0x0500_0000);            // display from 0,0
+    gp1(&mut code, 0x06C6_0260);            // horizontal range
+    gp1(&mut code, 0x0704_0010);            // vertical range 16..256
+    gp1(&mut code, 0x0300_0000);            // display on
+    gp0(&mut code, 0xE300_0000);            // drawing area 0,0
+    gp0(&mut code, 0xE403_BD3F);            // to 319,239
+    gp0(&mut code, 0xE500_0000);            // offset 0
+    gp0(&mut code, 0x0200_00FF);            // fill red
+    gp0(&mut code, 0x0000_0000);            // at 0,0
+    gp0(&mut code, 0x00F0_0140);            // 320 x 240
+    let here = 0x8001_0000 + code.len() as u32 * 4;
+    code.push(0x0800_0000 | ((here >> 2) & 0x3FF_FFFF));   // j here
+    code.push(0);
+    let mut exe = vec![0u8; 0x800];
+    exe[..8].copy_from_slice(b"PS-X EXE");
+    exe[0x10..0x14].copy_from_slice(&0x8001_0000u32.to_le_bytes());
+    exe[0x18..0x1C].copy_from_slice(&0x8001_0000u32.to_le_bytes());
+    exe[0x1C..0x20].copy_from_slice(&0x800u32.to_le_bytes());
+    exe[0x30..0x34].copy_from_slice(&0x801F_FF00u32.to_le_bytes());
+    for w in &code { exe.extend_from_slice(&w.to_le_bytes()); }
+    exe.resize(0x800 + 0x800, 0);
+    exe
 }

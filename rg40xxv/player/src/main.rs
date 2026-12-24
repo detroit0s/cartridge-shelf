@@ -344,7 +344,11 @@ fn main() {
 /// arrived over the network (online play) is written next to the states first.
 fn create_core(a: &Args, system: &str, path: &Path, rom: Vec<u8>) -> Option<Box<dyn Core>> {
     if let Some(c) = retro_cores::create(system, rom.clone()) { return Some(c); }
-    let core = a.core.as_ref()?;
+    // our PlayStation core is not fast enough for the console yet: the libretro core goes first when
+    // it is there, ours takes over when it is missing (or always with CARTRIDGE_OWN_PSX=1)
+    let own_first = system != "psx" || std::env::var_os("CARTRIDGE_OWN_PSX").is_some();
+    if own_first { if let Some(c) = retro_cores::create_disc(system, path, a.bios.as_deref()) { return Some(c); } }
+    let Some(core) = a.core.as_ref() else { return retro_cores::create_disc(system, path, a.bios.as_deref()); };
     let save_dir = a.states.as_ref().and_then(|p| p.parent()).map(|d| d.join("libretro")).unwrap_or_else(|| std::env::temp_dir().join("cartridge-play"));
     let bios = a.bios.clone().unwrap_or_else(|| save_dir.clone());
     let path = if path.exists() { path.to_path_buf() } else {
@@ -355,7 +359,7 @@ fn create_core(a: &Args, system: &str, path: &Path, rom: Vec<u8>) -> Option<Box<
     };
     match libretro::Libretro::new(core, system, &path, rom, &bios, &save_dir) {
         Ok(c) => Some(Box::new(c)),
-        Err(e) => { eprintln!("{e}"); None }
+        Err(e) => { eprintln!("{e}"); if own_first { None } else { retro_cores::create_disc(system, &path, a.bios.as_deref()) } }
     }
 }
 

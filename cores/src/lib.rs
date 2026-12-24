@@ -37,6 +37,8 @@ pub mod nes;
 pub mod ngp;
 pub mod nes_apu;
 pub mod pce;
+#[cfg(feature = "std")]
+pub mod psx;   // reads disc images from files
 pub mod sms;
 pub mod snes;
 pub mod vb;
@@ -147,6 +149,8 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         #[cfg(feature = "std")]
         "md" => Some(Box::new(md::Md::new(rom))),
         "snes" | "sfc" => snes::Snes::new(rom).map(|s| Box::new(s) as Box<dyn Core>),
+        #[cfg(feature = "std")]
+        "psx" => psx::Psx::new_exe(rom).map(|p| Box::new(p) as Box<dyn Core>),
         _ => None,
     }
 }
@@ -273,4 +277,14 @@ mod wasm {
     #[no_mangle] pub extern "C" fn patched_ptr() -> *const u8 { PATCHED.with(|s| s.borrow().as_ptr()) }
     #[no_mangle] pub extern "C" fn peek(addr: u32) -> u32 { with(|c| c.peek(addr).map(|v| v as u32).unwrap_or(0x1_0000), 0x1_0000) }
     #[no_mangle] pub extern "C" fn poke(addr: u32, val: u32) { with(|c| c.poke(addr, val as u8), ()) }
+}
+
+/// A core for a disc image (PlayStation): the image file and the folder holding the BIOS files.
+/// None when the image cannot be read, the system has no disc core, or the BIOS is missing.
+#[cfg(feature = "std")]
+pub fn create_disc(system: &str, path: &std::path::Path, bios_dir: Option<&std::path::Path>) -> Option<Box<dyn Core>> {
+    match system {
+        "psx" => psx::Psx::new_disc(path, bios_dir).map(|p| Box::new(p) as Box<dyn Core>),
+        _ => None,
+    }
 }

@@ -481,10 +481,46 @@ with it. Cartridges with a coprocessor (SA-1, Super FX, DSP-1..4, Cx4, S-DD1, SP
 refused by the core and the player falls back to snes9x. Not there yet: interlace, the sprite
 vertical hires, the exact per-dot timing (the picture is drawn line by line, DMA completes at the
 bus rate but without the PPU in between), PAL.
+
+## Our PlayStation core
+
+`cores/src/psx/`: the R3000A (`cpu.rs`: the MIPS I instructions with the branch delay slot and the
+load delay slot, the multiplier and divider, COP0 with the status, cause, EPC and bad-address
+registers and every exception, cache isolation; unit tests), the GTE (`gte.rs`: the 64 registers
+with their widths and FIFOs, every command with the documented formulas, the chip's Newton-Raphson
+division from its table, the 44-bit accumulator overflow flags and all the saturation flags, the
+MVMVA quirks; unit test), the GPU (`gpu.rs`: 1 MB of VRAM, flat and Gouraud polygons textured in
+4, 8 or 15 bits through the palette, modulated or raw, the four semi-transparency modes, dithering,
+lines and polylines, rectangles and sprites with the flips, fills and copies in both directions,
+texture window, drawing area and offset, mask bits, the display area and ranges, every resolution,
+15 and 24-bit colour), the SPU (`spu.rs`: 24 ADPCM voices with the four filters, Gaussian
+interpolation from the chip's table, ADSR with the documented step and counter rules, pitch
+modulation, noise, the reverb unit with its formula at 22050 Hz, CD audio with the volume matrix,
+the capture buffers, manual and DMA transfers, the IRQ address), the CD-ROM controller (`cdrom.rs`:
+the four ports and the index, parameter, result and data FIFOs, the interrupt flags and their
+acknowledgement, every command with its first and second responses at the documented delays, data
+sectors in 800h or 924h form at single or double speed, XA-ADPCM decoded and resampled to the SPU,
+CD-DA, GetID as a licensed disc; discs from a .cue with its tracks, a bare .bin / .img or a .iso,
+read from the file as the game asks), the MDEC (`mdec.rs`: the quantisation and scale tables,
+run-length decoding, the documented IDCT, YUV to RGB in 15 or 24 bits, monochrome 4 and 8 bits) and
+the machine (`mod.rs`: 2 MB of RAM and the scratchpad, the interrupt controller, the seven DMA
+channels with the linked lists and the ordering table, the three timers with their clocks and sync
+modes, the controller port with the digital pad protocol and a memory card with the read, write and
+ID commands, the memory card as the game's save). The BIOS comes from the bios folder on the games
+card (`scph1001.bin`, `scph5501.bin`, `scph7001.bin` or any other SCPH dump); nothing of it is in
+the image or the repository. A PS-X EXE runs without a BIOS (the test sample is one). The core runs at
+about 4x real speed on a desktop core, so around real speed on the console only for simple scenes for now: the player picks
+pcsx_rearmed first for PlayStation discs and ours when the libretro core is missing, or always with
+`CARTRIDGE_OWN_PSX=1` in the player's environment (over SSH: `CARTRIDGE_OWN_PSX=1 cartridge-play ...`). Save states,
+rewind, cheats (raw `80000000-801FFFFF`), RetroAchievements (id 12) and the phone come with it.
+Not there yet: .chd and .pbp images (they fall back to pcsx_rearmed), the analog pad, the second
+port and multitaps, the CD-ROM's exact seek times, per-pixel GPU timing (polygons draw at once), the
+24-bit display is only from VRAM transfers, PAL timing is approximate, the sweep volume mode of the
+SPU.
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800, Lynx, Mega Drive and Super NES. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800, Lynx, Mega Drive, Super NES and PlayStation. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -499,7 +535,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | Super NES (`snes`: .sfc .smc) runs on our own core; cartridges with a coprocessor (SA-1, Super FX, DSP, Cx4, S-DD1, SPC7110) fall back to the libretro core | snes9x (stays as the fallback) | Debian package |
 | Sega CD (`segacd`: .cue .chd); Mega Drive (`md`: .md .gen .bin), Master System (`sms`) and Game Gear (`gg`) run on our own cores | genesis_plus_gx (stays as the fallback) | Debian package |
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
-| PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
+| PlayStation (`psx`: .cue .chd .pbp .m3u) runs on our own core from a .cue/.bin, .bin or .iso image with the BIOS from the bios folder; .chd and .pbp images fall back to the libretro core | pcsx_rearmed (stays as the fallback) | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
 | Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) and Neo Geo Pocket (`ngp`: .ngp .ngc) all run on our own cores | stella2014, prosystem, handy and beetle ngp stay built as fallbacks | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |

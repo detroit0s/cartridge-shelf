@@ -185,3 +185,17 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("snes", samples::snes());
 }
+
+/// PlayStation: the sample fills VRAM red through the GPU; 320 x 240 must be red, states exact.
+#[test] fn psx() {
+    let mut core = create("psx", samples::psx()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (320, 240));
+    let fb = core.framebuffer();
+    let want = [255, 0, 0, 255];
+    let red = fb.chunks_exact(4).take(320 * 240).filter(|p| p == &&want[..]).count();
+    assert_eq!(red, 320 * 240, "the screen is not red: {red} of {} pixels; {}", 320 * 240, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("psx", samples::psx());
+}
