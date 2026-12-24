@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -232,5 +232,27 @@ pub fn vb() -> Vec<u8> {
     let disp = (-(0xFFF0i32)) as u32 & 0x3FF_FFFF;
     rom[0xFFF0..0xFFF2].copy_from_slice(&((0x2Au16 << 10) | ((disp >> 16) as u16 & 0x3FF)).to_le_bytes());
     rom[0xFFF2..0xFFF4].copy_from_slice(&(disp as u16).to_le_bytes());
+    rom
+}
+
+/// Atari 2600: a 4 KB cartridge that syncs each frame (VSYNC for three lines), sets the background
+/// to a red and counts 259 more lines with WSYNC; the whole picture must be that red.
+pub fn a26() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x1000];
+    let code: [u8; 29] = [
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A,                    // SEI ; CLD ; LDX #$FF ; TXS
+        0xA9, 0x02, 0x85, 0x00,                          // frame: LDA #2 ; STA VSYNC
+        0x85, 0x02, 0x85, 0x02, 0x85, 0x02,              // STA WSYNC x3
+        0xA9, 0x00, 0x85, 0x00, 0x85, 0x01,              // LDA #0 ; STA VSYNC ; STA VBLANK
+        0xA9, 0x44, 0x85, 0x09,                          // LDA #$44 ; STA COLUBK
+        0xA2, 0x03,                                      // LDX #3  (259 lines: 256 + 3 through the 8-bit wrap below)
+        0x85, 0x02,                                      // lines: STA WSYNC
+    ];
+    rom[..code.len()].copy_from_slice(&code);
+    // DEX ; BNE lines ; JMP frame   (X counts 3, 2, 1 then 0..: use a second counter in RAM instead)
+    let tail: [u8; 16] = [0xCA, 0xD0, 0xFB, 0xC6, 0x80, 0xD0, 0xF5, 0xA9, 0x56, 0x85, 0x80, 0x4C, 0x05, 0xF0, 0xEA, 0xEA];
+    rom[code.len()..code.len() + tail.len()].copy_from_slice(&tail);
+    // the loop above: 3 WSYNC lines per inner pass, $80 counts the passes from $56 = 86: 258 lines, plus the 3 of VSYNC: 261
+    rom[0xFFC] = 0x00; rom[0xFFD] = 0xF0; rom[0xFFE] = 0x00; rom[0xFFF] = 0xF0;
     rom
 }

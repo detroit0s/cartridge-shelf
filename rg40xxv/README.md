@@ -364,10 +364,31 @@ RetroAchievements (id 28, RAM then cartridge RAM), online play and the phone com
 10x real speed on a desktop core, the heaviest of ours (a 20 MHz CPU). Not there yet: the right
 eye (an anaglyph or side-by-side option), the link port, the CPU cache timing.
 
+## Our Atari 2600 core
+
+`cores/src/a26/`: the 6507 (`cpu.rs`: every documented instruction with the 6502's exact cycle
+counts, page-crossing penalties, decimal mode, and the undocumented opcodes games use: LAX, SAX,
+DCP, ISB, SLO, RLA, SRE, RRA, ANC, ALR, ARR, SBX and the NOPs; the bus is told the cycles before
+each access so the picture is drawn up to the exact colour clock of a write; unit tests for
+arithmetic, decimal mode, cycles, memory, the stack and the undocumented ones), the TIA (`tia.rs`:
+228 colour clocks a line drawn one at a time, the 40-bit playfield with reflect and score modes,
+two players with their NUSIZ copies and sizes, reflection and delayed graphics, two missiles, the
+ball, the priority order, the fifteen collision bits, horizontal motion with its 8-pixel bar, VSYNC
+and VBLANK, the joystick buttons, and the two sound channels with their 4, 5 and 9-bit polynomial
+counters at 31.4 kHz; a generated 128-colour NTSC palette), the RIOT (128 bytes, the interval
+timer with its underflow, the joystick and console switches: START is Game Reset, SELECT is Game
+Select, both difficulty switches on B), cartridges of 2 to 32 KB with the F8, F6, F4, FA, E0 and 3F
+bank switching schemes picked by size and signature, and the Superchip RAM when a cartridge's
+banks start blank. The frame is whatever the program draws between two VSYNCs: 160 x 210 lines
+from the top. Save states, rewind, cheats (raw `80-FF`), RetroAchievements (id 25), online play
+and the phone come with it; about 16x real speed on a desktop core (every colour clock is
+emulated). Not there yet: paddles, the keypad, the FE / DPC / E7 mappers, PAL colours, the late
+HMOVE quirks that a few games exploit.
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan and Virtual Boy. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy and Atari 2600. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -384,7 +405,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
-| Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx); Neo Geo Pocket (`ngp`: .ngp .ngc) runs on our own core | stella2014, prosystem, handy (beetle ngp stays built as a fallback) | Libretro cores workflow |
+| Atari 7800 (`a78`), Lynx (`lynx`: .lnx); Atari 2600 (`a26`) and Neo Geo Pocket (`ngp`: .ngp .ngc) run on our own cores | prosystem, handy (stella2014 and beetle ngp stay built as fallbacks) | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
 | PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |

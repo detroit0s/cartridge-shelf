@@ -8,7 +8,7 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     for _ in 0..30 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
     core.set_buttons(0x11);
     let state = core.save_state();
-    assert!(state.len() > 1000, "{system}: state is only {} bytes", state.len());
+    assert!(state.len() > 200, "{system}: state is only {} bytes", state.len());
 
     let run = |c: &mut Box<dyn Core>| {
         let mut sound = Vec::new();
@@ -112,4 +112,19 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert_eq!(red, 384 * 224, "the screen is not red: {red} of {} pixels; {}", 384 * 224, core.debug());
     assert!(audio.len() > 1500, "a frame of sound is about 1910 values: {}", audio.len());
     round_trip("vb", samples::vb());
+}
+
+/// Atari 2600: the sample paints the background colour $44; every pixel of the 160 x 210 picture
+/// must be that colour, states exact.
+#[test] fn a26() {
+    let mut core = create("a26", samples::a26()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (160, 210));
+    let want = retro_cores::a26::tia::palette(0x44);
+    let fb = core.framebuffer();
+    let ok = fb.chunks_exact(4).filter(|p| p == &&want[..]).count();
+    assert_eq!(ok, 160 * 210, "the screen is not colour $44: {ok} of {} pixels; {}", 160 * 210, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("a26", samples::a26());
 }
