@@ -12,6 +12,7 @@ mod pad;
 mod backend;
 mod gl;
 mod gltf;
+mod lang;
 mod math;
 mod mesh;
 mod render;
@@ -278,6 +279,7 @@ impl App {
                 let sel_id = keep.or_else(|| self.game().map(|g| g.id));
                 let s = self.sel();
                 let mut lib = backend::parse_library(&v);
+                lang::set(lib.settings["lang"].as_str());
                 lib.settings["__sel"] = json!(sel_id.and_then(|id| lib.games.iter().position(|g| g.id == id)).unwrap_or(s));
                 self.lib = lib;
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
@@ -457,7 +459,7 @@ impl App {
                 Btn::Confirm => {
                     self.filter = if self.row_sel == 0 { None } else { self.row_systems.get(self.row_sel - 1).cloned() };
                     self.set_sel(0); self.row_focus = false; self.sfx_q.push("select");
-                    let t = match &self.filter { Some(s) => format!("{} games", system_name(s)), None => "All games".into() };
+                    let t = match &self.filter { Some(s) => format!("{} {}", system_name(s), lang::tr("games")), None => lang::tr("All games").to_string() };
                     self.toast(&t, false);
                 }
                 Btn::Back | Btn::Up => { self.row_focus = false; self.sfx_q.push("back"); }
@@ -508,6 +510,7 @@ impl App {
                     "sound" => json!({ "sound": s["sound"].as_bool() == Some(false) }),
                     "sort" => { let keys = ["az", "recent", "played", "system"]; let cur = s["sort"].as_str().unwrap_or("az"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "sort": n }) }
                     "theme" => { let keys = ["neon", "bedroom", "arcade", "night"]; let cur = s["theme"].as_str().unwrap_or("neon"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 4]; json!({ "theme": n }) }
+                    "lang" => { let cur = s["lang"].as_str().unwrap_or("en"); let n = lang::CODES[(lang::CODES.iter().position(|k| *k == cur).unwrap_or(0) + 1) % lang::CODES.len()]; json!({ "lang": n }) }
                     "shelf" => { let keys = ["wood", "oak", "metal", "black", "holiday"]; let cur = s["shelf"].as_str().unwrap_or("wood"); let n = keys[(keys.iter().position(|k| *k == cur).unwrap_or(0) + 1) % 5]; json!({ "shelf": n }) }
                     _ => json!({}),
                 };
@@ -779,6 +782,7 @@ impl App {
             noted("Room", theme, Act::Setting("theme")),
             noted("Wi-Fi", "networks", Act::Wifi),
             noted("Shelf", shelf, Act::Setting("shelf")),
+            noted("Language", lang::name(), Act::Setting("lang")),
         ];
         if !bright.is_empty() { items.push(noted("Brightness", &bright, Act::Brightness)); }
         items.push(noted("Stick light", "colour, effect", Act::Led(0)));
@@ -1197,7 +1201,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         let count = match (&self.search, &self.filter) {
             (Some(q), _) => format!("{} · \"{}\"", self.view().len(), q),
             (None, Some(sys)) => format!("{} · {}", self.view().len(), system_name(sys)),
-            (None, None) => format!("{} games", self.lib.games.len()),
+            (None, None) => format!("{} {}", self.lib.games.len(), lang::tr("games")),
         };
         term.draw(r, &ui.proj, &count, 30.0 + w1 + pix.width("SHELF", 11), 11.0, 18, rgba(DIM, 1.0));
         if let Some(p) = self.hw["battery"]["percent"].as_i64() {

@@ -125,14 +125,14 @@ impl Ui {
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
         let pw = if m.side { (sw * 0.52).min(360.0) } else { (sw * 0.78).min(520.0) };
         let (px, lh, item_h) = (14.0, 24.0, 28.0);
-        let text_lines = if m.text.is_empty() { vec![] } else { f.wrap(&m.text, 22, pw - 2.0 * px) };
+        let text_lines = if m.text.is_empty() { vec![] } else { f.wrap(&crate::lang::tr(&m.text), 22, pw - 2.0 * px) };
         let max_items = (((sh * 0.84) - 60.0 - text_lines.len() as f32 * lh) / item_h).floor().max(3.0) as usize;
         let shown = m.items.len().min(max_items);
         let ph = 44.0 + text_lines.len() as f32 * lh + shown as f32 * item_h + 10.0;
         let x = if m.side { sw - pw - 18.0 } else { (sw - pw) / 2.0 };
         let y = (sh - ph) / 2.0;
         self.panel(r, x, y, pw, ph);
-        pix.draw(r, &self.proj, &m.title, x + px, y + 12.0, 10, rgba(ACCENT, 1.0));
+        pix.draw(r, &self.proj, &crate::lang::tr(&m.title), x + px, y + 12.0, 10, rgba(ACCENT, 1.0));
         let mut cy = y + 34.0;
         for l in &text_lines { f.draw(r, &self.proj, l, x + px, cy, 22, rgba(INK, 1.0)); cy += lh; }
         cy += 4.0;
@@ -142,10 +142,11 @@ impl Ui {
             let sel = k == m.sel;
             if sel { self.rect(r, x + 6.0, cy, pw - 12.0, item_h, rgba(ACCENT, 0.12)); self.rect(r, x + 14.0, cy + 9.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
             let col = if it.disabled { rgba(DIM, 0.5) } else if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) };
-            let nw = if it.note.is_empty() { 0.0 } else { f.width(&it.note, 16) + 10.0 };
-            let label = f.fit(&it.label, 24, pw - 44.0 - nw);
+            let note = crate::lang::tr(&it.note);
+            let nw = if note.is_empty() { 0.0 } else { f.width(&note, 16) + 10.0 };
+            let label = f.fit(&crate::lang::tr(&it.label), 24, pw - 44.0 - nw);
             f.draw(r, &self.proj, &label, x + 30.0, cy + 1.0, 24, col);
-            if !it.note.is_empty() { let w = f.width(&it.note, 16); f.draw(r, &self.proj, &it.note, x + pw - px - w, cy + 6.0, 16, rgba(DIM, 1.0)); }
+            if !note.is_empty() { let w = f.width(&note, 16); f.draw(r, &self.proj, &note, x + pw - px - w, cy + 6.0, 16, rgba(DIM, 1.0)); }
             cy += item_h;
         }
         if m.items.len() > shown {
@@ -162,7 +163,7 @@ impl Ui {
         let pw = (sw * 0.94).min(600.0); let ph = 290.0;
         let (x, y) = ((sw - pw) / 2.0, (sh - ph) / 2.0);
         self.panel(r, x, y, pw, ph);
-        pix.draw(r, &self.proj, &k.title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+        pix.draw(r, &self.proj, &crate::lang::tr(&k.title), x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
         // field
         self.rect(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, [0.0, 0.0, 0.0, 1.0]);
         self.frame(r, x + 14.0, y + 34.0, pw - 28.0, 34.0, 2.0, rgba(ACCENT, 1.0));
@@ -206,11 +207,12 @@ impl Ui {
     pub fn draw_toast(&self, r: &Renderer, fonts: &mut Fonts, t: &Toast) {
         let Fonts { pix, term: f } = fonts;
         let _ = &f;
-        let w = pix.width(&t.text, 10) + 36.0;
+        let text = crate::lang::tr(&t.text);
+        let w = pix.width(&text, 10) + 36.0;
         let (x, y) = ((self.w - w) / 2.0, self.h - 92.0);
         self.rect(r, x + 4.0, y + 4.0, w, 38.0, [0.0, 0.0, 0.0, 0.8]);
         self.rect(r, x, y, w, 38.0, rgba(PANEL, 0.98));
         self.frame(r, x, y, w, 38.0, 3.0, if t.err { rgba(0xff4f7b, 1.0) } else { rgba(ACCENT, 1.0) });
-        pix.draw(r, &self.proj, &t.text, x + 18.0, y + 13.0, 10, rgba(INK, 1.0));
+        pix.draw(r, &self.proj, &text, x + 18.0, y + 13.0, 10, rgba(INK, 1.0));
     }
 }
