@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -151,5 +151,24 @@ pub fn pce() -> Vec<u8> {
     code.push(0x80); code.push((lp as i32 - (code.len() as i32 + 2)) as u8);                               // BRA loop
     rom[..code.len()].copy_from_slice(&code);
     rom[0x1FFE] = 0x00; rom[0x1FFF] = 0xE0;                 // reset vector: $E000 (bank 0 under MPR7 = 0)
+    rom
+}
+
+/// Neo Geo Pocket Color: a cartridge whose program paints the background colour red and then
+/// copies the raster line into a scroll register for ever.
+pub fn ngp() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x8000];
+    rom[..28].copy_from_slice(b"COPYRIGHT BY SNK CORPORATION");
+    rom[0x1C..0x20].copy_from_slice(&0x200040u32.to_le_bytes());   // start
+    rom[0x23] = 0x10;                                               // colour
+    rom[0x24..0x30].copy_from_slice(b"RED SCREEN  ");
+    let code: [u8; 18] = [
+        0xF1, 0xE0, 0x83, 0x00, 0x0F,       // LD ($83E0),#$0F   background colour 0 = red
+        0xF1, 0xE1, 0x83, 0x00, 0x00,       // LD ($83E1),#$00
+        0xC1, 0x09, 0x80, 0x21,             // loop: LD A,($8009)   the raster line
+        0xF1, 0x32, 0x80, 0x41,             // LD ($8032),A         scroll plane 1
+    ];
+    rom[0x40..0x40 + code.len()].copy_from_slice(&code);
+    rom[0x52] = 0x68; rom[0x53] = 0xF6;                             // JR loop
     rom
 }

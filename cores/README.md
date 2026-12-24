@@ -8,6 +8,8 @@ Cartridge Shelf's own emulators, written from scratch in Rust:
 | `src/nes.rs`, `src/nes_apu.rs` | NES (6502, PPU, mappers 0/1/2/3/4/7, all 5 sound channels) |
 | `src/arm.rs`, `src/nds/` | Nintendo DS (ARM9 + ARM7, direct boot + built-in BIOS, both 2D engines, 3D engine, display capture, 16-channel sound, touch / mic / lid, RTC, firmware, save chip auto-detect) |
 | `src/gba/` | Game Boy Advance (ARM7TDMI, modes 0-5, sprites, windows, blending, DMA, timers, Direct Sound, EEPROM/Flash/SRAM, built-in BIOS replacement) |
+| `src/pce/` | PC Engine (HuC6280 with mapping registers and block transfers, HuC6270 VDC with 64 sprites and raster interrupts, HuC6260 colours, six wavetable voices, timer, HuCards to 1 MB, cartridge RAM, Street Fighter II mapper) |
+| `src/ngp/` | Neo Geo Pocket / Color (TLCS-900/H with its register banks and block moves, K1GE/K2GE graphics with two planes and chained sprites, T6W28 stereo sound with two DACs, Z80 sound CPU, timers, DMA, RTC, flash saves, the BIOS as high-level stubs) |
 
 ## Build for the launcher
 

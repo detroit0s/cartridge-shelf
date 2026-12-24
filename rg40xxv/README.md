@@ -304,10 +304,31 @@ online play and the phone's web player come with it; about 30x real speed on a d
 Not there yet: the SuperGrafx (two VDCs, 32 KB of RAM), the CD-ROM unit (`pcecd` stays on the
 beetle core), the Arcade Card, the LFO, the 6-button pad and the mouse.
 
+## Our Neo Geo Pocket core
+
+`cores/src/ngp/`: the TLCS-900/H (`tlcs900.rs`: four register banks plus XIX / XIY / XIZ / XSP,
+8 / 16 / 32-bit operations through the register-code and memory-operand prefixes, block moves,
+bit tests, multiply and divide, DAA, LINK / UNLK, MINC / MDEC, the DMA control registers, software
+interrupts; unit tests for the arithmetic, memory forms, blocks, calls, DJNZ, interrupts and SWI),
+the K1GE / K2GE graphics (`gfx.rs`: 160 x 152, two scroll planes, 64 chained sprites with three
+priorities, the window and its outside colour, 16 palettes of 4 in colour mode and the grey shades
+of the first console, negative mode, the line and vertical blank interrupts), the T6W28 with its
+two stereo halves and the two DACs (`sound.rs`), a Z80 for the sound program (the Master System
+core's Z80 with the shared 4 KB, the sound chip, the mailbox byte and the interrupt line), the four
+timers with their chaining, the interrupt controller with its priorities, four DMA channels, the
+real-time clock, 16 KB of RAM, cartridges to 4 MB. Games save by writing into the cartridge's
+flash: the command sequence and the BIOS write / erase calls are honoured and the touched 256-byte
+blocks become the save file. The console's BIOS is replaced by stubs at its real entry points
+(shutdown, interrupt levels, the RTC, flash write and erase, the link-cable calls answering "nothing
+connected"); the system font call draws nothing yet, so games that borrow the BIOS font show blank
+text there. Save states, rewind, cheats (raw `4000-7FFF`), RetroAchievements (id 14, RAM at
+`$0000`), online play and the phone come with it; about 48x real speed on a desktop core. Not
+there yet: the system font, the link cable between two consoles, the power button and sleep.
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear and PC Engine. For the rest the native
+Gear, PC Engine and Neo Geo Pocket. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -324,7 +345,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | WonderSwan (`ws`: .ws .wsc), Virtual Boy (`vb`: .vb) | beetle wswan / vb | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
-| Neo Geo Pocket (`ngp`: .ngp .ngc), Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) | beetle ngp, stella2014, prosystem, handy | Libretro cores workflow |
+| Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx); Neo Geo Pocket (`ngp`: .ngp .ngc) runs on our own core | stella2014, prosystem, handy (beetle ngp stays built as a fallback) | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
 | PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |

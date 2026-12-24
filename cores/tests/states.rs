@@ -73,3 +73,16 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1500, "a frame of sound is about 1606 values: {}", audio.len());
     round_trip("pce", samples::pce());
 }
+
+/// Neo Geo Pocket Color: the sample paints the background red; 160 x 152 must be red, states exact.
+#[test] fn ngp() {
+    let mut core = create("ngp", samples::ngp()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (160, 152));
+    let fb = core.framebuffer();
+    let red = fb.chunks_exact(4).filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 0).count();
+    assert_eq!(red, 160 * 152, "the screen is not red: {red} of {} pixels; {}", 160 * 152, core.debug());
+    assert!(audio.len() > 1500, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("ngp", samples::ngp());
+}
