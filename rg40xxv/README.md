@@ -597,6 +597,38 @@ sample (a green triangle every frame) used by the state tests and `emu-bench` (`
 CI test (`test-player.sh`): a Master System program made in the script paints the screen red; the
 player runs it through Debian's genesis_plus_gx on the x86 runner and checks the picture's colour.
 
+## Everything the stock firmware has
+
+The console's own firmware (and the community images) offer a few things beyond games. Since the
+24 December builds the shelf has them all:
+
+- **Favourites.** A game's menu adds it to (or takes it out of) the favourites; the consoles row
+  then starts with a Favourites shelf. The web shelf has the same item.
+- **Search.** MENU → Search types a name on the on-screen keyboard; the shelf shows the matching
+  games and the count in the corner says `12 · "mario"`. An empty search clears it.
+- **Media.** MENU → Media lists the music, videos, pictures and books on the games cards, from
+  folders named `music`, `videos`, `pictures` and `books` (subfolders too; the French, Dutch,
+  German and Spanish names work as well). Music and videos play with mpv on top of the shelf,
+  driven by the pad: A pauses, left and right seek 10 s (L2 / R2 a minute), L and R change track,
+  up and down set the volume, X cycles subtitles, Y the audio track, B or START leaves. Music plays
+  the whole folder from the chosen track and loops; a video resumes where it was left. Pictures
+  show behind the shelf with next and previous. Text and PDF books open in the manual reader.
+- **Files.** MENU → Files browses the games cards: folders first, sizes, `..`, a new folder from the
+  keyboard. On a file or folder: open, move to another folder of its card (across cards a file is
+  copied then removed), or delete after a confirmation. Only empty folders can be deleted, and the
+  backend refuses any path outside the cards.
+- **Languages.** MENU → Language cycles English, Français, Nederlands, Deutsch, Español. The
+  menus, notes, titles and messages are translated as they are drawn (`shelf/src/lang.rs`); a
+  text without a translation stays in English, so a new feature never shows a blank.
+- **The systems.** The home computers and classic consoles the stock firmware has (MSX, Amiga,
+  C64, ZX Spectrum, DOS, Saturn, ColecoVision, Intellivision, Vectrex, Pokémon Mini, Game & Watch,
+  Odyssey², Atari 5200 and 8-bit, Channel F, Supervision) come as libretro cores, see the table
+  above.
+
+What the stock firmware has that we do not: nothing we know of. What we have that it does not:
+the 3D shelf, our own cores with the recompiler, link cables and online play, achievements,
+cheats, the manual reader, save sync, PortMaster, the update from a card, and the Android app.
+
 ## The same shelf as an Android app
 
 `android/` wraps this branch's backend (built for arm64 Android as `libcartridge.so`) and web shelf
