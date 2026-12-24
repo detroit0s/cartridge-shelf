@@ -54,7 +54,7 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
-    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>,
     bt_cache: Value, upload_open: Option<Instant>,
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
@@ -132,7 +132,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -240,7 +240,13 @@ fn sdl_pad_btn(b: u8) -> Option<Btn> {
 impl App {
     /// The games on the shelf: all of them, or those of the console picked in the row.
     fn view(&self) -> Vec<Game> {
-        match &self.filter { Some(sys) => self.lib.games.iter().filter(|g| g.system == *sys).cloned().collect(), None => self.lib.games.clone() }
+        let mut v: Vec<Game> = match &self.filter {
+            Some(f) if f == "__fav" => self.lib.games.iter().filter(|g| g.favorite).cloned().collect(),
+            Some(sys) => self.lib.games.iter().filter(|g| g.system == *sys).cloned().collect(),
+            None => self.lib.games.clone(),
+        };
+        if let Some(q) = &self.search { let q = q.to_lowercase(); v.retain(|g| g.name.to_lowercase().contains(&q)); }
+        v
     }
     fn sel(&self) -> usize { self.lib.settings["__sel"].as_u64().unwrap_or(0) as usize }
     fn set_sel(&mut self, i: usize) { let n = self.view().len(); self.lib.settings["__sel"] = json!(i.min(n.saturating_sub(1))); }
@@ -657,6 +663,20 @@ impl App {
                 self.call("ports-install", json!({ "name": name }), Then::PortsStatus, Some("Starting the download"));
                 self.port_installing = Some(Instant::now());
             }
+            Act::Favorite => { if let Some(g) = self.game() { self.menu = None; self.call("update", json!({ "id": g.id, "favorite": !g.favorite }), Then::Library(Some(g.id.clone())), None); self.toast(if g.favorite { "Taken out of the favourites" } else { "Added to the favourites" }, false); } }
+            Act::SearchKey => {
+                self.menu = None;
+                let cur = self.search.clone().unwrap_or_default();
+                self.keyboard = Some(Keyboard { title: "SEARCH GAMES (EMPTY CLEARS)".into(), value: cur, x: 0, y: 1, sym: false, shift: false, min: 0,
+                    then: Box::new(|v| Act::SearchDone(v.filter(|q| !q.trim().is_empty()))) });
+            }
+            Act::SearchDone(q) => {
+                self.search = q.map(|q| q.trim().to_string());
+                self.set_sel(0);
+                let n = self.view().len();
+                let t = match &self.search { Some(q) => format!("{n} {} for \"{q}\"", if n == 1 { "game" } else { "games" }), None => "Search cleared".to_string() };
+                self.toast(&t, false);
+            }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {
                 self.menu = None;
@@ -730,6 +750,7 @@ impl App {
         let shelves = [("wood", "Dark wood"), ("oak", "Light oak"), ("metal", "Brushed metal"), ("black", "Black"), ("holiday", "Holiday red")];
         let shelf = shelves.iter().find(|(k, _)| Some(*k) == s["shelf"].as_str()).map(|x| x.1).unwrap_or("Dark wood");
         let mut items = vec![
+            noted("Search", match &self.search { Some(q) => q.as_str(), None => "find a game by name" }, Act::SearchKey),
             item("Look for new games", Act::Rescan),
             noted("Sort", sort, Act::Setting("sort")),
             noted("Sound", if s["sound"].as_bool() == Some(false) { "OFF" } else { "ON" }, Act::Setting("sound")),
@@ -769,6 +790,7 @@ impl App {
         }
         // our cores decode cheats for these; a libretro core decodes its own, so every native system but DS and ports
         if native && !matches!(g.system.as_str(), "nds" | "ports") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
+        items.push(noted(if g.favorite { "Remove from favourites" } else { "Add to favourites" }, "★", Act::Favorite));
         if self.has_manual { items.push(noted("Manual", "read it here", Act::Manual(0))); }
         if self.n_shots > 0 { items.push(noted("Screenshots", &self.n_shots.to_string(), Act::Shots(0))); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
@@ -1069,7 +1091,11 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         let w1 = pix.width("CARTRIDGE ", 11);
         pix.draw(r, &ui.proj, "SHELF", 20.0 + w1, 16.0, 11, rgba(0xff4f7b, 1.0));
         pix.draw(r, &ui.proj, "SHELF", 18.0 + w1, 14.0, 11, rgba(ACCENT, 1.0));
-        let count = match &self.filter { Some(sys) => format!("{} · {}", self.view().len(), system_name(sys)), None => format!("{} games", self.lib.games.len()) };
+        let count = match (&self.search, &self.filter) {
+            (Some(q), _) => format!("{} · \"{}\"", self.view().len(), q),
+            (None, Some(sys)) => format!("{} · {}", self.view().len(), system_name(sys)),
+            (None, None) => format!("{} games", self.lib.games.len()),
+        };
         term.draw(r, &ui.proj, &count, 30.0 + w1 + pix.width("SHELF", 11), 11.0, 18, rgba(DIM, 1.0));
         if let Some(p) = self.hw["battery"]["percent"].as_i64() {
             let charging = self.hw["battery"]["charging"].as_bool() == Some(true);

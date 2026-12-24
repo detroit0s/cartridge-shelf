@@ -1750,6 +1750,9 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 if let Some(c) = body.get("color") {
                     g["color"] = c.clone();
                 }
+                if let Some(f) = body.get("favorite").and_then(|v| v.as_bool()) {
+                    g["favorite"] = json!(f);
+                }
             }
             st.sgdb_cache.retain(|k, _| !k.starts_with(&format!("{}|", id)));
             write_json(&st.paths.lib, &st.lib);

@@ -1183,6 +1183,7 @@ import { createGfx } from './gfx.js';
         { label: 'Browse backgrounds…', note: sgdb ? 'SteamGridDB' : 'set up', act: () => openGallery(g, 'heroes') },
         !CONSOLE && { label: 'Cover from file…', act: () => run('set-cover', { id: g.id }, 'Pick an image in the window that just opened') },
         { label: 'Cartridge color…', act: () => colorMenu(g) },
+        { label: g.favorite ? 'Remove from favourites' : 'Add to favourites', note: '★', act: () => run('update', { id: g.id, favorite: !g.favorite }, 'Saving') },
         { label: 'Rename…', act: async () => {
             const v = await askText('RENAME', g.name);
             if (v && v.trim() && v.trim() !== g.name) run('update', { id: g.id, name: v.trim() }, 'Saving');

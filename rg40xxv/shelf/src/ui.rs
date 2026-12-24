@@ -13,7 +13,7 @@ pub const PANEL: u32 = 0x15132a; pub const EDGE: u32 = 0x3b3566;
 
 #[derive(Clone, Debug)]
 pub enum Act {
-    Close, Nop, MainMenu(usize), CartMenu, Play { fresh: bool }, Rescan, Setting(&'static str), Theme, Sort, Filter,
+    Close, Nop, MainMenu(usize), CartMenu, Play { fresh: bool }, Rescan, Setting(&'static str), Theme, Sort, Filter, Favorite, SearchKey, SearchDone(Option<String>),
     Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
     Sgdb, SgdbKey(String),

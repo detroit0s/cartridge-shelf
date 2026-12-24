@@ -295,6 +295,7 @@ impl Scene {
         let order = ["nes", "snes", "md", "n64", "gb", "gbc", "gba", "nds", "3ds", "gc", "wii", "wiiu", "psx", "ps2", "sms", "gg", "segacd", "32x", "pce", "pcecd", "neogeo", "arcade", "ngp", "ws", "vb", "a26", "a78", "lynx", "dc", "psp", "pc"];
         let mut systems: Vec<String> = order.iter().filter(|s| all_games.iter().any(|g| g.system == **s)).map(|s| s.to_string()).collect();
         for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
+        if all_games.iter().any(|g| g.favorite) { systems.insert(0, "__fav".to_string()); }   // the favourites come first
         if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len()); }
         if let Some((_, pi)) = self.play_anim {
             if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k + 1; }

@@ -11,6 +11,7 @@ pub struct Game {
     pub id: String, pub name: String, pub system: String, pub path: String,
     pub cover: Option<String>, pub hero: Option<String>, pub color: Option<String>,
     pub last_played: Option<String>, pub plays: i64, pub playtime: i64,
+    pub favorite: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -63,6 +64,7 @@ pub fn parse_library(v: &Value) -> Library {
         id: s(g, "id").unwrap_or_default(), name: s(g, "name").unwrap_or_default(), system: s(g, "system").unwrap_or_else(|| "pc".into()),
         path: s(g, "path").unwrap_or_default(), cover: s(g, "cover").filter(|c| !c.is_empty()), hero: s(g, "hero").filter(|c| !c.is_empty()), color: s(g, "color").filter(|c| !c.is_empty()),
         last_played: s(g, "lastPlayed"), plays: g["plays"].as_i64().unwrap_or(0), playtime: g["playtime"].as_i64().unwrap_or(0),
+        favorite: g["favorite"].as_bool().unwrap_or(false),
     }).collect();
     let settings = v["library"]["settings"].clone();
     match settings["sort"].as_str().unwrap_or("az") {
@@ -92,7 +94,7 @@ pub fn system_name(k: &str) -> &'static str {
         "a26" => "Atari 2600", "a78" => "Atari 7800", "lynx" => "Atari Lynx", "dc" => "Dreamcast",
         "msx" => "MSX", "amiga" => "Amiga", "c64" => "Commodore 64", "zx" => "ZX Spectrum", "dos" => "DOS", "saturn" => "Sega Saturn",
         "coleco" => "ColecoVision", "intv" => "Intellivision", "vectrex" => "Vectrex", "pokemini" => "Pokémon Mini", "gw" => "Game & Watch", "o2" => "Odyssey²",
-        "a5200" => "Atari 5200", "a800" => "Atari 8-bit", "channelf" => "Channel F", "supervision" => "Supervision", _ => "Game",
+        "a5200" => "Atari 5200", "a800" => "Atari 8-bit", "channelf" => "Channel F", "supervision" => "Supervision", "__fav" => "Favourites", _ => "Game",
     }
 }
 
