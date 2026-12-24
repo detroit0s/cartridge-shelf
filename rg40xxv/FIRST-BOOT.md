@@ -5,7 +5,7 @@ the hardware, so this is the order to try things in and what to look at when one
 
 ## Before it arrives
 
-1. Image: `D:\claude_projectes\rg40xxv-image\cartridge-shelf-rg40xxv.img.xz` (build 20261224-fdcaff5 from the release, the latest green CI
+1. Image: `D:\claude_projectes\rg40xxv-image\cartridge-shelf-rg40xxv.img.xz` (build 20261224-5451bd3 from the release, the latest green CI
    build of `rg40xxv-os`; `cartridge-update\VERSION` next to it says which).
 2. Flash it to the **system card** with Raspberry Pi Imager (Use custom) or balenaEtcher. A 16 GB or
    larger card; the stock card can be reused once its stock firmware is backed up, but a second card
@@ -20,7 +20,9 @@ the hardware, so this is the order to try things in and what to look at when one
    same build at its root, to test the card update later. The 32 GB card was flashed on 24 Dec at 19:33
    with image 9b50e8b and the GAMES partition; the system update of build fdcaff5 (the one that mounts
    GAMES on the console) is in `CARTRIDGE\update` on the card (SYSTEM, SYSTEM.md5, VERSION, checksum verified) and installs at the
-   first start; 1593 games (4.1 GB) were copied to GAMES from `D:\roms`.
+   first start; 1593 games (4.1 GB) were copied to GAMES from `D:\roms`. Build 5451bd3 (favourites, search,
+   media, files, languages) came after the card was ejected: copy its `cartridge-update\` over `CARTRIDGE\update`
+   when the card is back in the PC, or install it later from the console (System update).
 
 ## The first ten minutes
 
