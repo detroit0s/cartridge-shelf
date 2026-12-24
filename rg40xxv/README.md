@@ -325,10 +325,29 @@ text there. Save states, rewind, cheats (raw `4000-7FFF`), RetroAchievements (id
 `$0000`), online play and the phone come with it; about 48x real speed on a desktop core. Not
 there yet: the system font, the link cable between two consoles, the power button and sleep.
 
+## Our WonderSwan core
+
+`cores/src/ws/`: the V30MZ (`v30mz.rs`: the 8086 set with the 80186 additions, segment and repeat
+prefixes, the V30MZ's own cycle counts; unit tests for arithmetic, DAA, multiply and divide, memory
+forms, strings, the stack, port I/O, interrupts and the divide-by-zero trap), the display
+(`gfx.rs`: 224 x 144, two layers of 32 x 32 tiles in the 2bpp, 4bpp planar and 4bpp packed
+formats, 128 sprites with the priority bit against the second layer, the second layer's window and
+the sprite window, mono palettes through the shade pool and colour palettes from RAM, the sprite
+table latched at line 142 as the hardware does, the line compare and vertical blank), the sound
+(`sound.rs`: four wave channels from RAM with left / right volumes, the voice, sweep and noise
+modes, the hypervoice sample port), the general and sound DMA, the two timers, the interrupt
+controller with its priorities and acknowledge, the keypad rows, the real-time clock, the internal
+EEPROM with an owner's name, the ROM banks and the save as the footer says (SRAM of 8 KB to 512 KB
+or an EEPROM of 128 B to 2 KB). The boot ROM is not needed: the reset writes the ports it leaves
+behind. Games flagged vertical in the footer come out turned (144 x 224) with the pad turned to
+match. Save states, rewind, cheats (raw `0000-FFFF`), RetroAchievements (id 53, RAM at `$0000`),
+online play and the phone come with it. Not there yet: the link cable, the mono console's own
+screen colour (every game runs as on a Color), the 60 Hz pacing option (the WonderSwan runs at 75 Hz).
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine and Neo Geo Pocket. For the rest the native
+Gear, PC Engine, Neo Geo Pocket and WonderSwan. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -342,7 +361,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 |---|---|---|
 | Super NES (`snes`: .sfc .smc) | snes9x | Debian package |
 | Mega Drive (`md`: .md .gen), Master System (`sms`), Game Gear (`gg`), Sega CD (`segacd`: .cue .chd) | genesis_plus_gx | Debian package |
-| WonderSwan (`ws`: .ws .wsc), Virtual Boy (`vb`: .vb) | beetle wswan / vb | Debian packages |
+| Virtual Boy (`vb`: .vb); WonderSwan (`ws`: .ws .wsc) runs on our own core | beetle vb (beetle wswan stays as a fallback) | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
 | Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx); Neo Geo Pocket (`ngp`: .ngp .ngc) runs on our own core | stella2014, prosystem, handy (beetle ngp stays built as a fallback) | Libretro cores workflow |

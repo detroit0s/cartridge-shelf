@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -170,5 +170,26 @@ pub fn ngp() -> Vec<u8> {
     ];
     rom[0x40..0x40 + code.len()].copy_from_slice(&code);
     rom[0x52] = 0x68; rom[0x53] = 0xF6;                             // JR loop
+    rom
+}
+
+/// WonderSwan Color: a cartridge whose program sets the background colour to red (both layers
+/// off) and then copies the line counter into a scroll register for ever.
+pub fn ws() -> Vec<u8> {
+    let mut rom = vec![0xFFu8; 0x10000];
+    let code: [u8; 24] = [
+        0xB0, 0xE0, 0xE6, 0x60,             // MOV AL,0E0h ; OUT 60h,AL     colour mode (4bpp packed)
+        0xB0, 0x00, 0xE6, 0x00,             // MOV AL,0 ; OUT 0,AL          both layers and sprites off
+        0xB0, 0x00, 0xE6, 0x01,             // MOV AL,0 ; OUT 1,AL          background = palette 0 colour 0
+        0x31, 0xC0, 0x8E, 0xD8,             // XOR AX,AX ; MOV DS,AX
+        0xC7, 0x06, 0x00, 0xFE, 0x00, 0x0F, // MOV WORD [0FE00h],0F00h       red
+        0xE4, 0x02,                         // loop: IN AL,2
+    ];
+    rom[0x0000..0x0018].copy_from_slice(&code);
+    rom[0x0018..0x001C].copy_from_slice(&[0xE6, 0x10, 0xEB, 0xFA]);      // OUT 10h,AL ; JMP loop
+    // the reset vector: JMP FAR 2000:0000 (bank 2 of the window = this ROM at linear 0x20000)
+    rom[0xFFF0..0xFFF5].copy_from_slice(&[0xEA, 0x00, 0x00, 0x00, 0x20]);
+    // footer: save type none, flags horizontal
+    rom[0xFFF6..0x10000].copy_from_slice(&[0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
     rom
 }

@@ -9,7 +9,7 @@ const ROM_URL = q.get('rom');
 const GAME_ID = q.get('id');
 const TOKEN = q.get('token');
 const NAME = q.get('name') || 'game';
-const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, sms: 5, gg: 6, pce: 7, ngp: 8 }[SYSTEM];
+const CORE_ID = { gb: 1, gbc: 1, nes: 2, gba: 3, nds: 4, sms: 5, gg: 6, pce: 7, ngp: 8, ws: 9 }[SYSTEM];
 const DS = SYSTEM === 'nds';
 const ON_CONSOLE = (() => { try { return !!parent.__console; } catch { return false; } })(); // Raspberry Pi build
 // console simulator: run this many times slower, like a Raspberry Pi CM5 would (0 = full speed)
@@ -305,7 +305,7 @@ async function screenshot() {
 }
 
 // ---------------------------------------------------------------- cheats (the shelf's list, applied by the core)
-const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba', 'sms', 'gg', 'pce', 'ngp'];
+const CHEAT_SYSTEMS = ['gb', 'gbc', 'nes', 'gba', 'sms', 'gg', 'pce', 'ngp', 'ws'];
 let cheats = [];                 // [{ on, name, code }] as the shelf keeps them
 let cheatsOn = false;
 function applyCheats() {

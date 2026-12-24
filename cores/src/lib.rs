@@ -33,6 +33,7 @@ pub mod ngp;
 pub mod nes_apu;
 pub mod pce;
 pub mod sms;
+pub mod ws;
 pub mod state;
 pub mod cheat;
 pub mod patch;
@@ -131,6 +132,7 @@ pub fn create(system: &str, rom: Vec<u8>) -> Option<Box<dyn Core>> {
         "gg" => Some(Box::new(sms::Sms::new(rom, true))),
         "pce" => Some(Box::new(pce::Pce::new(rom))),
         "ngp" | "ngpc" => Some(Box::new(ngp::Ngp::new(rom))),
+        "ws" | "wsc" => Some(Box::new(ws::Ws::new(rom))),
         _ => None,
     }
 }
@@ -166,11 +168,11 @@ mod wasm {
         unsafe { drop(Vec::from_raw_parts(ptr, len, len)) };
     }
 
-    /// system: 1 = gb/gbc, 2 = nes, 3 = gba, 4 = nds, 5 = sms, 6 = gg, 7 = pce, 8 = ngp. Returns 1 on success.
+    /// system: 1 = gb/gbc, 2 = nes, 3 = gba, 4 = nds, 5 = sms, 6 = gg, 7 = pce, 8 = ngp, 9 = ws. Returns 1 on success.
     #[no_mangle]
     pub extern "C" fn load(system: u32, ptr: *mut u8, len: usize) -> u32 {
         let rom = unsafe { Vec::from_raw_parts(ptr, len, len) };
-        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "sms", 6 => "gg", 7 => "pce", 8 => "ngp", _ => "" };
+        let name = match system { 1 => "gb", 2 => "nes", 3 => "gba", 4 => "nds", 5 => "sms", 6 => "gg", 7 => "pce", 8 => "ngp", 9 => "ws", _ => "" };
         SYSTEM.with(|s| *s.borrow_mut() = name.into());
         CHEATS.with(|c| *c.borrow_mut() = None);
         let core = create(name, rom);
