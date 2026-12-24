@@ -128,3 +128,19 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("a26", samples::a26());
 }
+
+/// Atari 7800: the sample shows an empty display over background colour $44; every pixel of the
+/// 320 x 224 picture must be that colour, states exact.
+#[test] fn a78() {
+    let mut core = create("a78", samples::a78()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (320, 224));
+    let rgb = retro_cores::a78::maria::PALETTE[0x44];
+    let want = [(rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8, 255];
+    let fb = core.framebuffer();
+    let ok = fb.chunks_exact(4).filter(|p| p == &&want[..]).count();
+    assert_eq!(ok, 320 * 224, "the screen is not colour $44: {ok} of {} pixels; {}", 320 * 224, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("a78", samples::a78());
+}

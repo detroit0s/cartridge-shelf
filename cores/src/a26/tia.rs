@@ -237,6 +237,8 @@ impl Tia {
     }
 
     // ---- sound (the polynomial counters of the TIA, one step per audio clock)
+    /// The two channels' current levels added (0-30).
+    pub fn sound_level(&self) -> u8 { self.outvol[0] + self.outvol[1] }
     fn sound_reset(&mut self, c: usize) {
         let mode = self.audc[c];
         if mode == 0 || mode == 0xB { self.div_cnt[c] = 0; self.outvol[c] = self.audv[c]; }
@@ -245,7 +247,8 @@ impl Tia {
             if self.div_cnt[c] == 0 || self.div_cnt[c] as u16 > max { self.div_cnt[c] = max as u8; }
         }
     }
-    fn sound_step(&mut self) {
+    /// One audio clock (31.4 kHz) of the two channels.
+    pub fn sound_step(&mut self) {
         for c in 0..2 {
             let mode = self.audc[c];
             if mode == 0 || mode == 0xB { self.outvol[c] = self.audv[c]; continue; }

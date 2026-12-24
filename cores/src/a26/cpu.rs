@@ -33,6 +33,14 @@ const CYCLES: [u8; 256] = [
 impl Cpu {
     pub fn new() -> Cpu { Cpu { a: 0, x: 0, y: 0, s: 0xFD, pc: 0, p: 0x24 } }
     pub fn reset<M: Bus>(&mut self, bus: &mut M) { self.s = 0xFD; self.p = 0x24; self.pc = bus.read(0xFFFC) as u16 | (bus.read(0xFFFD) as u16) << 8; }
+    /// A non-maskable interrupt (the 7800's display list interrupt): 7 cycles.
+    pub fn nmi<M: Bus>(&mut self, bus: &mut M) -> u32 {
+        self.push(bus, (self.pc >> 8) as u8); self.push(bus, self.pc as u8); self.push(bus, (self.p & !B) | 0x20);
+        self.p |= I;
+        self.pc = bus.read(0xFFFA) as u16 | (bus.read(0xFFFB) as u16) << 8;
+        bus.elapse(7);
+        7
+    }
 
     #[inline(always)] fn nz(&mut self, v: u8) -> u8 { self.p = (self.p & !(N | Z)) | (v & N) | if v == 0 { Z } else { 0 }; v }
     #[inline(always)] fn flag(&self, f: u8) -> bool { self.p & f != 0 }

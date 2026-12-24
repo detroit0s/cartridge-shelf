@@ -385,10 +385,29 @@ and the phone come with it; about 16x real speed on a desktop core (every colour
 emulated). Not there yet: paddles, the keypad, the FE / DPC / E7 mappers, PAL colours, the late
 HMOVE quirks that a few games exploit.
 
+## Our Atari 7800 core
+
+`cores/src/a78/`: the 2600's 6502 (with a non-maskable interrupt added for the display list
+interrupt) at 1.79 MHz, MARIA (`maria.rs`: the display list list walked zone by zone with the
+offset, DLI and holey-DMA flags; each zone's display list with its 4-byte headers and the 5-byte
+ones for the write mode and the indirect character mode with one or two bytes per character; the
+160-cell line turned into 320 pixels by the four read modes through eight palettes of three
+colours plus the background; kangaroo mode; the cycles the fetches steal from the CPU; the
+display list interrupt; the 256-colour palette), the TIA for the two sound channels and the
+buttons, the RIOT for the timer, the joystick and the console switches (START is Pause, SELECT is
+Select, both together are Reset; the one- and two-button modes the game selects), 4 KB of RAM
+with its zero-page and stack shadows, and the cartridge as the .a78 header says: plain, SuperGame
+banking with its RAM, extra-ROM and large variants, Absolute, Activision, and a POKEY at any of
+its four addresses (`pokey.rs`: four channels off the 64 kHz, 15 kHz or 1.79 MHz clocks, 16-bit
+pairs, pure tones and the 4 / 5 / 9 / 17-bit noises). No BIOS: the cartridge is mapped at reset.
+320 x 224 of the 262 lines. Save states, rewind, cheats (raw `1800-27FF`), RetroAchievements
+(id 51), online play and the phone come with it; very fast (only the lines' fetches cost). Not
+there yet: the high-score cartridge, the light gun, the SOUPER mapper, PAL timing.
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy and Atari 2600. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600 and Atari 7800. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -405,7 +424,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
-| Atari 7800 (`a78`), Lynx (`lynx`: .lnx); Atari 2600 (`a26`) and Neo Geo Pocket (`ngp`: .ngp .ngc) run on our own cores | prosystem, handy (stella2014 and beetle ngp stay built as fallbacks) | Libretro cores workflow |
+| Lynx (`lynx`: .lnx); Atari 2600 (`a26`), 7800 (`a78`) and Neo Geo Pocket (`ngp`: .ngp .ngc) run on our own cores | handy (stella2014, prosystem and beetle ngp stay built as fallbacks) | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
 | PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |

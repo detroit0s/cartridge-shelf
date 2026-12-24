@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -254,5 +254,28 @@ pub fn a26() -> Vec<u8> {
     rom[code.len()..code.len() + tail.len()].copy_from_slice(&tail);
     // the loop above: 3 WSYNC lines per inner pass, $80 counts the passes from $56 = 86: 258 lines, plus the 3 of VSYNC: 261
     rom[0xFFC] = 0x00; rom[0xFFD] = 0xF0; rom[0xFFE] = 0x00; rom[0xFFF] = 0xF0;
+    rom
+}
+
+/// Atari 7800: a plain 16 KB cartridge that builds an empty display list list in RAM, sets the
+/// background colour to $44, turns MARIA's DMA on and loops; the picture must be that colour.
+pub fn a78() -> Vec<u8> {
+    let mut rom = vec![0u8; 0x4000];
+    let code: [u8; 55] = [
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A,                      // SEI ; CLD ; LDX #$FF ; TXS
+        0xA9, 0x44, 0x85, 0x20,                            // LDA #$44 ; STA BACKGRND
+        0xA2, 0x00,                                        // LDX #0
+        0xA9, 0x0F, 0x9D, 0x00, 0x18,                      // loop: LDA #$0F ; STA $1800,X   (16-line zone, no DLI)
+        0xA9, 0x19, 0x9D, 0x01, 0x18,                      // LDA #$19 ; STA $1801,X         (DL at $1900)
+        0xA9, 0x00, 0x9D, 0x02, 0x18,                      // LDA #0 ; STA $1802,X
+        0xE8, 0xE8, 0xE8, 0xE0, 0x30, 0xD0, 0xEA,          // INX x3 ; CPX #48 ; BNE loop    (16 zones)
+        0x8D, 0x00, 0x19, 0x8D, 0x01, 0x19,                // STA $1900 ; STA $1901          (an empty display list)
+        0xA9, 0x18, 0x85, 0x2C, 0xA9, 0x00, 0x85, 0x30,    // DPPH = $18 ; DPPL = 0
+        0xA9, 0x40, 0x85, 0x3C,                            // CTRL = $40: DMA on, 160 mode
+        0x4C, 0x33, 0xC0,                                  // forever: JMP forever
+        0x40,                                              // RTI (the NMI / IRQ target)
+    ];
+    rom[..code.len()].copy_from_slice(&code);
+    rom[0x3FFA] = 0x36; rom[0x3FFB] = 0xC0; rom[0x3FFC] = 0x00; rom[0x3FFD] = 0xC0; rom[0x3FFE] = 0x36; rom[0x3FFF] = 0xC0;   // a 16 KB cartridge sits at $C000
     rom
 }

@@ -13,6 +13,7 @@ Cartridge Shelf's own emulators, written from scratch in Rust:
 | `src/ws/` | WonderSwan / Color (V30MZ with the 80186 additions, two tile layers and 128 sprites with windows in 2bpp / 4bpp planar / packed, four wave channels with voice, sweep and noise, sound and general DMA, timers, keypad, RTC, internal EEPROM, SRAM or EEPROM saves from the footer, vertical games turned) |
 | `src/vb/` | Virtual Boy (V810 with bit strings and floats, the VIP with its 32 worlds in normal / H-bias / affine / object modes and the frame timing, the VSU's five waves and noise with envelopes and sweep, timer, pad serial read, 64 KB save RAM; the left eye shown in red) |
 | `src/a26/` | Atari 2600 (6507 with exact cycles and the undocumented opcodes, the TIA drawn clock by clock: playfield, players, missiles, ball, collisions, HMOVE, the two sound channels; the RIOT timer and switches; F8 / F6 / F4 / FA / E0 / 3F bank switching and Superchip RAM) |
+| `src/a78/` | Atari 7800 (the 2600's 6502 and TIA sound, MARIA with its display list lists, display lists, write and indirect modes, holey DMA, the four read modes and cycle stealing, the display list interrupt; the RIOT; .a78 header cartridge types: SuperGame and its RAM / ROM / large variants, Absolute, Activision; a POKEY) |
 
 ## Build for the launcher
 
