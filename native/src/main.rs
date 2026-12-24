@@ -953,6 +953,11 @@ fn media_allowed(p: &Path) -> bool {
     let Ok(real) = p.canonicalize() else { return false };
     media_roots().iter().any(|r| r.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false)) && p.is_file()
 }
+/// Anything on the games cards (files and folders) is the file manager's; nothing outside.
+fn files_allowed(p: &Path) -> bool {
+    let Ok(real) = p.canonicalize() else { return false };
+    media_roots().iter().any(|r| r.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false))
+}
 fn hex_enc(s: &str) -> String { s.bytes().map(|b| format!("{b:02x}")).collect() }
 fn hex_dec(h: &str) -> Option<String> {
     if h.len() % 2 != 0 { return None; }
@@ -1910,7 +1915,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean", "theme", "shelf", "achievements", "piSpeed"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "shelf", "achievements", "piSpeed", "lang"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
@@ -2005,6 +2010,59 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
             let n = body.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
             manual::page_file(&p, &st.paths.data.join("manuals"), n)
+        }
+        // the file manager: the games cards (and ~/roms), folders first; moves within a card, deletes files and empty folders
+        "files-list" => {
+            let path = s(body, "path");
+            let mut items: Vec<Value> = vec![];
+            if path.is_empty() {
+                for r in media_roots() { if r.is_dir() { items.push(json!({ "name": r.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| r.to_string_lossy().to_string()), "path": r.to_string_lossy(), "dir": true, "size": 0, "root": true })); } }
+                return Ok(json!({ "path": "", "parent": Value::Null, "items": items }));
+            }
+            let p = PathBuf::from(&path);
+            if !files_allowed(&p) || !p.is_dir() { return Err("That folder is not on a games card.".into()); }
+            for e in fs::read_dir(&p).map_err(|e| e.to_string())?.flatten() {
+                let q = e.path(); let dir = q.is_dir();
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') || name == "System Volume Information" { continue; }
+                items.push(json!({ "name": name, "path": q.to_string_lossy(), "dir": dir, "size": if dir { 0 } else { e.metadata().map(|m| m.len()).unwrap_or(0) } }));
+            }
+            items.sort_by(|a, b| b["dir"].as_bool().cmp(&a["dir"].as_bool()).then(a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase())));
+            let parent = if media_roots().iter().any(|r| r.canonicalize().ok() == p.canonicalize().ok()) { Value::Null } else { json!(p.parent().map(|x| x.to_string_lossy().to_string()).unwrap_or_default()) };
+            Ok(json!({ "path": path, "parent": parent, "items": items }))
+        }
+        "file-dests" => {
+            // the folders at the root of the card the file is on
+            let p = PathBuf::from(s(body, "path"));
+            let root = media_roots().into_iter().find(|r| p.canonicalize().ok().map(|c| r.canonicalize().map(|r| c.starts_with(r)).unwrap_or(false)).unwrap_or(false)).ok_or("That file is not on a games card.")?;
+            let mut dirs: Vec<Value> = fs::read_dir(&root).map_err(|e| e.to_string())?.flatten().filter(|e| e.path().is_dir()).map(|e| json!({ "name": e.file_name().to_string_lossy(), "path": e.path().to_string_lossy() })).collect();
+            dirs.sort_by(|a, b| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase()));
+            dirs.insert(0, json!({ "name": format!("{} (the card's root)", root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()), "path": root.to_string_lossy() }));
+            Ok(json!({ "dests": dirs }))
+        }
+        "file-move" => {
+            let (p, to) = (PathBuf::from(s(body, "path")), PathBuf::from(s(body, "to")));
+            if !files_allowed(&p) || !files_allowed(&to) || !to.is_dir() { return Err("Only within the games cards.".into()); }
+            let dest = to.join(p.file_name().ok_or("no name")?);
+            if dest.exists() { return Err("There is already a file of that name there.".into()); }
+            if fs::rename(&p, &dest).is_err() {
+                // another card: copy, then remove
+                if p.is_dir() { return Err("A folder can only move within its own card.".into()); }
+                fs::copy(&p, &dest).map_err(|e| e.to_string())?; fs::remove_file(&p).map_err(|e| e.to_string())?;
+            }
+            Ok(json!({ "ok": true }))
+        }
+        "file-delete" => {
+            let p = PathBuf::from(s(body, "path"));
+            if !files_allowed(&p) { return Err("Only files on the games cards.".into()); }
+            if p.is_dir() { fs::remove_dir(&p).map_err(|_| "Only empty folders can be deleted here.".to_string())?; } else { fs::remove_file(&p).map_err(|e| e.to_string())?; }
+            Ok(json!({ "ok": true }))
+        }
+        "file-mkdir" => {
+            let (p, name) = (PathBuf::from(s(body, "path")), s(body, "name"));
+            if !files_allowed(&p) || name.trim().is_empty() || name.contains(['/', '\\']) { return Err("Only on the games cards, with a plain name.".into()); }
+            fs::create_dir(p.join(name.trim())).map_err(|e| e.to_string())?;
+            Ok(json!({ "ok": true }))
         }
         "manual" => {
             let rom = s(find_game(&mut st.lib, &id)?, "path");

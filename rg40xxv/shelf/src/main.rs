@@ -35,7 +35,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String) }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String) }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -54,7 +54,7 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
-    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value, files: Value,
     bt_cache: Value, upload_open: Option<Instant>,
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
@@ -132,7 +132,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, media: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -354,6 +354,9 @@ impl App {
             Then::MediaList(kind, sel) => { self.media = v; self.menu = Some(self.media_list_menu(kind, sel)); }
             Then::MediaPic(i) => { self.preview = v["file"].as_str().map(String::from); self.menu = Some(self.picture_menu(i)); }
             Then::Read(path) => { self.menu = Some(self.book_menu(&v, &path)); }
+            Then::Files(path, sel) => { self.files = v; self.menu = Some(self.files_menu(&path, sel)); }
+            Then::FileDests(path) => { self.menu = Some(self.file_move_menu(&path, &v)); }
+            Then::FileDone(dir) => { self.toast("Done", false); self.act(Act::Files(dir, 0)); }
             Then::Shots(sel) => {
                 if v["library"].is_object() { self.finish(Then::Library(None), v.clone()); self.toast("Screenshot set as the cover", false); self.act(Act::CartMenu); return; }
                 self.shots = v; self.menu = Some(self.shots_menu(sel));
@@ -681,6 +684,17 @@ impl App {
                 self.toast(&t, false);
             }
             Act::Media => { self.preview = None; self.menu = Some(self.media_menu()); }
+            Act::Files(path, sel) => { self.call("files-list", json!({ "path": path }), Then::Files(path, sel), None); }
+            Act::FileMenu(path, dir) => { self.menu = Some(self.file_menu(&path, dir)); }
+            Act::FileMoveList(path) => { self.call("file-dests", json!({ "path": path }), Then::FileDests(path), None); }
+            Act::FileMoveTo(path, to) => { let dir = self.files["path"].as_str().unwrap_or("").to_string(); self.call("file-move", json!({ "path": path, "to": to }), Then::FileDone(dir), Some("Moving")); }
+            Act::FileDelete(path) => { let dir = self.files["path"].as_str().unwrap_or("").to_string(); self.call("file-delete", json!({ "path": path }), Then::FileDone(dir), Some("Deleting")); }
+            Act::FileMkdir(dir) => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "NEW FOLDER".into(), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 1,
+                    then: Box::new(move |v| Act::FileMkdirDone(dir.clone(), v)) });
+            }
+            Act::FileMkdirDone(dir, name) => { match name { Some(n) => self.call("file-mkdir", json!({ "path": dir, "name": n }), Then::FileDone(dir), None), None => self.act(Act::Files(dir, 0)) } }
             Act::MediaList(kind, sel) => { self.preview = None; self.call("media-list", json!({ "kind": kind }), Then::MediaList(kind, sel), Some("Looking on the cards")); }
             Act::MediaPlay(path, kind) => { self.menu = None; self.call("media-play", json!({ "path": path, "kind": kind }), Then::Launch, Some("Starting")); }
             Act::MediaPic(i) => { let items: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default(); if let Some(p) = items.get(i).and_then(|p| p["path"].as_str()) { self.call("media-pic", json!({ "path": p }), Then::MediaPic(i), None); } }
@@ -778,6 +792,7 @@ impl App {
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
         items.push(noted("Media", "music, videos, pictures, books", Act::Media));
+        items.push(noted("Files", "browse the cards", Act::Files(String::new(), 0)));
         items.push(noted("Sync saves", "with the PC or another console", Act::Sync));
         let (have, all) = self.achievements();
         items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
@@ -924,6 +939,41 @@ impl App {
         items.push(item("Close", Act::MediaList("books", 0)));
         let name = v["file"].as_str().unwrap_or("").to_uppercase();
         Menu::new(&format!("{name} · PAGE {}/{pages}", page + 1), items).text(v["text"].as_str().unwrap_or("")).cancel(Act::MediaList("books", 0))
+    }
+
+    // ---------------------------------------------------------------- files
+    fn files_menu(&self, path: &str, sel: usize) -> Menu {
+        let list: Vec<Value> = self.files["items"].as_array().cloned().unwrap_or_default();
+        let mut items: Vec<Item> = vec![];
+        if let Some(parent) = self.files["parent"].as_str() { items.push(noted("..", "up", Act::Files(parent.to_string(), 0))); }
+        for f in &list {
+            let (name, p, dir, size) = (f["name"].as_str().unwrap_or("?"), f["path"].as_str().unwrap_or("").to_string(), f["dir"].as_bool().unwrap_or(false), f["size"].as_u64().unwrap_or(0));
+            let note = if dir { "folder".to_string() } else if size >= 1 << 20 { format!("{} MB", size >> 20) } else { format!("{} KB", (size >> 10).max(1)) };
+            let act = if path.is_empty() || (dir && f["root"].as_bool() == Some(true)) { Act::Files(p, 0) } else { Act::FileMenu(p, dir) };
+            items.push(noted(name, &note, act));
+        }
+        if !path.is_empty() { items.push(item("New folder…", Act::FileMkdir(path.to_string()))); }
+        items.push(item("Back", if path.is_empty() { Act::MainMenu(17) } else { Act::Files(String::new(), 0) }));
+        let title = if path.is_empty() { "FILES".to_string() } else { std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_uppercase()).unwrap_or_else(|| "FILES".into()) };
+        let text = if path.is_empty() { "The games cards. Pick one to browse it; on a file or folder, A offers to open, move or delete it.".to_string() } else { format!("{} · {} items", path, list.len()) };
+        Menu::new(&title, items).text(&text).sel_at(sel).cancel(if path.is_empty() { Act::MainMenu(17) } else { Act::Files(String::new(), 0) })
+    }
+    fn file_menu(&self, path: &str, dir: bool) -> Menu {
+        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let here = self.files["path"].as_str().unwrap_or("").to_string();
+        let mut items = vec![];
+        if dir { items.push(item("Open", Act::Files(path.to_string(), 0))); }
+        items.push(noted("Move to…", "a folder of this card", Act::FileMoveList(path.to_string())));
+        items.push(item("Delete", Act::Ask("DELETE?".into(), format!("Delete \"{name}\" from the card? This cannot be undone.{}", if dir { " Only an empty folder can be deleted." } else { "" }), Box::new(Act::FileDelete(path.to_string())))));
+        items.push(item("Back", Act::Files(here.clone(), 0)));
+        Menu::new(&name.to_uppercase(), items).side().cancel(Act::Files(here, 0))
+    }
+    fn file_move_menu(&self, path: &str, v: &Value) -> Menu {
+        let dests: Vec<&Value> = v["dests"].as_array().into_iter().flatten().collect();
+        let mut items: Vec<Item> = dests.iter().map(|d| item(d["name"].as_str().unwrap_or("?"), Act::FileMoveTo(path.to_string(), d["path"].as_str().unwrap_or("").to_string()))).collect();
+        let here = self.files["path"].as_str().unwrap_or("").to_string();
+        items.push(item("Back", Act::Files(here.clone(), 0)));
+        Menu::new("MOVE TO", items).text(&format!("Where should \"{}\" go?", std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())).cancel(Act::Files(here, 0))
     }
 
     fn manual_menu(&self, v: &Value) -> Menu {
