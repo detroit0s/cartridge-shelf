@@ -42,7 +42,7 @@ PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl 
       iwd bluez avahi-daemon openssh-server zram-tools
       cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
       cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
-      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip poppler-utils
+      pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip poppler-utils mpv
       libretro-snes9x libretro-genesisplusgx libretro-beetle-vb libretro-beetle-wswan)   # emulator cores Debian ships
 rm -rf "$ROOT"
 mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \

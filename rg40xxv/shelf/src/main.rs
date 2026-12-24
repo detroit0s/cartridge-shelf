@@ -35,7 +35,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String) }
 
 struct Pending { rx: Receiver<Result<Value, String>>, then: Then, busy: Option<String> }
 
@@ -54,7 +54,7 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
-    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value,
     bt_cache: Value, upload_open: Option<Instant>,
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
@@ -132,7 +132,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 0, row_systems: vec![], filter: None, search: None, media: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -351,6 +351,9 @@ impl App {
             }
             Then::CheatsFound => { self.found = v; self.menu = Some(self.found_menu(0)); }
             Then::Manual => { self.menu = Some(self.manual_menu(&v)); }
+            Then::MediaList(kind, sel) => { self.media = v; self.menu = Some(self.media_list_menu(kind, sel)); }
+            Then::MediaPic(i) => { self.preview = v["file"].as_str().map(String::from); self.menu = Some(self.picture_menu(i)); }
+            Then::Read(path) => { self.menu = Some(self.book_menu(&v, &path)); }
             Then::Shots(sel) => {
                 if v["library"].is_object() { self.finish(Then::Library(None), v.clone()); self.toast("Screenshot set as the cover", false); self.act(Act::CartMenu); return; }
                 self.shots = v; self.menu = Some(self.shots_menu(sel));
@@ -677,6 +680,11 @@ impl App {
                 let t = match &self.search { Some(q) => format!("{n} {} for \"{q}\"", if n == 1 { "game" } else { "games" }), None => "Search cleared".to_string() };
                 self.toast(&t, false);
             }
+            Act::Media => { self.preview = None; self.menu = Some(self.media_menu()); }
+            Act::MediaList(kind, sel) => { self.preview = None; self.call("media-list", json!({ "kind": kind }), Then::MediaList(kind, sel), Some("Looking on the cards")); }
+            Act::MediaPlay(path, kind) => { self.menu = None; self.call("media-play", json!({ "path": path, "kind": kind }), Then::Launch, Some("Starting")); }
+            Act::MediaPic(i) => { let items: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default(); if let Some(p) = items.get(i).and_then(|p| p["path"].as_str()) { self.call("media-pic", json!({ "path": p }), Then::MediaPic(i), None); } }
+            Act::MediaRead(path, page) => { self.call("read", json!({ "path": path, "page": page }), Then::Read(path), if page == 0 { Some("Opening") } else { None }); }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {
                 self.menu = None;
@@ -769,6 +777,7 @@ impl App {
         items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
+        items.push(noted("Media", "music, videos, pictures, books", Act::Media));
         items.push(noted("Sync saves", "with the PC or another console", Act::Sync));
         let (have, all) = self.achievements();
         items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
@@ -871,6 +880,50 @@ impl App {
             else if cands.is_empty() { "Nothing in the database under this game's name.".to_string() } else { format!("No exact match. Names nearby: {}", cands.join(", ")) }
         } else { format!("From {}. A adds one, switched on.{}", self.found["file"].as_str().unwrap_or("the database"), match self.found["skipped"].as_u64() { Some(1) => " 1 code in a form this player can't use was left out.".to_string(), Some(n) if n > 0 => format!(" {n} codes in a form this player can't use were left out."), _ => String::new() }) };
         Menu::new("CHEATS FOUND", items).text(&text).sel_at(sel).cancel(Act::Cheats(0))
+    }
+
+    // ---------------------------------------------------------------- media
+    fn media_menu(&self) -> Menu {
+        let items = vec![
+            noted("Music", "mp3, flac, ogg…", Act::MediaList("music", 0)),
+            noted("Videos", "mp4, mkv, avi…", Act::MediaList("video", 0)),
+            noted("Pictures", "jpg, png…", Act::MediaList("pictures", 0)),
+            noted("Books", "txt, pdf", Act::MediaList("books", 0)),
+            item("Back", Act::MainMenu(13)),
+        ];
+        Menu::new("MEDIA", items).text("Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.").cancel(Act::MainMenu(13))
+    }
+    fn media_list_menu(&self, kind: &'static str, sel: usize) -> Menu {
+        let list: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default();
+        let mut items: Vec<Item> = list.iter().enumerate().map(|(i, f)| {
+            let (name, dir, size) = (f["name"].as_str().unwrap_or("?"), f["dir"].as_str().unwrap_or(""), f["size"].as_u64().unwrap_or(0));
+            let note = if size >= 1 << 20 { format!("{} · {} MB", dir, size >> 20) } else { format!("{} · {} KB", dir, size >> 10) };
+            let path = f["path"].as_str().unwrap_or("").to_string();
+            let act = match kind { "pictures" => Act::MediaPic(i), "books" => Act::MediaRead(path, 0), _ => Act::MediaPlay(path, kind) };
+            noted(name, &note, act)
+        }).collect();
+        items.push(item("Back", Act::Media));
+        let title = match kind { "music" => "MUSIC", "video" => "VIDEOS", "pictures" => "PICTURES", _ => "BOOKS" };
+        let text = if list.is_empty() { format!("Nothing found. Put the files in a folder named {} on the games card.", match kind { "music" => "music", "video" => "videos", "pictures" => "pictures", _ => "books" }) } else { format!("{} files", list.len()) };
+        Menu::new(title, items).text(&text).sel_at(sel).cancel(Act::Media)
+    }
+    fn picture_menu(&self, i: usize) -> Menu {
+        let list: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default();
+        let name = list.get(i).and_then(|f| f["name"].as_str()).unwrap_or("").to_uppercase();
+        let mut items = vec![];
+        if i + 1 < list.len() { items.push(noted("Next", &format!("{} of {}", i + 2, list.len()), Act::MediaPic(i + 1))); }
+        if i > 0 { items.push(noted("Previous", &format!("{} of {}", i, list.len()), Act::MediaPic(i - 1))); }
+        items.push(item("Back", Act::MediaList("pictures", i)));
+        Menu::new(&name, items).side().cancel(Act::MediaList("pictures", i))
+    }
+    fn book_menu(&self, v: &Value, path: &str) -> Menu {
+        let (page, pages) = (v["page"].as_u64().unwrap_or(0) as usize, v["pages"].as_u64().unwrap_or(1) as usize);
+        let mut items = vec![];
+        if page + 1 < pages { items.push(noted("Next page", &format!("{} of {pages}", page + 2), Act::MediaRead(path.to_string(), page + 1))); }
+        if page > 0 { items.push(noted("Previous page", &format!("{page} of {pages}"), Act::MediaRead(path.to_string(), page - 1))); }
+        items.push(item("Close", Act::MediaList("books", 0)));
+        let name = v["file"].as_str().unwrap_or("").to_uppercase();
+        Menu::new(&format!("{name} · PAGE {}/{pages}", page + 1), items).text(v["text"].as_str().unwrap_or("")).cancel(Act::MediaList("books", 0))
     }
 
     fn manual_menu(&self, v: &Value) -> Menu {

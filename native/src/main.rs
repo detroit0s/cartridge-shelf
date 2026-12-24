@@ -914,6 +914,101 @@ fn launch_join(player: &Path, addr: &str, own: Option<(&str, &Path, &Path)>) -> 
     Ok(())
 }
 
+// ---- media: music, videos, pictures and books in folders of those names on the games cards
+const MEDIA_KINDS: &[(&str, &[&str], &[&str])] = &[
+    ("music", &["music", "musique", "muziek", "musik", "música", "audio"], &["mp3", "ogg", "flac", "wav", "m4a", "aac", "opus", "wma"]),
+    ("video", &["videos", "video", "movies", "films", "vidéos"], &["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ts"]),
+    ("pictures", &["pictures", "photos", "images", "afbeeldingen", "bilder", "fotos"], &["png", "jpg", "jpeg", "gif", "bmp", "webp"]),
+    ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf"]),
+];
+fn media_roots() -> Vec<PathBuf> { let mut v = usb_drives(); if let Some(r) = console_roms() { v.push(r); } v }
+fn media_walk(dir: &Path, exts: &[&str], out: &mut Vec<Value>, depth: u32) {
+    if depth > 3 || out.len() > 2000 { return; }
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() { media_walk(&p, exts, out, depth + 1); continue; }
+        let Some(x) = p.extension().and_then(|x| x.to_str()) else { continue };
+        if !exts.iter().any(|e| e.eq_ignore_ascii_case(x)) { continue; }
+        let size = e.metadata().map(|m| m.len()).unwrap_or(0);
+        out.push(json!({ "name": p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), "path": p.to_string_lossy(),
+                         "dir": p.parent().and_then(|d| d.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), "size": size }));
+    }
+}
+fn media_list(kind: &str) -> Vec<Value> {
+    let Some((_, folders, exts)) = MEDIA_KINDS.iter().find(|k| k.0 == kind) else { return vec![] };
+    let mut out = vec![];
+    for root in media_roots() {
+        let Ok(rd) = fs::read_dir(&root) else { continue };
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() && folders.iter().any(|f| f.eq_ignore_ascii_case(&n)) { media_walk(&e.path(), exts, &mut out, 0); }
+        }
+    }
+    out.sort_by(|a, b| a["name"].as_str().unwrap_or("").to_lowercase().cmp(&b["name"].as_str().unwrap_or("").to_lowercase()));
+    out
+}
+/// Only files inside the games cards' media folders are served or played.
+fn media_allowed(p: &Path) -> bool {
+    let Ok(real) = p.canonicalize() else { return false };
+    media_roots().iter().any(|r| r.canonicalize().map(|r| real.starts_with(r)).unwrap_or(false)) && p.is_file()
+}
+fn hex_enc(s: &str) -> String { s.bytes().map(|b| format!("{b:02x}")).collect() }
+fn hex_dec(h: &str) -> Option<String> {
+    if h.len() % 2 != 0 { return None; }
+    let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
+    String::from_utf8(bytes?).ok()
+}
+/// Plays music or a video with mpv, on top of the shelf like a game; the pad drives it
+/// (/opt/cartridge-shelf/mpv-input.conf). Music plays the whole folder from the chosen track.
+#[cfg(not(windows))]
+fn launch_media(kind: &str, path: &Path) -> Res<()> {
+    if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
+    let mpv = ["/usr/bin/mpv", "/usr/local/bin/mpv"].iter().map(Path::new).find(|p| p.exists()).ok_or("mpv is not on this console (it comes with the next system update).")?;
+    let mut cmd = std::process::Command::new(mpv);
+    cmd.args(["--fs", "--really-quiet", "--input-gamepad=yes", "--input-default-bindings=no", "--osd-level=1", "--hwdec=no", "--keep-open=no"]);
+    if Path::new("/opt/cartridge-shelf/mpv-input.conf").exists() { cmd.arg("--input-conf=/opt/cartridge-shelf/mpv-input.conf"); }
+    if kind == "music" {
+        cmd.args(["--force-window=yes", "--osd-playing-msg=${media-title}", "--osd-duration=4000", "--loop-playlist=inf"]);
+        let exts = MEDIA_KINDS[0].2;
+        let mut files: Vec<PathBuf> = path.parent().and_then(|d| fs::read_dir(d).ok()).into_iter().flatten().flatten().map(|e| e.path())
+            .filter(|p| p.extension().and_then(|x| x.to_str()).map(|x| exts.iter().any(|e| e.eq_ignore_ascii_case(x))).unwrap_or(false)).collect();
+        files.sort();
+        let start = files.iter().position(|p| p == path).unwrap_or(0);
+        if files.is_empty() { files.push(path.to_path_buf()); }
+        cmd.arg(format!("--playlist-start={start}"));
+        for f in &files { cmd.arg(f); }
+    } else {
+        cmd.arg("--save-position-on-quit").arg(path);
+    }
+    // the screen is the cage compositor of the shelf's session: find its Wayland socket
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
+    if std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        if let Some(sock) = fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()) {
+            cmd.env("WAYLAND_DISPLAY", sock);
+        }
+    }
+    cmd.env("XDG_RUNTIME_DIR", &run);
+    let child = cmd.spawn().map_err(|e| format!("Could not start mpv: {e}"))?;
+    *EMU_CHILD.lock().unwrap() = Some(child);
+    EMU_RUNNING.store(true, Ordering::SeqCst);
+    EMU_STOP.store(false, Ordering::SeqCst);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let mut c = EMU_CHILD.lock().unwrap();
+        let done = match c.as_mut() { Some(ch) => !matches!(ch.try_wait(), Ok(None)), None => true };
+        if done { *c = None; EMU_RUNNING.store(false, Ordering::SeqCst); return; }
+        if EMU_STOP.load(Ordering::SeqCst) { if let Some(ch) = c.as_mut() { let _ = ch.kill(); } }
+    });
+    Ok(())
+}
+#[cfg(windows)]
+fn launch_media(_kind: &str, path: &Path) -> Res<()> {
+    // the PC simulator: the file opens in whatever plays it here
+    std::process::Command::new("cmd").args(["/C", "start", ""]).arg(path).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// Starts the native player (Linux handhelds). It shows itself on top of the shelf in the same
 /// compositor; "external-status" reports when it has quit, "external-stop" asks it to save and quit.
 #[cfg(not(windows))]
@@ -1892,6 +1987,25 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(json!({ "auto": has("auto"), "quick": has("q"), "manual": !rom.is_empty() && manual::find(Path::new(&rom)).is_some(), "shots": shots }))
         }
         // the manual next to the game, a page at a time
+        // media on the games cards: lists, play, a picture, a page of a book
+        "media-list" => { let kind = s(body, "kind"); Ok(json!({ "kind": kind, "items": media_list(&kind) })) }
+        "media-play" => {
+            let p = PathBuf::from(s(body, "path"));
+            if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
+            launch_media(&s(body, "kind"), &p)?;
+            Ok(json!({ "ok": true, "running": EMU_RUNNING.load(Ordering::SeqCst) }))
+        }
+        "media-pic" => {
+            let p = PathBuf::from(s(body, "path"));
+            if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
+            Ok(json!({ "file": format!("media/{}", hex_enc(&p.to_string_lossy())) }))
+        }
+        "read" => {
+            let p = PathBuf::from(s(body, "path"));
+            if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
+            let n = body.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            manual::page_file(&p, &st.paths.data.join("manuals"), n)
+        }
         "manual" => {
             let rom = s(find_game(&mut st.lib, &id)?, "path");
             let _ = save_path(&st.paths, &id)?;
@@ -2541,6 +2655,12 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         let shots = state.lock().unwrap().paths.data.join("shots");
         match safe_join(&shots, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=86400"),
+            None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
+    } else if let Some(rest) = path.strip_prefix("/covers/media/") {
+        // a picture from the games card (its path hex-encoded by media-pic)
+        match hex_dec(rest).map(PathBuf::from).filter(|p| media_allowed(p)).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
+            Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
     } else if let Some(rest) = path.strip_prefix("/covers/") {

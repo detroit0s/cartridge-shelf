@@ -62,3 +62,14 @@ pub fn page(rom: &Path, cache_dir: &Path, id: &str, n: usize) -> Result<Value, S
     let n = n.min(ps.len() - 1);
     Ok(json!({ "pages": ps.len(), "page": n, "text": ps[n], "file": file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() }))
 }
+
+/// A page of any text or PDF file (the books folder of the games card): the same reader as the manuals.
+pub fn page_file(file: &Path, cache_dir: &Path, n: usize) -> Result<Value, String> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    file.hash(&mut h);
+    let text = text_of(file, &cache_dir.join(format!("f{:016x}.txt", h.finish())))?;
+    let ps = pages(&text.replace('\u{c}', "\n"));
+    let n = n.min(ps.len().saturating_sub(1));
+    Ok(json!({ "pages": ps.len(), "page": n, "text": ps.get(n).cloned().unwrap_or_default(), "file": file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() }))
+}
