@@ -38,6 +38,25 @@ build prosystem         prosystem-libretro        .                  Makefile
 build picodrive         picodrive                 .                  Makefile.libretro  ARCH=aarch64
 build fbneo             FBNeo                     src/burner/libretro Makefile
 
+# ---- home computers and the classic consoles
+build bluemsx          blueMSX-libretro          .                  Makefile.libretro
+build fmsx             fmsx-libretro             .                  Makefile
+build puae             libretro-uae              .                  Makefile
+build vice_x64         vice-libretro             .                  Makefile           EMUTYPE=x64
+build fuse             fuse-libretro             .                  Makefile
+build dosbox_pure      dosbox-pure               .                  Makefile
+build yabause          yabause                   yabause/src/libretro Makefile
+build gearcoleco       Gearcoleco                platforms/libretro Makefile
+build freeintv         FreeIntv                  .                  Makefile
+build vecx             libretro-vecx             .                  Makefile
+build pokemini         PokeMini                  .                  Makefile
+build gw               gw-libretro               .                  Makefile
+build o2em             libretro-o2em             .                  Makefile
+build atari800         libretro-atari800         .                  Makefile
+build a5200            a5200                     .                  Makefile
+build freechaf         FreeChaF                  .                  Makefile
+build potator          potator                   platform/libretro  Makefile
+
 # ---- the cores that render with the GPU (OpenGL ES): N64 and PSP. They link against GLES and EGL,
 # so the arm64 development files come from Ubuntu's ports archive through multiarch; if that part
 # of the runner setup fails, these two are skipped and the rest stands.

@@ -89,7 +89,10 @@ pub fn system_name(k: &str) -> &'static str {
         "wii" => "Wii", "wiiu" => "Wii U", "psx" => "PlayStation", "ps2" => "PlayStation 2", "psp" => "PSP", "pc" => "PC", "ports" => "PC port",
         "sms" => "Master System", "gg" => "Game Gear", "segacd" => "Sega CD", "32x" => "Sega 32X", "pce" => "PC Engine", "pcecd" => "PC Engine CD",
         "neogeo" => "Neo Geo", "arcade" => "Arcade", "ngp" => "Neo Geo Pocket", "ws" => "WonderSwan", "vb" => "Virtual Boy",
-        "a26" => "Atari 2600", "a78" => "Atari 7800", "lynx" => "Atari Lynx", "dc" => "Dreamcast", _ => "Game",
+        "a26" => "Atari 2600", "a78" => "Atari 7800", "lynx" => "Atari Lynx", "dc" => "Dreamcast",
+        "msx" => "MSX", "amiga" => "Amiga", "c64" => "Commodore 64", "zx" => "ZX Spectrum", "dos" => "DOS", "saturn" => "Sega Saturn",
+        "coleco" => "ColecoVision", "intv" => "Intellivision", "vectrex" => "Vectrex", "pokemini" => "Pokémon Mini", "gw" => "Game & Watch", "o2" => "Odyssey²",
+        "a5200" => "Atari 5200", "a800" => "Atari 8-bit", "channelf" => "Channel F", "supervision" => "Supervision", _ => "Game",
     }
 }
 

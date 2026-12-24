@@ -555,6 +555,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
 | PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |
 | Neo Geo (`neogeo`: .zip), arcade (`arcade`: .zip) | fbneo | Libretro cores workflow |
+| MSX (`msx`: .mx1 .mx2 .cas, or a folder msx), Amiga (`amiga`: .adf .hdf .lha .ipf .uae), Commodore 64 (`c64`: .d64 .t64 .prg .crt .g64), ZX Spectrum (`zx`: .tzx .z80 .sna .szx .trd), DOS (a folder dos), Saturn (a folder saturn: .cue .chd; slow on this chip), ColecoVision (`coleco`: .col), Intellivision (`intv`: .int), Vectrex (`vectrex`: .vec), Pokémon Mini (`pokemini`: .min), Game & Watch (`gw`: .mgw), Odyssey² (a folder o2), Atari 5200 (`a5200`: .a52), Atari 8-bit (`a800`: .xex .atr), Channel F (a folder channelf), Supervision (`supervision`: .sv) | bluemsx / fmsx, puae, vice_x64, fuse, dosbox_pure, yabause, gearcoleco, freeintv, vecx, pokemini, gw, o2em, a5200 / atari800, freechaf, potator | Libretro cores workflow |
 
 The cores live in `/opt/cartridge-shelf/cores/` on the console (`CARTRIDGE_CORES` overrides; a PC
 checkout uses `rg40xxv/cores-bin/`, git-ignored). Debian's cores are installed by the image build;
@@ -563,7 +564,10 @@ kept on the repository's `cores-arm64` release, from which the image build fetch
 whose core is not there simply plays nowhere, as before.
 
 **BIOS files** some systems need go in a `bios` folder on the games card: PlayStation `scph1001.bin`
-(or 5501 / 5500 / 7001), Sega CD `bios_CD_U.bin` / `_E` / `_J`, PC Engine CD `syscard3.pce`,
+(or 5501 / 5500 / 7001), Sega CD `bios_CD_U.bin` / `_E` / `_J`, PC Engine CD `syscard3.pce`, MSX `MSX.ROM` and `MSX2.ROM`,
+Amiga `kick34005.A500` / `kick40068.A1200`, Saturn `saturn_bios.bin` (or `sega_101.bin` / `mpr-17933.bin`),
+ColecoVision `colecovision.rom`, Intellivision `exec.bin` and `grom.bin`, Odyssey² `o2rom.bin`, Atari 5200 `5200.rom`,
+Atari 8-bit `ATARIXL.ROM` and `ATARIBAS.ROM`, Channel F `sl31253.bin` and `sl31254.bin`,
 Neo Geo `neogeo.zip`. The shelf says which file is missing when a game needs one; none ship with
 the image. Discs and zips are filed by their folder name, so a `.cue` under `psx` is a PlayStation
 game and one under `segacd` a Sega CD game.

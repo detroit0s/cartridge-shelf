@@ -473,6 +473,9 @@ pub const CORES: &[(&str, &[&str])] = &[
     ("ngp", &["mednafen_ngp"]), ("ws", &["mednafen_wswan"]), ("vb", &["mednafen_vb"]), ("lynx", &["handy"]),
     ("a26", &["stella2014", "stella"]), ("a78", &["prosystem"]),
     ("n64", &["mupen64plus_next"]), ("psp", &["ppsspp"]), ("dc", &["flycast"]),
+    ("msx", &["bluemsx", "fmsx"]), ("amiga", &["puae"]), ("c64", &["vice_x64"]), ("zx", &["fuse"]), ("dos", &["dosbox_pure"]), ("saturn", &["yabause"]),
+    ("coleco", &["gearcoleco", "bluemsx"]), ("intv", &["freeintv"]), ("vectrex", &["vecx"]), ("pokemini", &["pokemini"]), ("gw", &["gw"]), ("o2", &["o2em"]),
+    ("a5200", &["a5200", "atari800"]), ("a800", &["atari800"]), ("channelf", &["freechaf"]), ("supervision", &["potator"]),
 ];
 /// Systems whose games use L2 / R2 themselves (rewind and fast-forward move to MENU + L2 / R2).
 pub fn uses_triggers(system: &str) -> bool { matches!(system, "psx" | "n64" | "psp" | "dc" | "arcade" | "neogeo") }
@@ -483,6 +486,15 @@ pub const BIOS: &[(&str, &[&[&str]])] = &[
     ("pcecd", &[&["syscard3.pce"]]),
     ("neogeo", &[&["neogeo.zip"]]),
     ("dc", &[&["dc_boot.bin"]]),
+    ("msx", &[&["MSX.ROM", "MSX2.ROM"]]),
+    ("amiga", &[&["kick34005.A500", "kick40068.A1200", "kick40063.A600"]]),
+    ("saturn", &[&["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"]]),
+    ("coleco", &[&["colecovision.rom", "coleco.rom"]]),
+    ("intv", &[&["exec.bin"], &["grom.bin"]]),
+    ("o2", &[&["o2rom.bin"]]),
+    ("a5200", &[&["5200.rom"]]),
+    ("a800", &[&["ATARIXL.ROM", "ATARIOSB.ROM"], &["ATARIBAS.ROM"]]),
+    ("channelf", &[&["sl31253.bin"], &["sl31254.bin"]]),
 ];
 /// RetroAchievements console ids for the systems a libretro core plays with work RAM at address 0
 /// of RA's layout (the others get 0: no achievements yet).

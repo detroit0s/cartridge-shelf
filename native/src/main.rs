@@ -602,6 +602,23 @@ const ROM_SYSTEMS: &[RomSys] = &[
     RomSys { key: "psx", ext: &["cue", "pbp", "m3u", "ccd"], folders: &["psx", "ps1", "playstation", "sony playstation"], thumbs: "Sony - PlayStation" },
     RomSys { key: "psp", ext: &["cso"], folders: &["psp", "playstation portable", "sony psp"], thumbs: "Sony - PlayStation Portable" },
     RomSys { key: "ps2", ext: &[], folders: &["ps2", "playstation 2", "sony playstation 2"], thumbs: "Sony - PlayStation 2" },
+    // home computers and the classic consoles, through libretro cores (filed by folder where extensions clash)
+    RomSys { key: "msx", ext: &["mx1", "mx2", "cas"], folders: &["msx", "msx2", "microsoft msx"], thumbs: "Microsoft - MSX" },
+    RomSys { key: "amiga", ext: &["adf", "hdf", "lha", "ipf", "uae"], folders: &["amiga", "commodore amiga"], thumbs: "Commodore - Amiga" },
+    RomSys { key: "c64", ext: &["d64", "t64", "prg", "crt", "g64", "x64"], folders: &["c64", "commodore 64", "commodore64"], thumbs: "Commodore - 64" },
+    RomSys { key: "zx", ext: &["tzx", "z80", "sna", "szx", "trd", "scl"], folders: &["zxspectrum", "zx spectrum", "spectrum", "sinclair"], thumbs: "Sinclair - ZX Spectrum" },
+    RomSys { key: "dos", ext: &[], folders: &["dos", "dosbox", "ms-dos", "pc"], thumbs: "DOS" },
+    RomSys { key: "saturn", ext: &[], folders: &["saturn", "sega saturn"], thumbs: "Sega - Saturn" },
+    RomSys { key: "coleco", ext: &["col"], folders: &["coleco", "colecovision"], thumbs: "Coleco - ColecoVision" },
+    RomSys { key: "intv", ext: &["int"], folders: &["intv", "intellivision", "mattel intellivision"], thumbs: "Mattel - Intellivision" },
+    RomSys { key: "vectrex", ext: &["vec"], folders: &["vectrex", "gce vectrex"], thumbs: "GCE - Vectrex" },
+    RomSys { key: "pokemini", ext: &["min"], folders: &["pokemini", "pokemon mini", "pokémon mini"], thumbs: "Nintendo - Pokemon Mini" },
+    RomSys { key: "gw", ext: &["mgw"], folders: &["gw", "game & watch", "game and watch", "gameandwatch"], thumbs: "Handheld Electronic Game" },
+    RomSys { key: "o2", ext: &[], folders: &["o2", "odyssey2", "odyssey 2", "videopac"], thumbs: "Magnavox - Odyssey2" },
+    RomSys { key: "a5200", ext: &["a52"], folders: &["a5200", "atari5200", "atari 5200", "5200"], thumbs: "Atari - 5200" },
+    RomSys { key: "a800", ext: &["xex", "atr", "atx"], folders: &["a800", "atari800", "atari 800", "atari 8-bit", "atari8bit"], thumbs: "Atari - 8-bit" },
+    RomSys { key: "channelf", ext: &[], folders: &["channelf", "channel f", "fairchild"], thumbs: "Fairchild - Channel F" },
+    RomSys { key: "supervision", ext: &["sv"], folders: &["supervision", "watara supervision"], thumbs: "Watara - Supervision" },
     // PC game ports (PortMaster-style): a launch script in a "ports" folder, run on the console itself
     RomSys { key: "ports", ext: &[], folders: &["ports"], thumbs: "" },
 ];
@@ -621,6 +638,9 @@ const LIBRETRO: &[(&str, &[&str])] = &[
     ("ngp", &["mednafen_ngp"]), ("ws", &["mednafen_wswan"]), ("vb", &["mednafen_vb"]), ("lynx", &["handy"]),
     ("a26", &["stella2014", "stella"]), ("a78", &["prosystem"]),
     ("n64", &["mupen64plus_next"]), ("psp", &["ppsspp"]), ("dc", &["flycast"]),
+    ("msx", &["bluemsx", "fmsx"]), ("amiga", &["puae"]), ("c64", &["vice_x64"]), ("zx", &["fuse"]), ("dos", &["dosbox_pure"]), ("saturn", &["yabause"]),
+    ("coleco", &["gearcoleco", "bluemsx"]), ("intv", &["freeintv"]), ("vectrex", &["vecx"]), ("pokemini", &["pokemini"]), ("gw", &["gw"]), ("o2", &["o2em"]),
+    ("a5200", &["a5200", "atari800"]), ("a800", &["atari800"]), ("channelf", &["freechaf"]), ("supervision", &["potator"]),
 ];
 /// BIOS files some systems need, in a `bios` folder on the games card (any one of each group).
 const BIOS: &[(&str, &[&[&str]])] = &[
@@ -629,6 +649,15 @@ const BIOS: &[(&str, &[&[&str]])] = &[
     ("pcecd", &[&["syscard3.pce"]]),
     ("neogeo", &[&["neogeo.zip"]]),
     ("dc", &[&["dc_boot.bin"]]),
+    ("msx", &[&["MSX.ROM", "MSX2.ROM"]]),
+    ("amiga", &[&["kick34005.A500", "kick40068.A1200", "kick40063.A600"]]),
+    ("saturn", &[&["saturn_bios.bin", "sega_101.bin", "mpr-17933.bin"]]),
+    ("coleco", &[&["colecovision.rom", "coleco.rom"]]),
+    ("intv", &[&["exec.bin"], &["grom.bin"]]),
+    ("o2", &[&["o2rom.bin"]]),
+    ("a5200", &[&["5200.rom"]]),
+    ("a800", &[&["ATARIXL.ROM", "ATARIOSB.ROM"], &["ATARIBAS.ROM"]]),
+    ("channelf", &[&["sl31253.bin"], &["sl31254.bin"]]),
 ];
 /// The libretro cores: /opt/cartridge-shelf/cores on the console (CARTRIDGE_CORES to override),
 /// rg40xxv/cores-bin in a checkout (the simulator).
