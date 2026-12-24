@@ -509,9 +509,12 @@ modes, the controller port with the digital pad protocol and a memory card with 
 ID commands, the memory card as the game's save). The BIOS comes from the bios folder on the games
 card (`scph1001.bin`, `scph5501.bin`, `scph7001.bin` or any other SCPH dump); nothing of it is in
 the image or the repository. A PS-X EXE runs without a BIOS (the test sample is one). The core runs at
-about 6x real speed on a desktop core (direct RAM and BIOS paths for the CPU, the peripherals stepped
-every 32 cycles, the GPU stepping its shading along each row), so a little above real speed on the
-console for simple scenes and below it for busy ones for now: the player picks
+5 to 6x real speed on a desktop core (direct RAM and BIOS paths for the CPU, a decoded-instruction
+cache for RAM and BIOS that RAM writes invalidate, the CPU running blocks of 16 with the program
+counter in a register and the delay slot folded into its branch, the peripherals stepped every 128
+cycles, the GPU stepping its shading along each row); the interpreter costs about 20 host cycles per
+instruction and the next step would be a recompiler. So around real speed on the console for simple
+scenes and below it for busy ones for now: the player picks
 pcsx_rearmed first for PlayStation discs and ours when the libretro core is missing, or always with
 `CARTRIDGE_OWN_PSX=1` in the player's environment (over SSH: `CARTRIDGE_OWN_PSX=1 cartridge-play ...`). Save states,
 rewind, cheats (raw `80000000-801FFFFF`), RetroAchievements (id 12) and the phone come with it.

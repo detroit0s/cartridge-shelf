@@ -77,6 +77,8 @@ pub struct Psx {
     frames: u64,
     stall: u32,
     audio: Vec<f32>,
+    /// Decoded instructions for every RAM and BIOS word (RAM entries cleared on writes).
+    icache: Vec<cpu::Dec>,
 }
 
 const BIOS_NAMES: &[&str] = &["scph1001.bin", "scph5501.bin", "scph7001.bin", "scph7501.bin", "scph5500.bin", "scph5502.bin", "scph7502.bin", "scph1000.bin", "scph5000.bin", "scph7000.bin", "scph9002.bin", "scph101.bin", "psxonpsp660.bin", "ps1_rom.bin"];
@@ -90,6 +92,7 @@ impl Psx {
             timers: [Timer::default(); 3], sio: Sio::default(), memcard: vec![0; 0x20000], memcard_used: false,
             mem_ctrl: [0; 9], ram_size: 0, cache_ctrl: 0, line: 0, line_acc: 0, spu_acc: 0, dot_acc: 0, buttons: 0, rs_frac: 0, rs_last: (0, 0), frames: 0, stall: 0,
             audio: Vec::with_capacity(8192),
+            icache: vec![cpu::Dec { op: cpu::INVALID, ..Default::default() }; 0x80000 + 0x20000],
         };
         p.sio.card_flag = 0x08;
         // a fresh memory card: the directory frames as the BIOS formats them
@@ -291,7 +294,7 @@ impl Psx {
 
     // ---- memory
     #[inline] fn ram_read32(&self, a: u32) -> u32 { let i = (a & 0x1FFFFC) as usize; u32::from_le_bytes(self.ram[i..i + 4].try_into().unwrap()) }
-    #[inline] fn ram_write32(&mut self, a: u32, v: u32) { let i = (a & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); }
+    #[inline] fn ram_write32(&mut self, a: u32, v: u32) { let i = (a & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; }
 
     fn io_read(&mut self, a: u32, size: u32) -> u32 {
         match a {
@@ -361,7 +364,7 @@ impl Psx {
         if va >= 0xFFFE0000 { if va == 0xFFFE0130 { self.cache_ctrl = v; } return; }
         let a = va & 0x1FFFFFFF;
         match a {
-            0x00000000..=0x007FFFFF => { let i = (a & 0x1FFFFF) as usize; match size { 1 => self.ram[i] = v as u8, 2 => self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.ram_write32(a, v) } }
+            0x00000000..=0x007FFFFF => { let i = (a & 0x1FFFFF) as usize; self.icache[i >> 2].op = cpu::INVALID; match size { 1 => self.ram[i] = v as u8, 2 => self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.ram_write32(a, v) } }
             0x1F800000..=0x1F8003FF => { let i = (a & 0x3FF) as usize; match size { 1 => self.scratch[i] = v as u8, 2 => self.scratch[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()), _ => self.scratch[i..i + 4].copy_from_slice(&v.to_le_bytes()) } }
             0x1F801000..=0x1F802FFF => self.io_write(a, v, size),
             _ => {}
@@ -391,10 +394,10 @@ impl Psx {
         let mut pend = 0u32;
         while self.line_acc > 0 {
             cpu.set_irq(self.i_stat & self.i_mask != 0);
-            let c = if self.stall > 0 { let s = self.stall.min(64); self.stall -= s; s } else { cpu.step(self) };
+            let c = if self.stall > 0 { let s = self.stall.min(64); self.stall -= s; s } else { cpu.run(self, 16) };
             self.line_acc -= c as i64;
             pend += c;
-            if pend < 32 && self.line_acc > 0 { continue; }
+            if pend < 128 && self.line_acc > 0 { continue; }
             let c = pend; pend = 0;
             self.timer_sysclk(c);
             // the sound side and the drive
@@ -443,9 +446,18 @@ impl cpu::Bus for Psx {
         if (0x1FC00000..0x1FC80000).contains(&p) && !self.bios.is_empty() { let i = (p & 0x7FFFC) as usize; return u32::from_le_bytes(self.bios[i..i + 4].try_into().unwrap()); }
         self.read(a, 4)
     }
-    #[inline] fn write8(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { self.ram[(p & 0x1FFFFF) as usize] = v as u8; } else { self.write(a, v & 0xFF, 1) } }
-    #[inline] fn write16(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()); } else { self.write(a, v & 0xFFFF, 2) } }
-    #[inline] fn write32(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); } else { self.write(a, v, 4) } }
+    #[inline] fn write8(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFF) as usize; self.ram[i] = v as u8; self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v & 0xFF, 1) } }
+    #[inline] fn write16(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v & 0xFFFF, 2) } }
+    #[inline] fn write32(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); self.icache[i >> 2].op = cpu::INVALID; } else { self.write(a, v, 4) } }
+    #[inline] fn fetch(&mut self, pc: u32) -> cpu::Dec {
+        let p = pc & 0x1FFFFFFF;
+        let idx = if p < 0x800000 { ((p & 0x1FFFFC) >> 2) as usize } else if (0x1FC00000..0x1FC80000).contains(&p) { 0x80000 + ((p & 0x7FFFC) >> 2) as usize } else { return cpu::decode(self.read32(pc)); };
+        let d = self.icache[idx];
+        if d.op != cpu::INVALID { return d; }
+        let d = cpu::decode(self.read32(pc));
+        self.icache[idx] = d;
+        d
+    }
 }
 
 const STATE_VERSION: u16 = 1;
@@ -471,7 +483,7 @@ impl Core for Psx {
     fn save_state(&self) -> Vec<u8> { crate::state::save_all("PSX", STATE_VERSION, self) }
     fn load_state(&mut self, data: &[u8]) -> bool {
         let keep = self.save_state();
-        if crate::state::load_all("PSX", STATE_VERSION, self, data).is_ok() { return true; }
+        if crate::state::load_all("PSX", STATE_VERSION, self, data).is_ok() { for d in self.icache.iter_mut() { d.op = cpu::INVALID; } return true; }
         let _ = crate::state::load_all("PSX", STATE_VERSION, self, &keep);
         false
     }

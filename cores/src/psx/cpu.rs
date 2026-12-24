@@ -13,6 +13,57 @@ pub trait Bus {
     fn write8(&mut self, a: u32, v: u32);
     fn write16(&mut self, a: u32, v: u32);
     fn write32(&mut self, a: u32, v: u32);
+    /// The instruction at `pc`, decoded; a bus with a decode cache answers from it.
+    fn fetch(&mut self, pc: u32) -> Dec { decode(self.read32(pc)) }
+}
+
+/// A decoded instruction: a dense operation number and its fields.
+#[derive(Clone, Copy, Default)]
+pub struct Dec { pub op: u8, pub rs: u8, pub rt: u8, pub rd: u8, pub sa: u8, pub imm: u32 }
+pub const INVALID: u8 = 0xFF;
+
+pub mod ops {
+    pub const SLL: u8 = 0; pub const SRL: u8 = 1; pub const SRA: u8 = 2; pub const SLLV: u8 = 3; pub const SRLV: u8 = 4; pub const SRAV: u8 = 5;
+    pub const JR: u8 = 6; pub const JALR: u8 = 7; pub const SYSCALL: u8 = 8; pub const BREAK: u8 = 9;
+    pub const MFHI: u8 = 10; pub const MTHI: u8 = 11; pub const MFLO: u8 = 12; pub const MTLO: u8 = 13;
+    pub const MULT: u8 = 14; pub const MULTU: u8 = 15; pub const DIV: u8 = 16; pub const DIVU: u8 = 17;
+    pub const ADD: u8 = 18; pub const ADDU: u8 = 19; pub const SUB: u8 = 20; pub const SUBU: u8 = 21;
+    pub const AND: u8 = 22; pub const OR: u8 = 23; pub const XOR: u8 = 24; pub const NOR: u8 = 25; pub const SLT: u8 = 26; pub const SLTU: u8 = 27;
+    pub const BLTZ: u8 = 28; pub const BGEZ: u8 = 29; pub const BLTZAL: u8 = 30; pub const BGEZAL: u8 = 31;
+    pub const J: u8 = 32; pub const JAL: u8 = 33; pub const BEQ: u8 = 34; pub const BNE: u8 = 35; pub const BLEZ: u8 = 36; pub const BGTZ: u8 = 37;
+    pub const ADDI: u8 = 38; pub const ADDIU: u8 = 39; pub const SLTI: u8 = 40; pub const SLTIU: u8 = 41; pub const ANDI: u8 = 42; pub const ORI: u8 = 43; pub const XORI: u8 = 44; pub const LUI: u8 = 45;
+    pub const MFC0: u8 = 46; pub const MTC0: u8 = 47; pub const RFE: u8 = 48;
+    pub const COP2: u8 = 49; pub const MFC2: u8 = 50; pub const CFC2: u8 = 51; pub const MTC2: u8 = 52; pub const CTC2: u8 = 53;
+    pub const LB: u8 = 54; pub const LH: u8 = 55; pub const LWL: u8 = 56; pub const LW: u8 = 57; pub const LBU: u8 = 58; pub const LHU: u8 = 59; pub const LWR: u8 = 60;
+    pub const SB: u8 = 61; pub const SH: u8 = 62; pub const SWL: u8 = 63; pub const SW: u8 = 64; pub const SWR: u8 = 65; pub const LWC2: u8 = 66; pub const SWC2: u8 = 67;
+    pub const RI: u8 = 68; pub const COPU: u8 = 69;
+}
+
+/// Decodes one instruction word.
+pub fn decode(instr: u32) -> Dec {
+    use ops::*;
+    let rs = ((instr >> 21) & 31) as u8; let rt = ((instr >> 16) & 31) as u8; let rd = ((instr >> 11) & 31) as u8; let sa = ((instr >> 6) & 31) as u8;
+    let imm = instr & 0xFFFF;
+    let mut d = Dec { op: RI, rs, rt, rd, sa, imm };
+    d.op = match instr >> 26 {
+        0x00 => match instr & 0x3F {
+            0x00 => SLL, 0x02 => SRL, 0x03 => SRA, 0x04 => SLLV, 0x06 => SRLV, 0x07 => SRAV, 0x08 => JR, 0x09 => JALR, 0x0C => SYSCALL, 0x0D => BREAK,
+            0x10 => MFHI, 0x11 => MTHI, 0x12 => MFLO, 0x13 => MTLO, 0x18 => MULT, 0x19 => MULTU, 0x1A => DIV, 0x1B => DIVU,
+            0x20 => ADD, 0x21 => ADDU, 0x22 => SUB, 0x23 => SUBU, 0x24 => AND, 0x25 => OR, 0x26 => XOR, 0x27 => NOR, 0x2A => SLT, 0x2B => SLTU,
+            _ => RI,
+        },
+        0x01 => match rt & 0x11 { 0x00 => BLTZ, 0x01 => BGEZ, 0x10 => BLTZAL, _ => BGEZAL },
+        0x02 => { d.imm = instr & 0x3FFFFFF; J } 0x03 => { d.imm = instr & 0x3FFFFFF; JAL }
+        0x04 => BEQ, 0x05 => BNE, 0x06 => BLEZ, 0x07 => BGTZ,
+        0x08 => ADDI, 0x09 => ADDIU, 0x0A => SLTI, 0x0B => SLTIU, 0x0C => ANDI, 0x0D => ORI, 0x0E => XORI, 0x0F => LUI,
+        0x10 => match rs { 0x00 => MFC0, 0x04 => MTC0, 0x10 => RFE, _ => RI },
+        0x12 => { d.imm = instr; if instr & (1 << 25) != 0 { COP2 } else { match rs { 0x00 => MFC2, 0x02 => CFC2, 0x04 => MTC2, 0x06 => CTC2, _ => RI } } }
+        0x11 | 0x13 => { d.imm = (instr >> 26) & 3; COPU }
+        0x20 => LB, 0x21 => LH, 0x22 => LWL, 0x23 => LW, 0x24 => LBU, 0x25 => LHU, 0x26 => LWR,
+        0x28 => SB, 0x29 => SH, 0x2A => SWL, 0x2B => SW, 0x2E => SWR, 0x32 => LWC2, 0x3A => SWC2,
+        _ => RI,
+    };
+    d
 }
 
 pub const EXC_INT: u32 = 0;
@@ -75,127 +126,145 @@ impl Cpu {
     pub fn set_irq(&mut self, on: bool) { if on { self.cause |= 1 << 10; } else { self.cause &= !(1 << 10); } }
     fn irq_pending(&self) -> bool { self.sr & 1 != 0 && (self.sr & self.cause & 0xFF00) != 0 }
 
-    /// One instruction; returns its cycles.
-    pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 {
-        self.current_pc = self.pc;
-        if self.pc & 3 != 0 { self.bad_vaddr = self.pc; self.exception(EXC_ADEL); return 1; }
-        if self.irq_pending() { self.exception(EXC_INT); return 1; }
-        let instr = bus.read32(self.pc);
-        self.pc = self.next_pc;
-        self.next_pc = self.next_pc.wrapping_add(4);
-        let was_delay = self.in_delay;
-        self.in_delay = false; self.branch_taken = false;
+    /// Runs up to `max` instructions (a branch and its delay slot count as one); returns the cycles.
+    /// The program counter lives in a local for the whole run.
+    pub fn run<B: Bus>(&mut self, bus: &mut B, max: u32) -> u32 {
+        if self.irq_pending() { self.current_pc = self.pc; self.exception(EXC_INT); return 1; }
+        let mut pc = self.pc;
+        let mut total = 0u32;
+        let mut n = 0;
+        // a taken or not-taken branch waiting for its delay slot to run: (target, taken)
+        let mut pending: Option<(u32, bool)> = None;
+        loop {
+            if pc & 3 != 0 { self.current_pc = pc; self.bad_vaddr = pc; self.exception(EXC_ADEL); self.cycles += total as u64 + 1; return total + 1; }
+            let d = bus.fetch(pc);
+            match self.exec(bus, pc, d) {
+                Exec::Next(c) => { total += c; pc = match pending.take() { Some((t, _)) => t, None => pc.wrapping_add(4) }; }
+                Exec::Branch(c, target, taken) => {
+                    total += c;
+                    match pending.take() {
+                        Some(_) => pc = target,   // a branch in a delay slot: the second one wins
+                        None => { pending = Some((target, taken)); pc = pc.wrapping_add(4); }
+                    }
+                }
+                Exec::Exception => { self.in_delay = false; self.cycles += total as u64 + 1; return total + 1; }
+            }
+            self.in_delay = pending.is_some(); self.branch_taken = pending.map(|p| p.1).unwrap_or(false);
+            n += 1;
+            if n >= max && pending.is_none() { break; }
+        }
+        self.pc = pc; self.next_pc = pc.wrapping_add(4);
+        self.cycles += total as u64;
+        total
+    }
+    /// One instruction (with its delay slot when it branches); returns its cycles.
+    pub fn step<B: Bus>(&mut self, bus: &mut B) -> u32 { self.run(bus, 1) }
+
+    /// Executes one decoded instruction at `pc`.
+    #[inline(always)]
+    fn exec<B: Bus>(&mut self, bus: &mut B, pc: u32, d: Dec) -> Exec {
+        use ops::*;
+        macro_rules! exc { ($code:expr) => {{ self.current_pc = pc; self.exception($code); return Exec::Exception; }} }
         // the load delay: the value from the previous instruction lands now, after this one's reads
         let (lreg, lval) = (self.load_reg as usize, self.load_val);
         self.load_reg = 0;
         let mut cycles = 1;
-        let op = instr >> 26; let rs = ((instr >> 21) & 31) as usize; let rt = ((instr >> 16) & 31) as usize; let rd = ((instr >> 11) & 31) as usize;
-        let sa = (instr >> 6) & 31; let imm = instr & 0xFFFF; let simm = imm as i16 as i32 as u32;
+        let (rs, rt, rd) = (d.rs as usize, d.rt as usize, d.rd as usize);
+        let sa = d.sa as u32; let imm = d.imm; let simm = imm as i16 as i32 as u32;
         let (vs, vt) = (self.regs[rs], self.regs[rt]);
-        // pending load value becomes visible to later instructions (written before this one's own write)
         if lreg != 0 { self.regs[lreg] = lval; }
-        let _ = was_delay;
-        let mut branch = |cpu: &mut Cpu, taken: bool, target: u32| { cpu.in_delay = true; cpu.branch_taken = taken; if taken { cpu.next_pc = target; } };
-        match op {
-            0x00 => match instr & 0x3F {
-                0x00 => self.set(rd, vt << sa),
-                0x02 => self.set(rd, vt >> sa),
-                0x03 => self.set(rd, ((vt as i32) >> sa) as u32),
-                0x04 => self.set(rd, vt << (vs & 31)),
-                0x06 => self.set(rd, vt >> (vs & 31)),
-                0x07 => self.set(rd, ((vt as i32) >> (vs & 31)) as u32),
-                0x08 => branch(self, true, vs),
-                0x09 => { let ret = self.next_pc; branch(self, true, vs); self.set(rd, ret); }
-                0x0C => { self.exception(EXC_SYSCALL); return 1; }
-                0x0D => { self.exception(EXC_BREAK); return 1; }
-                0x10 => self.set(rd, self.hi),
-                0x11 => self.hi = vs,
-                0x12 => self.set(rd, self.lo),
-                0x13 => self.lo = vs,
-                0x18 => { let r = (vs as i32 as i64) * (vt as i32 as i64); self.hi = (r >> 32) as u32; self.lo = r as u32; cycles += 5; }
-                0x19 => { let r = (vs as u64) * (vt as u64); self.hi = (r >> 32) as u32; self.lo = r as u32; cycles += 5; }
-                0x1A => {
-                    let (n, d) = (vs as i32, vt as i32);
-                    if d == 0 { self.hi = n as u32; self.lo = if n >= 0 { 0xFFFFFFFF } else { 1 }; }
-                    else if n == i32::MIN && d == -1 { self.hi = 0; self.lo = 0x80000000; }
-                    else { self.hi = (n % d) as u32; self.lo = (n / d) as u32; }
-                    cycles += 20;
-                }
-                0x1B => { if vt == 0 { self.hi = vs; self.lo = 0xFFFFFFFF; } else { self.hi = vs % vt; self.lo = vs / vt; } cycles += 20; }
-                0x20 => { match (vs as i32).checked_add(vt as i32) { Some(r) => self.set(rd, r as u32), None => { self.exception(EXC_OVF); return 1; } } }
-                0x21 => self.set(rd, vs.wrapping_add(vt)),
-                0x22 => { match (vs as i32).checked_sub(vt as i32) { Some(r) => self.set(rd, r as u32), None => { self.exception(EXC_OVF); return 1; } } }
-                0x23 => self.set(rd, vs.wrapping_sub(vt)),
-                0x24 => self.set(rd, vs & vt),
-                0x25 => self.set(rd, vs | vt),
-                0x26 => self.set(rd, vs ^ vt),
-                0x27 => self.set(rd, !(vs | vt)),
-                0x2A => self.set(rd, ((vs as i32) < (vt as i32)) as u32),
-                0x2B => self.set(rd, (vs < vt) as u32),
-                _ => { self.exception(EXC_RI); return 1; }
-            },
-            0x01 => {
-                let target = self.pc.wrapping_add(simm << 2);
-                let cond = if rt & 1 != 0 { (vs as i32) >= 0 } else { (vs as i32) < 0 };
-                if rt & 0x1E == 0x10 { self.set(31, self.next_pc); }
-                branch(self, cond, target);
+        let link = pc.wrapping_add(8);
+        let rel = pc.wrapping_add(4).wrapping_add(simm << 2);
+        macro_rules! load { ($v:expr) => {{ self.load_reg = rt as u8; self.load_val = $v; cycles += 1; }} }
+        match d.op {
+            SLL => self.set(rd, vt << sa),
+            SRL => self.set(rd, vt >> sa),
+            SRA => self.set(rd, ((vt as i32) >> sa) as u32),
+            SLLV => self.set(rd, vt << (vs & 31)),
+            SRLV => self.set(rd, vt >> (vs & 31)),
+            SRAV => self.set(rd, ((vt as i32) >> (vs & 31)) as u32),
+            JR => return Exec::Branch(cycles, vs, true),
+            JALR => { self.set(rd, link); return Exec::Branch(cycles, vs, true); }
+            SYSCALL => exc!(EXC_SYSCALL),
+            BREAK => exc!(EXC_BREAK),
+            MFHI => self.set(rd, self.hi),
+            MTHI => self.hi = vs,
+            MFLO => self.set(rd, self.lo),
+            MTLO => self.lo = vs,
+            MULT => { let r = (vs as i32 as i64) * (vt as i32 as i64); self.hi = (r >> 32) as u32; self.lo = r as u32; cycles += 5; }
+            MULTU => { let r = (vs as u64) * (vt as u64); self.hi = (r >> 32) as u32; self.lo = r as u32; cycles += 5; }
+            DIV => {
+                let (n, dv) = (vs as i32, vt as i32);
+                if dv == 0 { self.hi = n as u32; self.lo = if n >= 0 { 0xFFFFFFFF } else { 1 }; }
+                else if n == i32::MIN && dv == -1 { self.hi = 0; self.lo = 0x80000000; }
+                else { self.hi = (n % dv) as u32; self.lo = (n / dv) as u32; }
+                cycles += 20;
             }
-            0x02 => { let t = (self.pc & 0xF0000000) | ((instr & 0x3FFFFFF) << 2); branch(self, true, t); }
-            0x03 => { let t = (self.pc & 0xF0000000) | ((instr & 0x3FFFFFF) << 2); let ret = self.next_pc; branch(self, true, t); self.set(31, ret); }
-            0x04 => { let t = self.pc.wrapping_add(simm << 2); branch(self, vs == vt, t); }
-            0x05 => { let t = self.pc.wrapping_add(simm << 2); branch(self, vs != vt, t); }
-            0x06 => { let t = self.pc.wrapping_add(simm << 2); branch(self, (vs as i32) <= 0, t); }
-            0x07 => { let t = self.pc.wrapping_add(simm << 2); branch(self, (vs as i32) > 0, t); }
-            0x08 => { match (vs as i32).checked_add(simm as i32) { Some(r) => self.set(rt, r as u32), None => { self.exception(EXC_OVF); return 1; } } }
-            0x09 => self.set(rt, vs.wrapping_add(simm)),
-            0x0A => self.set(rt, ((vs as i32) < (simm as i32)) as u32),
-            0x0B => self.set(rt, (vs < simm) as u32),
-            0x0C => self.set(rt, vs & imm),
-            0x0D => self.set(rt, vs | imm),
-            0x0E => self.set(rt, vs ^ imm),
-            0x0F => self.set(rt, imm << 16),
-            0x10 => match rs {
-                0x00 => { let v = match rd { 12 => self.sr, 13 => self.cause, 14 => self.epc, 8 => self.bad_vaddr, 15 => 0x00000002, _ => 0 }; self.load_reg = rt as u8; self.load_val = v; }
-                0x04 => match rd { 12 => self.sr = vt, 13 => self.cause = (self.cause & !0x300) | (vt & 0x300), _ => {} },
-                0x10 => { let mode = self.sr & 0x3F; self.sr = (self.sr & !0xF) | (mode >> 2); }
-                _ => { self.exception(EXC_RI); return 1; }
-            },
-            0x12 => {
-                if self.sr & (1 << 30) == 0 { self.cause = (self.cause & !0x30000000) | (2 << 28); self.exception(EXC_CPU); return 1; }
-                if instr & (1 << 25) != 0 { cycles += self.gte.command(instr); }
-                else {
-                    match rs {
-                        0x00 => { let v = self.gte.read_data(rd); self.load_reg = rt as u8; self.load_val = v; }
-                        0x02 => { let v = self.gte.read_ctrl(rd); self.load_reg = rt as u8; self.load_val = v; }
-                        0x04 => self.gte.write_data(rd, vt),
-                        0x06 => self.gte.write_ctrl(rd, vt),
-                        _ => { self.exception(EXC_RI); return 1; }
-                    }
+            DIVU => { if vt == 0 { self.hi = vs; self.lo = 0xFFFFFFFF; } else { self.hi = vs % vt; self.lo = vs / vt; } cycles += 20; }
+            ADD => { match (vs as i32).checked_add(vt as i32) { Some(r) => self.set(rd, r as u32), None => exc!(EXC_OVF) } }
+            ADDU => self.set(rd, vs.wrapping_add(vt)),
+            SUB => { match (vs as i32).checked_sub(vt as i32) { Some(r) => self.set(rd, r as u32), None => exc!(EXC_OVF) } }
+            SUBU => self.set(rd, vs.wrapping_sub(vt)),
+            AND => self.set(rd, vs & vt),
+            OR => self.set(rd, vs | vt),
+            XOR => self.set(rd, vs ^ vt),
+            NOR => self.set(rd, !(vs | vt)),
+            SLT => self.set(rd, ((vs as i32) < (vt as i32)) as u32),
+            SLTU => self.set(rd, (vs < vt) as u32),
+            BLTZ => { let t = (vs as i32) < 0; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BGEZ => { let t = (vs as i32) >= 0; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BLTZAL => { let t = (vs as i32) < 0; self.set(31, link); return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BGEZAL => { let t = (vs as i32) >= 0; self.set(31, link); return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            J => return Exec::Branch(cycles, (pc.wrapping_add(4) & 0xF0000000) | (imm << 2), true),
+            JAL => { self.set(31, link); return Exec::Branch(cycles, (pc.wrapping_add(4) & 0xF0000000) | (imm << 2), true); }
+            BEQ => { let t = vs == vt; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BNE => { let t = vs != vt; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BLEZ => { let t = (vs as i32) <= 0; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            BGTZ => { let t = (vs as i32) > 0; return Exec::Branch(cycles, if t { rel } else { link }, t); }
+            ADDI => { match (vs as i32).checked_add(simm as i32) { Some(r) => self.set(rt, r as u32), None => exc!(EXC_OVF) } }
+            ADDIU => self.set(rt, vs.wrapping_add(simm)),
+            SLTI => self.set(rt, ((vs as i32) < (simm as i32)) as u32),
+            SLTIU => self.set(rt, (vs < simm) as u32),
+            ANDI => self.set(rt, vs & imm),
+            ORI => self.set(rt, vs | imm),
+            XORI => self.set(rt, vs ^ imm),
+            LUI => self.set(rt, imm << 16),
+            MFC0 => { let v = match rd { 12 => self.sr, 13 => self.cause, 14 => self.epc, 8 => self.bad_vaddr, 15 => 0x00000002, _ => 0 }; load!(v); cycles -= 1; }
+            MTC0 => match rd { 12 => self.sr = vt, 13 => self.cause = (self.cause & !0x300) | (vt & 0x300), _ => {} },
+            RFE => { let mode = self.sr & 0x3F; self.sr = (self.sr & !0xF) | (mode >> 2); }
+            COP2 | MFC2 | CFC2 | MTC2 | CTC2 => {
+                if self.sr & (1 << 30) == 0 { self.cause = (self.cause & !0x30000000) | (2 << 28); exc!(EXC_CPU); }
+                match d.op {
+                    COP2 => cycles += self.gte.command(imm),
+                    MFC2 => { let v = self.gte.read_data(rd); load!(v); cycles -= 1; }
+                    CFC2 => { let v = self.gte.read_ctrl(rd); load!(v); cycles -= 1; }
+                    MTC2 => self.gte.write_data(rd, vt),
+                    _ => self.gte.write_ctrl(rd, vt),
                 }
             }
-            0x11 | 0x13 => { self.cause = (self.cause & !0x30000000) | ((op & 3) << 28); self.exception(EXC_CPU); return 1; }
-            0x20 => { let a = vs.wrapping_add(simm); let v = bus.read8(a) as i8 as i32 as u32; self.load_reg = rt as u8; self.load_val = v; cycles += 1; }
-            0x21 => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; self.exception(EXC_ADEL); return 1; } let v = bus.read16(a) as i16 as i32 as u32; self.load_reg = rt as u8; self.load_val = v; cycles += 1; }
-            0x22 => {
+            COPU => { self.cause = (self.cause & !0x30000000) | (imm << 28); exc!(EXC_CPU); }
+            LB => { let a = vs.wrapping_add(simm); let v = bus.read8(a) as i8 as i32 as u32; load!(v); }
+            LH => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; exc!(EXC_ADEL); } let v = bus.read16(a) as i16 as i32 as u32; load!(v); }
+            LWL => {
                 let a = vs.wrapping_add(simm);
                 let cur = if lreg == rt { lval } else { vt };
                 let w = bus.read32(a & !3);
                 let v = match a & 3 { 0 => (cur & 0x00FFFFFF) | (w << 24), 1 => (cur & 0x0000FFFF) | (w << 16), 2 => (cur & 0x000000FF) | (w << 8), _ => w };
-                self.load_reg = rt as u8; self.load_val = v; cycles += 1;
+                load!(v);
             }
-            0x23 => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; self.exception(EXC_ADEL); return 1; } let v = bus.read32(a); self.load_reg = rt as u8; self.load_val = v; cycles += 1; }
-            0x24 => { let a = vs.wrapping_add(simm); let v = bus.read8(a); self.load_reg = rt as u8; self.load_val = v; cycles += 1; }
-            0x25 => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; self.exception(EXC_ADEL); return 1; } let v = bus.read16(a); self.load_reg = rt as u8; self.load_val = v; cycles += 1; }
-            0x26 => {
+            LW => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; exc!(EXC_ADEL); } let v = bus.read32(a); load!(v); }
+            LBU => { let a = vs.wrapping_add(simm); let v = bus.read8(a); load!(v); }
+            LHU => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; exc!(EXC_ADEL); } let v = bus.read16(a); load!(v); }
+            LWR => {
                 let a = vs.wrapping_add(simm);
                 let cur = if lreg == rt { lval } else { vt };
                 let w = bus.read32(a & !3);
                 let v = match a & 3 { 0 => w, 1 => (cur & 0xFF000000) | (w >> 8), 2 => (cur & 0xFFFF0000) | (w >> 16), _ => (cur & 0xFFFFFF00) | (w >> 24) };
-                self.load_reg = rt as u8; self.load_val = v; cycles += 1;
+                load!(v);
             }
-            0x28 => { let a = vs.wrapping_add(simm); if !self.isolated() { bus.write8(a, vt & 0xFF); } cycles += 1; }
-            0x29 => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; self.exception(EXC_ADES); return 1; } if !self.isolated() { bus.write16(a, vt & 0xFFFF); } cycles += 1; }
-            0x2A => {
+            SB => { let a = vs.wrapping_add(simm); if !self.isolated() { bus.write8(a, vt & 0xFF); } cycles += 1; }
+            SH => { let a = vs.wrapping_add(simm); if a & 1 != 0 { self.bad_vaddr = a; exc!(EXC_ADES); } if !self.isolated() { bus.write16(a, vt & 0xFFFF); } cycles += 1; }
+            SWL => {
                 let a = vs.wrapping_add(simm);
                 if !self.isolated() {
                     let w = bus.read32(a & !3);
@@ -204,8 +273,8 @@ impl Cpu {
                 }
                 cycles += 1;
             }
-            0x2B => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; self.exception(EXC_ADES); return 1; } if !self.isolated() { bus.write32(a, vt); } cycles += 1; }
-            0x2E => {
+            SW => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; exc!(EXC_ADES); } if !self.isolated() { bus.write32(a, vt); } cycles += 1; }
+            SWR => {
                 let a = vs.wrapping_add(simm);
                 if !self.isolated() {
                     let w = bus.read32(a & !3);
@@ -214,15 +283,16 @@ impl Cpu {
                 }
                 cycles += 1;
             }
-            0x32 => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; self.exception(EXC_ADEL); return 1; } let v = bus.read32(a); self.gte.write_data(rt, v); cycles += 1; }
-            0x3A => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; self.exception(EXC_ADES); return 1; } let v = self.gte.read_data(rt); if !self.isolated() { bus.write32(a, v); } cycles += 1; }
-            _ => { self.exception(EXC_RI); return 1; }
+            LWC2 => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; exc!(EXC_ADEL); } let v = bus.read32(a); self.gte.write_data(rt, v); cycles += 1; }
+            SWC2 => { let a = vs.wrapping_add(simm); if a & 3 != 0 { self.bad_vaddr = a; exc!(EXC_ADES); } let v = self.gte.read_data(rt); if !self.isolated() { bus.write32(a, v); } cycles += 1; }
+            _ => exc!(EXC_RI),
         }
-        self.regs[0] = 0;
-        self.cycles += cycles as u64;
-        cycles
+        Exec::Next(cycles)
     }
 }
+
+/// What one instruction did: fell through, branched (cycles, target, taken) or raised an exception.
+enum Exec { Next(u32), Branch(u32, u32, bool), Exception }
 
 #[cfg(test)]
 mod tests {
@@ -270,13 +340,13 @@ mod tests {
         let mut code = vec![0u32; 16];
         code[0] = 0x0C000408; code[1] = 0x24010001; code[2] = 0x24020002; code[3] = 0x0000000D;   // break
         code[8] = 0x03E00008; code[9] = 0x24030003;
-        let (c, _) = run(&code, 6);
+        let (c, _) = run(&code, 4);   // a branch and its delay slot are one step
         assert_eq!((c.regs[1], c.regs[2], c.regs[3]), (1, 2, 3)); assert_eq!(c.regs[31], 0x80001008);
         // the break raised an exception: EPC = its address, cause code 9, pc at the handler
         assert_eq!(c.epc, 0x8000100C); assert_eq!((c.cause >> 2) & 0x1F, EXC_BREAK); assert_eq!(c.pc, 0x80000080);
         // bne taken / not taken with the delay slot executing either way
         let code = [0x24010001, 0x14200002, 0x24020002, 0x24030003, 0x24040004];   // r1=1; bne r1,r0,+2 (delay r2=2); r3=3 skipped; r4=4
-        let (c, _) = run(&code, 4);
+        let (c, _) = run(&code, 3);
         assert_eq!((c.regs[2], c.regs[3], c.regs[4]), (2, 0, 4));
         // an interrupt: SR IEc + IM2, cause IP2 -> exception 0 at the next step
         let mut c = Cpu::new(); let mut m = Mem(vec![0; 0x100000]);
