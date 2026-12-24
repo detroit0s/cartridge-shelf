@@ -97,6 +97,7 @@ pub fn ram_addr(system: &str, addr: u32) -> Option<u32> {
         "ngp" => match addr { 0x4000..=0x7FFF => Some(addr - 0x4000), 0x0000..=0x3FFF => Some(addr), _ => None },
         "ws" => match addr { 0x0000..=0xFFFF => Some(addr), _ => None },
         "a26" => match addr { 0x80..=0xFF => Some(addr - 0x80), 0x00..=0x7F => Some(addr), _ => None },
+        "lynx" => match addr { 0x0000..=0xFFFF => Some(addr), _ => None },
         "a78" => match addr { 0x1800..=0x27FF => Some(addr - 0x1800), 0x40..=0xFF => Some(addr + 0x800), 0x140..=0x1FF => Some(addr + 0x800), 0x0000..=0x0FFF => Some(addr), _ => None },
         "vb" => match addr { 0x0500_0000..=0x05FF_FFFF => Some(addr & 0xFFFF), 0x0600_0000..=0x06FF_FFFF => Some(0x10000 + (addr & 0xFFFF)), 0x0000..=0x1FFFF => Some(addr), _ => None },
         "gba" => match addr {

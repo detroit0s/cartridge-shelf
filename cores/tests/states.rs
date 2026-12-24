@@ -144,3 +144,16 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("a78", samples::a78());
 }
+
+/// Atari Lynx: the homebrew sample paints the screen red; 160 x 102 must be red, states exact.
+#[test] fn lynx() {
+    let mut core = create("lynx", samples::lynx()).expect("core");
+    let mut audio = Vec::new();
+    for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
+    assert_eq!((core.width(), core.height()), (160, 102));
+    let fb = core.framebuffer();
+    let red = fb.chunks_exact(4).filter(|p| p[0] == 255 && p[1] == 0 && p[2] == 0).count();
+    assert_eq!(red, 160 * 102, "the screen is not red: {red} of {} pixels; {}", 160 * 102, core.debug());
+    assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
+    round_trip("lynx", samples::lynx());
+}

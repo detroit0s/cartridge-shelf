@@ -404,10 +404,31 @@ pairs, pure tones and the 4 / 5 / 9 / 17-bit noises). No BIOS: the cartridge is 
 (id 51), online play and the phone come with it; very fast (only the lines' fetches cost). Not
 there yet: the high-score cartridge, the light gun, the SOUPER mapper, PAL timing.
 
+## Our Atari Lynx core
+
+`cores/src/lynx/`: the 65C02 (`cpu.rs`: the CMOS set with its own cycle counts, unit tests),
+Mikey (`mikey.rs`: the eight timers with their linking chain, timer 0 as the line and timer 2 as
+the frame, the four audio channels with their 12-bit shift registers, taps, volume, integrate mode,
+attenuation, pan and stereo, the interrupt flags, the system control and port bits that drive the
+cartridge, a loopback UART, the display DMA of 80 bytes a line into 102 lines, the 16-colour
+palette), Suzy (`suzy.rs`: the sprite control blocks chained in RAM, the four quadrants, 8.8
+scaling with stretch and tilt, packed and literal data of 1 to 4 bits a pixel, the eight sprite
+types with their collision rules, the collision buffer and depository, the everon bit, the
+16 x 16 multiplier with accumulate and the 32 / 16 divider, the joystick with the left-handed
+swap), 64 KB of RAM, the memory map register, and the cartridge addressed through its 8-bit
+shifter and 11-bit counter from the .lnx header's page sizes (or guessed for bare files). No boot
+ROM is needed: the console's boot code only decrypts the cartridge's first frame with a public key
+and jumps to it, and that decryption (51-byte blocks cubed modulo the published 408-bit key, the
+running sums) is done here directly; BLL "BS93" homebrew loads straight into RAM. Games whose
+header asks for a vertical hold come out turned, 102 x 160, with the pad turned. Controls: A and B,
+Option 1 on L or X, Option 2 on R or Y, Pause on START. Save states, rewind, cheats (raw
+`0000-FFFF`), RetroAchievements (id 13), online play and the phone come with it. Not there yet:
+the cartridge EEPROM saves, the ComLynx cable, the LCD ghosting look, PAL.
+
 ## The other consoles: libretro cores in our player
 
 Our own cores play Game Boy, Game Boy Color, NES, Game Boy Advance, DS, Master System, Game
-Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600 and Atari 7800. For the rest the native
+Gear, PC Engine, Neo Geo Pocket, WonderSwan, Virtual Boy, Atari 2600, Atari 7800 and Lynx. For the rest the native
 player is also a **libretro host** (`player/src/libretro.rs`): the backend hands it a core file
 (`--core x_libretro.so`) and the player runs the core with its own screen, sound, buttons and menus,
 so save states, rewind, cheats, screenshots, the Buttons page, online play (lockstep) and
@@ -424,7 +445,7 @@ through a canvas (`player/src/canvas.rs`) with two backends, SDL's renderer and 
 | WonderSwan (`ws`: .ws .wsc) and Virtual Boy (`vb`: .vb) run on our own cores | beetle wswan / vb stay installed as fallbacks | Debian packages |
 | PlayStation (`psx`: .cue .chd .pbp .m3u) | pcsx_rearmed | Libretro cores workflow |
 | PC Engine CD (`pcecd`: .cue .chd; HuCards `pce` run on our own core) | beetle pce fast | Libretro cores workflow |
-| Lynx (`lynx`: .lnx); Atari 2600 (`a26`), 7800 (`a78`) and Neo Geo Pocket (`ngp`: .ngp .ngc) run on our own cores | handy (stella2014, prosystem and beetle ngp stay built as fallbacks) | Libretro cores workflow |
+| Atari 2600 (`a26`), 7800 (`a78`), Lynx (`lynx`: .lnx) and Neo Geo Pocket (`ngp`: .ngp .ngc) all run on our own cores | stella2014, prosystem, handy and beetle ngp stay built as fallbacks | Libretro cores workflow |
 | Sega 32X (`32x`) | picodrive | Libretro cores workflow |
 | Nintendo 64 (`n64`: .n64 .z64 .v64) | mupen64plus-next (GLES) | Libretro cores workflow |
 | PSP (`psp`: .cso .iso .pbp) | PPSSPP (GLES) | Libretro cores workflow |

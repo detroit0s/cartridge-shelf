@@ -132,7 +132,7 @@ pub fn sms() -> Vec<u8> {
 
 /// (label, system, sample) for every core.
 pub fn all() -> Vec<(&'static str, &'static str, Vec<u8>)> {
-    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78())]
+    vec![("gb", "gb", gb()), ("nes", "nes", nes()), ("gba", "gba", gba()), ("nds", "nds", nds()), ("nds3d", "nds", nds_3d()), ("sms", "sms", sms()), ("pce", "pce", pce()), ("ngp", "ngp", ngp()), ("ws", "ws", ws()), ("vb", "vb", vb()), ("a26", "a26", a26()), ("a78", "a78", a78()), ("lynx", "lynx", lynx())]
 }
 
 /// PC Engine: colour 0 of the palette set to red, the background on, then a loop that scrolls
@@ -277,5 +277,29 @@ pub fn a78() -> Vec<u8> {
     ];
     rom[..code.len()].copy_from_slice(&code);
     rom[0x3FFA] = 0x36; rom[0x3FFB] = 0xC0; rom[0x3FFC] = 0x00; rom[0x3FFD] = 0xC0; rom[0x3FFE] = 0x36; rom[0x3FFF] = 0xC0;   // a 16 KB cartridge sits at $C000
+    rom
+}
+
+/// Atari Lynx: a BLL "BS93" homebrew program loaded at $0200 that sets palette entry 0 to red,
+/// points the display at $2000, clears those 8160 bytes to index 0 and loops: a red picture.
+pub fn lynx() -> Vec<u8> {
+    let code: Vec<u8> = vec![
+        0x78, 0xD8, 0xA2, 0xFF, 0x9A,                                  // SEI ; CLD ; LDX #$FF ; TXS
+        0xA9, 0x00, 0x8D, 0xA0, 0xFD,                                  // GREEN0 = 0
+        0xA9, 0x0F, 0x8D, 0xB0, 0xFD,                                  // BLUERED0 = $0F (red 15, blue 0)
+        0xA9, 0x00, 0x8D, 0x94, 0xFD, 0xA9, 0x20, 0x8D, 0x95, 0xFD,    // DISPADR = $2000
+        0xA9, 0x20, 0x85, 0x01, 0x64, 0x00,                            // ($00) = $2000
+        0xA2, 0x20,                                                    // 32 pages
+        0xA0, 0x00, 0xA9, 0x00,                                        // clear: LDY #0 ; LDA #0
+        0x91, 0x00, 0xC8, 0xD0, 0xFB,                                  // STA ($00),Y ; INY ; BNE
+        0xE6, 0x01, 0xCA, 0xD0, 0xF6,                                  // INC $01 ; DEX ; BNE
+        0xA9, 0x9E, 0x8D, 0x00, 0xFD, 0xA9, 0x18, 0x8D, 0x01, 0xFD,    // TIM0BKUP = $9E ; TIM0CTLA = $18
+        0xA9, 0x68, 0x8D, 0x08, 0xFD, 0xA9, 0x1F, 0x8D, 0x09, 0xFD,    // TIM2BKUP = $68 ; TIM2CTLA = $1F
+        0xA9, 0x09, 0x8D, 0x92, 0xFD,                                  // DISPCTL = DMA on, colour
+        0x80, 0xFE,                                                    // BRA *
+    ];
+    let mut rom = vec![0x80, 0x08, 0x02, 0x00, (code.len() >> 8) as u8, code.len() as u8];
+    rom.extend_from_slice(b"BS93");
+    rom.extend_from_slice(&code);
     rom
 }

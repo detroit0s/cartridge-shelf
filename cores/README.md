@@ -14,6 +14,7 @@ Cartridge Shelf's own emulators, written from scratch in Rust:
 | `src/vb/` | Virtual Boy (V810 with bit strings and floats, the VIP with its 32 worlds in normal / H-bias / affine / object modes and the frame timing, the VSU's five waves and noise with envelopes and sweep, timer, pad serial read, 64 KB save RAM; the left eye shown in red) |
 | `src/a26/` | Atari 2600 (6507 with exact cycles and the undocumented opcodes, the TIA drawn clock by clock: playfield, players, missiles, ball, collisions, HMOVE, the two sound channels; the RIOT timer and switches; F8 / F6 / F4 / FA / E0 / 3F bank switching and Superchip RAM) |
 | `src/a78/` | Atari 7800 (the 2600's 6502 and TIA sound, MARIA with its display list lists, display lists, write and indirect modes, holey DMA, the four read modes and cycle stealing, the display list interrupt; the RIOT; .a78 header cartridge types: SuperGame and its RAM / ROM / large variants, Absolute, Activision; a POKEY) |
+| `src/lynx/` | Atari Lynx (65C02, Mikey's timers with their chain, four audio channels, interrupts, display DMA and palette, Suzy's sprite engine with scaling, stretch, tilt, packed and literal data, eight types and collisions, the multiplier and divider, the cartridge shifter and counter, the loader decryption in place of the boot ROM, BS93 homebrew) |
 
 ## Build for the launcher
 
