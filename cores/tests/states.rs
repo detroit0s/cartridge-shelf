@@ -186,16 +186,20 @@ fn round_trip(system: &str, rom: Vec<u8>) {
     round_trip("snes", samples::snes());
 }
 
-/// PlayStation: the sample fills VRAM red through the GPU; 320 x 240 must be red, states exact.
+/// PlayStation: the sample fills VRAM red and draws a green triangle in the lower left; states exact.
 #[test] fn psx() {
     let mut core = create("psx", samples::psx()).expect("core");
     let mut audio = Vec::new();
     for _ in 0..4 { core.run_frame(); audio.clear(); core.take_audio(&mut audio); }
     assert_eq!((core.width(), core.height()), (320, 240));
     let fb = core.framebuffer();
-    let want = [255, 0, 0, 255];
-    let red = fb.chunks_exact(4).take(320 * 240).filter(|p| p == &&want[..]).count();
-    assert_eq!(red, 320 * 240, "the screen is not red: {red} of {} pixels; {}", 320 * 240, core.debug());
+    let red = [255, 0, 0, 255]; let green = [0, 255, 0, 255];
+    let reds = fb.chunks_exact(4).take(320 * 240).filter(|p| p == &&red[..]).count();
+    let greens = fb.chunks_exact(4).take(320 * 240).filter(|p| p == &&green[..]).count();
+    assert_eq!(reds + greens, 320 * 240, "other colours on screen: {}", core.debug());
+    assert!((9000..10200).contains(&greens), "the triangle covers {greens} pixels, about 9600 expected; {}", core.debug());
+    let px = |x: usize, y: usize| &fb[(y * 320 + x) * 4..(y * 320 + x) * 4 + 4];
+    assert_eq!(px(10, 230), &green[..]); assert_eq!(px(300, 10), &red[..]); assert_eq!(px(150, 130), &red[..]);
     assert!(audio.len() > 1000, "a frame of sound is about 1600 values: {}", audio.len());
     round_trip("psx", samples::psx());
 }

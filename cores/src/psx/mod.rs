@@ -290,7 +290,7 @@ impl Psx {
     }
 
     // ---- memory
-    #[inline] fn ram_read32(&self, a: u32) -> u32 { let i = (a & 0x1FFFFC) as usize; u32::from_le_bytes([self.ram[i], self.ram[i + 1], self.ram[i + 2], self.ram[i + 3]]) }
+    #[inline] fn ram_read32(&self, a: u32) -> u32 { let i = (a & 0x1FFFFC) as usize; u32::from_le_bytes(self.ram[i..i + 4].try_into().unwrap()) }
     #[inline] fn ram_write32(&mut self, a: u32, v: u32) { let i = (a & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); }
 
     fn io_read(&mut self, a: u32, size: u32) -> u32 {
@@ -434,12 +434,18 @@ impl Psx {
 }
 
 impl cpu::Bus for Psx {
-    fn read8(&mut self, a: u32) -> u32 { self.read(a, 1) }
-    fn read16(&mut self, a: u32) -> u32 { self.read(a, 2) }
-    fn read32(&mut self, a: u32) -> u32 { self.read(a, 4) }
-    fn write8(&mut self, a: u32, v: u32) { self.write(a, v & 0xFF, 1) }
-    fn write16(&mut self, a: u32, v: u32) { self.write(a, v & 0xFFFF, 2) }
-    fn write32(&mut self, a: u32, v: u32) { self.write(a, v, 4) }
+    // RAM and the BIOS are nearly every access: straight to the bytes, the decoder for the rest
+    #[inline] fn read8(&mut self, a: u32) -> u32 { let p = a & 0x1FFFFFFF; if p < 0x800000 { self.ram[(p & 0x1FFFFF) as usize] as u32 } else { self.read(a, 1) } }
+    #[inline] fn read16(&mut self, a: u32) -> u32 { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; u16::from_le_bytes([self.ram[i], self.ram[i + 1]]) as u32 } else { self.read(a, 2) } }
+    #[inline] fn read32(&mut self, a: u32) -> u32 {
+        let p = a & 0x1FFFFFFF;
+        if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; return u32::from_le_bytes(self.ram[i..i + 4].try_into().unwrap()); }
+        if (0x1FC00000..0x1FC80000).contains(&p) && !self.bios.is_empty() { let i = (p & 0x7FFFC) as usize; return u32::from_le_bytes(self.bios[i..i + 4].try_into().unwrap()); }
+        self.read(a, 4)
+    }
+    #[inline] fn write8(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { self.ram[(p & 0x1FFFFF) as usize] = v as u8; } else { self.write(a, v & 0xFF, 1) } }
+    #[inline] fn write16(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFE) as usize; self.ram[i..i + 2].copy_from_slice(&(v as u16).to_le_bytes()); } else { self.write(a, v & 0xFFFF, 2) } }
+    #[inline] fn write32(&mut self, a: u32, v: u32) { let p = a & 0x1FFFFFFF; if p < 0x800000 { let i = (p & 0x1FFFFC) as usize; self.ram[i..i + 4].copy_from_slice(&v.to_le_bytes()); } else { self.write(a, v, 4) } }
 }
 
 const STATE_VERSION: u16 = 1;

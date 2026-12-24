@@ -383,6 +383,10 @@ pub fn psx() -> Vec<u8> {
     gp0(&mut code, 0x0200_00FF);            // fill red
     gp0(&mut code, 0x0000_0000);            // at 0,0
     gp0(&mut code, 0x00F0_0140);            // 320 x 240
+    gp0(&mut code, 0x2000_FF00);            // a flat green triangle in the lower left
+    gp0(&mut code, 0x00F0_0000);            //   (0, 240)
+    gp0(&mut code, 0x0078_0000);            //   (0, 120)
+    gp0(&mut code, 0x00F0_00A0);            //   (160, 240)
     let here = 0x8001_0000 + code.len() as u32 * 4;
     code.push(0x0800_0000 | ((here >> 2) & 0x3FF_FFFF));   // j here
     code.push(0);

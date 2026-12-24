@@ -314,19 +314,23 @@ impl Gpu {
         };
         let (pr, pg, pb) = (plane(v[0].r, v[1].r, v[2].r), plane(v[0].g, v[1].g, v[2].g), plane(v[0].b, v[1].b, v[2].b));
         let (pu, pv) = (plane(v[0].u, v[1].u, v[2].u), plane(v[0].v, v[1].v, v[2].v));
-        let at = |p: (i64, i64, i64), x: i32, y: i32| -> i32 { ((p.0 + p.1 * (x - v[0].x) as i64 + p.2 * (y - v[0].y) as i64) >> 16) as i32 };
+        // the attributes step along each row instead of being recomputed per pixel
+        let start = |p: (i64, i64, i64), y: i32| -> i64 { p.0 + p.1 * (x0 - v[0].x) as i64 + p.2 * (y - v[0].y) as i64 };
+        let (s0, s1, s2) = (-((v[2].y - v[1].y) as i64), -((v[0].y - v[2].y) as i64), -((v[1].y - v[0].y) as i64));
         for y in y0..y1 {
             let mut w0 = edge(&v[1], &v[2], x0, y) + bias[0];
             let mut w1 = edge(&v[2], &v[0], x0, y) + bias[1];
             let mut w2 = edge(&v[0], &v[1], x0, y) + bias[2];
-            let (s0, s1, s2) = (-((v[2].y - v[1].y) as i64), -((v[0].y - v[2].y) as i64), -((v[1].y - v[0].y) as i64));
+            let (mut cr, mut cg, mut cb) = (start(pr, y), start(pg, y), start(pb, y));
+            let (mut cu, mut cv) = (start(pu, y), start(pv, y));
             for x in x0..x1 {
                 if w0 >= 0 && w1 >= 0 && w2 >= 0 {
-                    let (r, g, b) = if gour { (at(pr, x, y).clamp(0, 255), at(pg, x, y).clamp(0, 255), at(pb, x, y).clamp(0, 255)) } else { (v[0].r, v[0].g, v[0].b) };
-                    let (u, tv) = if tex { (at(pu, x, y).clamp(0, 255), at(pv, x, y).clamp(0, 255)) } else { (0, 0) };
+                    let (r, g, b) = if gour { (((cr >> 16) as i32).clamp(0, 255), ((cg >> 16) as i32).clamp(0, 255), ((cb >> 16) as i32).clamp(0, 255)) } else { (v[0].r, v[0].g, v[0].b) };
+                    let (u, tv) = if tex { (((cu >> 16) as i32).clamp(0, 255), ((cv >> 16) as i32).clamp(0, 255)) } else { (0, 0) };
                     self.shade(x, y, r, g, b, u, tv, tex, raw, semi, page, clut, dither);
                 }
                 w0 += s0; w1 += s1; w2 += s2;
+                cr += pr.1; cg += pg.1; cb += pb.1; cu += pu.1; cv += pv.1;
             }
         }
     }
