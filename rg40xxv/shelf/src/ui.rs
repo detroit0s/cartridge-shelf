@@ -204,6 +204,21 @@ impl Ui {
         w
     }
 
+    /// The volume / brightness bar: a small panel at the top with the text and a filled bar.
+    pub fn draw_osd(&self, r: &Renderer, fonts: &mut Fonts, text: &str, frac: f32) {
+        let Fonts { pix, term: _ } = fonts;
+        let text = crate::lang::tr(text);
+        let w = (pix.width(&text, 10) + 36.0).max(220.0);
+        let (x, y) = ((self.w - w) / 2.0, 56.0);
+        self.rect(r, x + 4.0, y + 4.0, w, 54.0, [0.0, 0.0, 0.0, 0.8]);
+        self.rect(r, x, y, w, 54.0, rgba(PANEL, 0.98));
+        self.frame(r, x, y, w, 54.0, 3.0, rgba(ACCENT, 1.0));
+        pix.draw(r, &self.proj, &text, x + 18.0, y + 12.0, 10, rgba(INK, 1.0));
+        let (bx, by, bw, bh) = (x + 18.0, y + 34.0, w - 36.0, 8.0);
+        self.rect(r, bx, by, bw, bh, rgba(DIM, 0.35));
+        self.rect(r, bx, by, bw * frac.clamp(0.0, 1.0), bh, rgba(ACCENT, 1.0));
+    }
+
     pub fn draw_toast(&self, r: &Renderer, fonts: &mut Fonts, t: &Toast) {
         let Fonts { pix, term: f } = fonts;
         let _ = &f;

@@ -130,6 +130,8 @@ pub fn set_volume(percent: i32) -> Result<i32, String> {
 }
 
 fn note(text: String) {
+    // the shelf and the player watch this file and draw the volume / brightness bar from it
+    let _ = std::fs::write("/tmp/cartridge-osd", &text);
     let mut h = HW.lock().unwrap();
     h.note = text;
     h.note_seq += 1;

@@ -67,7 +67,7 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
-    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value, files: Value,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value, files: Value, osd: Option<(String, i32, f32)>,
     bt_cache: Value, upload_open: Option<Instant>,
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
@@ -145,7 +145,7 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -154,7 +154,13 @@ fn run() -> Result<(), String> {
     let mut last = Instant::now();
     let mut pad_seen = 0u64;
     let mut last_hw = Instant::now();
+    // the backend writes "Volume 60%" or "Brightness 50%" here when the keys are pressed
+    let osd_path = std::path::Path::new("/tmp/cartridge-osd");
+    let mut osd_seen = std::fs::metadata(osd_path).and_then(|m| m.modified()).ok();
     while !app.quit {
+        if let Ok(t) = std::fs::metadata(osd_path).and_then(|m| m.modified()) {
+            if Some(t) != osd_seen { osd_seen = Some(t); if let Ok(s) = std::fs::read_to_string(osd_path) { app.show_osd(&s); } }
+        }
         // ---- input: SDL (keyboard, PC controllers) and the console's own buttons (pad.rs)
         while unsafe { (s.PollEvent)(ev.as_mut_ptr()) } != 0 {
             match sdl::decode(&ev) {
@@ -273,6 +279,12 @@ impl App {
     fn set_sel(&mut self, i: usize) { let n = self.view().len(); self.lib.settings["__sel"] = json!(i.min(n.saturating_sub(1))); }
     fn game(&self) -> Option<Game> { self.view().get(self.sel()).cloned() }
     fn native(&self, g: &Game) -> bool { self.lib.native.iter().any(|s| *s == g.system) }
+    /// "Volume 60%": the bar at the top for a moment
+    fn show_osd(&mut self, s: &str) {
+        let s = s.trim();
+        let pct: i32 = s.rsplit(' ').next().and_then(|p| p.trim_end_matches('%').parse().ok()).unwrap_or(0);
+        self.osd = Some((s.to_string(), pct, self.time));
+    }
     fn toast(&mut self, t: &str, err: bool) { if err { self.sfx_q.push("error"); } self.toast = Some(Toast { text: t.into(), err, until: self.time + if err { 4.0 } else { 2.4 } }); }
 
     fn call(&mut self, name: &str, body: Value, then: Then, busy: Option<&str>) {
@@ -1284,6 +1296,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
             fonts.pix.draw(r, &ui.proj, &t, (w - tw) / 2.0 + 20.0, 38.0, 10, rgba(INK, 1.0));
         }
         if let Some(t) = &self.toast { ui.draw_toast(r, fonts, t); }
+        if let Some((text, pct, at)) = &self.osd { if self.time - at < 1.6 { ui.draw_osd(r, fonts, text, *pct as f32 / 100.0); } }
     }
 }
 

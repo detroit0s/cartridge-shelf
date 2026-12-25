@@ -471,6 +471,10 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
     let mut low_battery: Option<Instant> = None;
     let mut bat_checked = Instant::now() - Duration::from_secs(60);
     let mut notice: Option<(String, Instant)> = None;
+    // the volume / brightness bar: the backend writes "Volume 60%" to this file on each key press
+    let osd_path = std::path::Path::new("/tmp/cartridge-osd");
+    let mut osd_seen = std::fs::metadata(osd_path).and_then(|m| m.modified()).ok();
+    let mut osd: Option<(String, i32, Instant)> = None;
     unsafe {
         if (sdl.Init)(sdl::INIT_VIDEO) != 0 { return Err(format!("no screen: {}", sdl.error())); }
         let sound_ok = (sdl.Init)(sdl::INIT_AUDIO) == 0;
@@ -876,6 +880,21 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
                     canvas.copy(bt, Some(sdl::Rect { x: 0, y: out_h - 36, w: out_w, h: 36 }), false, true, false);
                     canvas.destroy(bt);
                 } else if let Some(r) = ra_session.as_mut() { r.popup = None; }
+            }
+            if let Ok(t) = std::fs::metadata(osd_path).and_then(|m| m.modified()) {
+                if Some(t) != osd_seen { osd_seen = Some(t); if let Ok(s) = std::fs::read_to_string(osd_path) { let s = s.trim().to_string(); let pct = s.rsplit(' ').next().and_then(|p| p.trim_end_matches('%').parse().ok()).unwrap_or(0); osd = Some((s, pct, Instant::now())); } }
+            }
+            if let Some((text, pct, since)) = osd.clone() {
+                if since.elapsed() < Duration::from_millis(1600) {
+                    let img = menu::banner(out_w as usize, 36, &pause, &text);
+                    let bt = canvas.texture(out_w, 36);
+                    canvas.update(bt, &img, out_w * 4);
+                    canvas.copy(bt, Some(sdl::Rect { x: 0, y: 0, w: out_w, h: 36 }), false, true, false);
+                    canvas.destroy(bt);
+                    let (bx, bw) = (out_w / 4, out_w / 2);
+                    canvas.fill(sdl::Rect { x: bx, y: 40, w: bw, h: 8 }, [30, 30, 40, 230]);
+                    canvas.fill(sdl::Rect { x: bx, y: 40, w: bw * pct.clamp(0, 100) / 100, h: 8 }, [255, 230, 80, 255]);
+                } else { osd = None; }
             }
             if let Some((text, since)) = notice.clone() {
                 if since.elapsed() < Duration::from_secs(3) {
