@@ -181,4 +181,7 @@ static TABLE: &[(&str, [&str; 4])] = &[
     ("Open the player", ["Ouvrir le lecteur", "Speler openen", "Player öffnen", "Abrir el reproductor"]),
     ("the songs, the record", ["les morceaux, le disque", "de nummers, de plaat", "die Titel, die Platte", "las canciones, el disco"]),
     ("Stop the music", ["Arrêter la musique", "Muziek stoppen", "Musik stoppen", "Parar la música"]),
+    ("PAUSE", ["PAUSE", "PAUZE", "PAUSE", "PAUSA"]),
+    ("PLAY", ["LECTURE", "SPELEN", "ABSPIELEN", "REPRODUCIR"]),
+    ("< > seek · X folder · Y search · SELECT shuffle · B back", ["< > avancer · X dossier · Y chercher · SELECT aléatoire · B retour", "< > spoelen · X map · Y zoeken · SELECT willekeurig · B terug", "< > spulen · X Ordner · Y suchen · SELECT zufällig · B zurück", "< > avanzar · X carpeta · Y buscar · SELECT aleatorio · B volver"]),
 ];
