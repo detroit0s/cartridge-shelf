@@ -12,11 +12,12 @@ J=$(nproc)
 CROSS=("CC=aarch64-linux-gnu-gcc -mcpu=cortex-a53" "CXX=aarch64-linux-gnu-g++ -mcpu=cortex-a53" AR=aarch64-linux-gnu-ar "LD=aarch64-linux-gnu-g++ -mcpu=cortex-a53" STRIP=aarch64-linux-gnu-strip)
 A53="-mcpu=cortex-a53"
 
-build() {   # <core name> <libretro repository> <folder with the makefile> <makefile> [make arguments…]
+build() {   # <core name> <repository: a libretro one by name, any other as owner/name> <folder with the makefile> <makefile> [make arguments…]
   local name=$1 repo=$2 dir=$3 mk=$4; shift 4
+  case $repo in */*) ;; *) repo=libretro/$repo ;; esac
   echo "=== $name ($repo)"
   local t=$SECONDS
-  if git clone --depth 1 --recursive -q "https://github.com/libretro/$repo" "$name" \
+  if git clone --depth 1 --recursive -q "https://github.com/$repo" "$name" \
      && (cd "$name/$dir" && make -f "$mk" -j"$J" platform=unix "${CROSS[@]}" "$@" > build.log 2>&1); then
     local so; so=$(find "$name" -name "${name}_libretro.so" | head -1)
     if [ -n "$so" ]; then
@@ -45,8 +46,9 @@ build puae             libretro-uae              .                  Makefile
 build vice_x64         vice-libretro             .                  Makefile           EMUTYPE=x64
 build fuse             fuse-libretro             .                  Makefile
 build dosbox_pure      dosbox-pure               .                  Makefile
-build yabause          yabause                   yabause/src/libretro Makefile
-build gearcoleco       Gearcoleco                platforms/libretro Makefile
+# yabause: its makefile only drops the x86-only -mfpmath=sse flag when the build host itself is aarch64
+build yabause          yabause                   yabause/src/libretro Makefile           HAVE_SSE=0
+build gearcoleco       drhelius/Gearcoleco       platforms/libretro Makefile
 build freeintv         FreeIntv                  .                  Makefile
 build vecx             libretro-vecx             .                  Makefile
 build pokemini         PokeMini                  .                  Makefile
