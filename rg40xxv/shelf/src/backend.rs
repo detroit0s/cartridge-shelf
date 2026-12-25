@@ -61,6 +61,9 @@ impl Backend {
     }
 
     pub fn library(&self) -> Result<Library, String> { Ok(parse_library(&self.api("library", json!({}))?)) }
+
+    /// A SteamGridDB thumbnail through the backend: the shelf has no TLS of its own.
+    pub fn thumb_url(&self, url: &str) -> String { format!("{}/thumb/{}?u={}", self.base, self.token.read().unwrap(), url_encode(url)) }
 }
 
 /// The session token the backend writes into its page (a new one each time it starts).
@@ -129,4 +132,12 @@ fn parse_iso(s: &str) -> Option<u64> {
     let doy = (153 * m2 + 2) / 5 + d as i64 - 1; let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
     Some((days as u64) * 86400 + h * 3600 + mi * 60 + se)
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { out.push(b as char); } else { out.push_str(&format!("%{b:02X}")); }
+    }
+    out
 }

@@ -2738,6 +2738,19 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }
+    } else if let Some(rest) = path.strip_prefix("/thumb/") {
+        // /thumb/<token>?u=<url>: a SteamGridDB thumbnail fetched for the console's own shelf, which has no
+        // TLS of its own; only SteamGridDB's image servers
+        let u = req.url().split("u=").nth(1).map(|v| url_decode(v.split('&').next().unwrap_or(""))).unwrap_or_default();
+        let host = u.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or("");
+        if rest != token || !(host == "steamgriddb.com" || host.ends_with(".steamgriddb.com")) {
+            respond(req, 403, "text/plain", b"forbidden".to_vec(), "no-store");
+            return;
+        }
+        match http_get(&u, None) {
+            Ok(b) => respond(req, 200, "application/octet-stream", b, "max-age=86400"),
+            Err(_) => respond(req, 502, "text/plain", b"no image".to_vec(), "no-store"),
+        }
     } else if let Some(rest) = path.strip_prefix("/covers/") {
         match safe_join(&covers_dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=31536000, immutable"),

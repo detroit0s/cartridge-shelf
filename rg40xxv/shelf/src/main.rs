@@ -403,7 +403,7 @@ impl App {
             Then::ArtList(kind) => {
                 if let Some(g) = &mut self.gallery { if g.kind == kind && g.loading {
                     let items = v["items"].as_array().cloned().unwrap_or_default().iter().map(|it| ArtItem {
-                        url: it["url"].as_str().unwrap_or("").to_string(), thumb: it["thumb"].as_str().unwrap_or("").to_string(),
+                        url: it["url"].as_str().unwrap_or("").to_string(), thumb: self.backend.thumb_url(it["thumb"].as_str().unwrap_or("")),
                         w: it["w"].as_u64().unwrap_or(0), h: it["h"].as_u64().unwrap_or(0), author: it["author"].as_str().unwrap_or("").to_string() }).collect();
                     g.fill(items);
                 } }

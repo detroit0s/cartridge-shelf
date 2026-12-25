@@ -121,3 +121,6 @@ the screen is enough for the visual things (shelf, scaling, TV).
 - The screen (cage + shelf) aborted once, exactly when I stepped the clock forward by eight
   months; it came back by itself in a second. Watch whether the first time sync at boot does the
   same.
+- **Gallery tiles all "×"** on the first look (build 6426f44): the shelf's HTTP client has no TLS, so
+  it could not fetch the https thumbnails itself. Now the backend fetches them (`/thumb/<token>?u=`,
+  SteamGridDB hosts only) and the shelf asks it.
