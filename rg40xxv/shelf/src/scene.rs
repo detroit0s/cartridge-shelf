@@ -15,6 +15,8 @@ const CASE_H: f32 = 5.0 * 0.58;
 const CASE_D: f32 = 0.62 * 0.58;
 const SHELF_Y: f32 = 0.75;
 const CONSOLE_Z: f32 = 4.2;
+/// The consoles row drawn smaller than the models are: it is a selector under the shelf, not the show.
+const CONSOLE_SCALE: f32 = 0.8;
 const FLOOR_Y: f32 = -1.2;
 const SPACING: f32 = 2.5;
 
@@ -374,8 +376,8 @@ impl Scene {
             let o = k as f32 - self.row_pos;
             let anim = self.play_anim.map(|(t, _)| ease_in_out((t * 1.6).min(1.0))).unwrap_or(0.0);
             let focus = if self.row_focus || anim > 0.0 { (1.0 - o.abs()).max(0.0) * anim.max(if self.row_focus { 1.0 } else { 0.0 }) } else { 0.0 };
-            let x = o * 3.0;
-            let s = 1.0 + focus * 0.15;
+            let x = o * 3.0 * CONSOLE_SCALE;
+            let s = CONSOLE_SCALE * (1.0 + focus * 0.15);
             let base = M4::translate(v3(x, FLOOR_Y, CONSOLE_Z - focus * 0.6)).mul(&M4::rot_y(-o * 0.1)).mul(&M4::scale(v3(s, s, s)));
             let fade = if self.row_focus { 1.0 } else { 0.75 } * (1.0 - anim * (1.0 - (1.0 - o.abs()).max(0.0)) * 0.8);
             if let Some((parts, texs)) = &m.custom {
