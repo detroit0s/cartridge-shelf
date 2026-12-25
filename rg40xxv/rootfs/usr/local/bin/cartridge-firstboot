@@ -76,6 +76,7 @@ fi
 if [ -f /flash/authorized_keys ]; then
   mkdir -p /root/.ssh && cp /flash/authorized_keys /root/.ssh/authorized_keys
   chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys
-  systemctl start ssh.service
+  # queued, not awaited: this script runs Before=ssh.service, so waiting for it would deadlock the boot
+  systemctl start --no-block ssh.service
 fi
 exit 0
