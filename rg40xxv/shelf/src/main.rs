@@ -29,7 +29,7 @@ use scene::Scene;
 use serde_json::{json, Value};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use ui::{item, noted, Act, Fonts, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
+use ui::{item, noted, Act, ArtItem, Fonts, Gallery, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
@@ -77,10 +77,9 @@ struct App {
     found: Value, shots: Value, has_manual: bool, n_shots: usize,
     sync_open: Option<Instant>, ota_running: Option<Instant>,
     preview: Option<String>, hdmi: Option<bool>,
-    art: Value,   // the SteamGridDB covers or backgrounds being browsed for the selected game
+    gallery: Option<Gallery>,                // SteamGridDB covers or backgrounds for the selected game, as a grid
+    dead_tex: Vec<crate::render::Texture>,   // thumbnails of a closed gallery, freed at the next frame
 }
-
-fn art_title(kind: &str) -> &'static str { if kind == "heroes" { "BACKGROUNDS" } else { "COVERS" } }
 
 fn main() {
     if let Err(e) = run() { eprintln!("{e}"); std::process::exit(1); }
@@ -149,7 +148,7 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, art: json!({}) };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, dead_tex: vec![] };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -221,7 +220,7 @@ fn run() -> Result<(), String> {
         scene.target = app.sel().min(view.len().saturating_sub(1));
         scene.row_focus = app.row_focus;
         scene.row_target = app.row_sel;
-        scene.dim += ((app.menu.is_some() as u8 as f32) - scene.dim) * approach(dt, 10.0);
+        scene.dim += (((app.menu.is_some() || app.gallery.is_some()) as u8 as f32) - scene.dim) * approach(dt, 10.0);
         let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
         scene.set_theme(&r, &theme);
         let shelf = app.lib.settings["shelf"].as_str().unwrap_or("wood").to_string();
@@ -302,7 +301,10 @@ impl App {
         for (i, res) in done.into_iter().rev() {
             let p = self.pending.remove(i);
             match res {
-                Err(e) => { self.toast(&e, true); if matches!(p.then, Then::Launch) { self.playing = None; } }
+                Err(e) => {
+                    if let (Then::ArtList(_), Some(g)) = (&p.then, &mut self.gallery) { g.loading = false; g.message = e.clone(); } else { self.toast(&e, true); }
+                    if matches!(p.then, Then::Launch) { self.playing = None; }
+                }
                 Ok(v) => self.finish(p.then, v),
             }
         }
@@ -399,10 +401,12 @@ impl App {
                 self.shots = v; self.menu = Some(self.shots_menu(sel));
             }
             Then::ArtList(kind) => {
-                self.art = v;
-                let n = self.art["items"].as_array().map(|a| a.len()).unwrap_or(0);
-                if n == 0 { self.menu = Some(Menu::new(art_title(kind), vec![item("Back", Act::CartMenu)]).text("SteamGridDB has nothing here. Try renaming the game.").side().cancel(Act::CartMenu)); }
-                else { self.art_show(kind, 0); }
+                if let Some(g) = &mut self.gallery { if g.kind == kind && g.loading {
+                    let items = v["items"].as_array().cloned().unwrap_or_default().iter().map(|it| ArtItem {
+                        url: it["url"].as_str().unwrap_or("").to_string(), thumb: it["thumb"].as_str().unwrap_or("").to_string(),
+                        w: it["w"].as_u64().unwrap_or(0), h: it["h"].as_u64().unwrap_or(0), author: it["author"].as_str().unwrap_or("").to_string() }).collect();
+                    g.fill(items);
+                } }
             }
             Then::ArtDone(kind) => {
                 self.finish(Then::Library(None), v.clone());
@@ -484,6 +488,26 @@ impl App {
             } else if matches!(b, Btn::Confirm | Btn::Start) && self.keyboard.as_ref().map(|k| k.value.chars().count() < k.min).unwrap_or(false) && self.keyboard.as_ref().map(|k| k.y == 4 && k.x == 4 || b == Btn::Start).unwrap_or(false) {
                 let min = self.keyboard.as_ref().unwrap().min;
                 self.toast(&format!("At least {min} characters"), true);
+            }
+            return;
+        }
+        if let Some(g) = &mut self.gallery {
+            match b {
+                Btn::Left => { if g.mv(-1, 0) { self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::Right => { if g.mv(1, 0) { self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::Up => { if g.mv(0, -1) { self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::Down => { if g.mv(0, 1) { self.sfx_q.push("move"); } else { self.sfx_q.push("bump"); } }
+                Btn::L1 => { let c = g.cols() as i32 * 3; if g.mv(0, -c) { self.sfx_q.push("move"); } }
+                Btn::R1 => { let c = g.cols() as i32 * 3; if g.mv(0, c) { self.sfx_q.push("move"); } }
+                Btn::Confirm => {
+                    let pick = g.items.get(g.sel).map(|it| (g.kind, it.url.clone()));
+                    if let (Some((kind, url)), Some(game)) = (pick, self.game()) {
+                        self.sfx_q.push("select"); self.gallery_close();
+                        self.call("sgdb-pick", json!({ "id": game.id, "kind": kind, "url": url }), Then::ArtDone(kind), Some(if kind == "heroes" { "Setting the background" } else { "Setting the cover" }));
+                    }
+                }
+                Btn::Back | Btn::Start | Btn::Menu => { self.sfx_q.push("back"); self.gallery_close(); self.act(Act::CartMenu); }
+                _ => {}
             }
             return;
         }
@@ -680,12 +704,11 @@ impl App {
             }
             Act::Art(kind) => {
                 if !self.lib.sgdb { self.act(Act::Sgdb); return; }
-                if let Some(g) = self.game() { self.preview = None; self.call("sgdb-list", json!({ "id": g.id, "kind": kind }), Then::ArtList(kind), Some("Asking SteamGridDB")); }
-            }
-            Act::ArtShow(kind, i) => self.art_show(kind, i),
-            Act::ArtPick(kind, i) => {
-                let url = self.art["items"][i]["url"].as_str().unwrap_or("").to_string();
-                if let Some(g) = self.game() { self.preview = None; self.call("sgdb-pick", json!({ "id": g.id, "kind": kind, "url": url }), Then::ArtDone(kind), Some(if kind == "heroes" { "Setting the background" } else { "Setting the cover" })); }
+                if let Some(g) = self.game() {
+                    self.menu = None; self.preview = None; self.gallery_close();
+                    self.gallery = Some(Gallery::new(kind, &g.name));
+                    self.call("sgdb-list", json!({ "id": g.id, "kind": kind }), Then::ArtList(kind), None);
+                }
             }
             Act::ShotCover(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-cover", json!({ "id": g.id, "file": file }), Then::Shots(0), Some("Setting the cover")); } }
             Act::ShotDelete(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-delete", json!({ "id": g.id, "file": file }), Then::Shots(0), None); } }
@@ -985,20 +1008,7 @@ impl App {
         let text = if list.is_empty() { format!("Nothing found. Put the files in a folder named {} on the games card.", match kind { "music" => "music", "video" => "videos", "pictures" => "pictures", _ => "books" }) } else { format!("{} files", list.len()) };
         Menu::new(title, items).text(&text).sel_at(sel).cancel(Act::Media)
     }
-    /// One SteamGridDB image at a time behind the shelf, with Next / Previous, like the pictures viewer.
-    fn art_show(&mut self, kind: &'static str, i: usize) {
-        let items: Vec<Value> = self.art["items"].as_array().cloned().unwrap_or_default();
-        let n = items.len();
-        let Some(it) = items.get(i) else { return };
-        self.preview = it["thumb"].as_str().map(String::from);
-        let mut menu = vec![item(if kind == "heroes" { "Use as the background" } else { "Use as the cover" }, Act::ArtPick(kind, i))];
-        if i + 1 < n { menu.push(noted("Next", &format!("{} of {n}", i + 2), Act::ArtShow(kind, i + 1))); }
-        if i > 0 { menu.push(noted("Previous", &format!("{i} of {n}"), Act::ArtShow(kind, i - 1))); }
-        menu.push(item("Back", Act::CartMenu));
-        let text = format!("{}×{}{}{}", it["w"].as_u64().unwrap_or(0), it["h"].as_u64().unwrap_or(0),
-            it["author"].as_str().map(|a| format!(" · {a}")).unwrap_or_default(), if it["animated"].as_bool() == Some(true) { " · animated" } else { "" });
-        self.menu = Some(Menu::new(art_title(kind), menu).text(&text).side().cancel(Act::CartMenu));
-    }
+    fn gallery_close(&mut self) { if let Some(mut g) = self.gallery.take() { self.dead_tex.extend(g.take_textures()); } }
     fn picture_menu(&self, i: usize) -> Menu {
         let list: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default();
         let name = list.get(i).and_then(|f| f["name"].as_str()).unwrap_or("").to_uppercase();
@@ -1261,7 +1271,8 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
     // ---------------------------------------------------------------- 2D layer
     fn draw_ui(&mut self, r: &Renderer, ui: &mut Ui, fonts: &mut Fonts) {
         let (w, h) = (ui.w, ui.h);
-        let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none();
+        for t in self.dead_tex.drain(..) { t.delete(&r.g); }
+        let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none() && self.gallery.is_none();
         if clean { if let Some(t) = &self.toast { ui.draw_toast(r, fonts, t); } return; }
         {
         let Fonts { pix, term } = &mut *fonts;
@@ -1327,6 +1338,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
             }
         }
         }
+        if let Some(g) = &mut self.gallery { ui.draw_gallery(r, fonts, g); }
         if let Some(m) = &self.menu { ui.draw_menu(r, fonts, m); }
         if let Some(k) = &self.keyboard { ui.draw_keyboard(r, fonts, k); }
         if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()) {

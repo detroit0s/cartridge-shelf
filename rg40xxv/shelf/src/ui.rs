@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), ArtShow(&'static str, usize), ArtPick(&'static str, usize),
+    Art(&'static str),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -230,5 +230,121 @@ impl Ui {
         self.rect(r, x, y, w, 38.0, rgba(PANEL, 0.98));
         self.frame(r, x, y, w, 38.0, 3.0, if t.err { rgba(0xff4f7b, 1.0) } else { rgba(ACCENT, 1.0) });
         pix.draw(r, &self.proj, &text, x + 18.0, y + 13.0, 10, rgba(INK, 1.0));
+    }
+}
+
+// ---------------------------------------------------------------- the art gallery
+// SteamGridDB covers or backgrounds for one game as a grid of thumbnails, like the web shelf's gallery:
+// the d-pad moves, A takes the selected image, B goes back. Thumbnails load a few at a time, for the
+// rows on screen first.
+pub struct ArtItem { pub url: String, pub thumb: String, pub w: u64, pub h: u64, pub author: String }
+pub enum Thumb { Pending, Loading(std::sync::mpsc::Receiver<Option<(u32, u32, Vec<u8>)>>), Ready(crate::render::Texture), Failed }
+pub struct Gallery { pub kind: &'static str, pub game: String, pub items: Vec<ArtItem>, pub thumbs: Vec<Thumb>, pub sel: usize, pub loading: bool, pub message: String }
+
+impl Gallery {
+    pub fn new(kind: &'static str, game: &str) -> Gallery { Gallery { kind, game: game.to_string(), items: vec![], thumbs: vec![], sel: 0, loading: true, message: String::new() } }
+    pub fn cols(&self) -> usize { if self.kind == "heroes" { 3 } else { 4 } }
+    pub fn fill(&mut self, items: Vec<ArtItem>) { self.thumbs = items.iter().map(|_| Thumb::Pending).collect(); self.items = items; self.loading = false; self.sel = 0; }
+    /// Move the selection by d-pad: columns left/right, rows up/down.
+    pub fn mv(&mut self, dx: i32, dy: i32) -> bool {
+        let n = self.items.len(); if n == 0 { return false; }
+        let cols = self.cols() as i32;
+        let want = self.sel as i32 + dx + dy * cols;
+        if dx != 0 && (want < 0 || want >= n as i32) { return false; }
+        let want = want.clamp(0, n as i32 - 1);
+        if dy > 0 && want / cols == self.sel as i32 / cols { return false; }
+        if want as usize == self.sel { return false; }
+        self.sel = want as usize; true
+    }
+    /// The textures still on the GPU; the caller frees them where it has the GL context.
+    pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
+        let mut out = vec![];
+        for t in self.thumbs.iter_mut() { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } }
+        out
+    }
+}
+
+fn fetch_thumb(url: String) -> std::sync::mpsc::Receiver<Option<(u32, u32, Vec<u8>)>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let img = (|| {
+            let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(20)).build();
+            let res = agent.get(&url).call().ok()?;
+            let mut b = Vec::new(); std::io::Read::read_to_end(&mut res.into_reader(), &mut b).ok()?;
+            let im = image::load_from_memory(&b).ok()?;
+            let im = im.resize(320, 320, image::imageops::FilterType::Triangle).to_rgba8();
+            Some((im.width(), im.height(), im.into_raw()))
+        })();
+        let _ = tx.send(img);
+    });
+    rx
+}
+
+impl Ui {
+    pub fn image(&self, r: &Renderer, tex: &crate::render::Texture, x: f32, y: f32, w: f32, h: f32) {
+        let m = self.proj.mul(&M4::translate(v3(x, y, 0.0))).mul(&M4::scale(v3(w, h, 1.0)));
+        r.draw2(&self.quad, &m, [1.0, 1.0, 1.0, 1.0], Some(tex));
+    }
+
+    pub fn draw_gallery(&self, r: &Renderer, fonts: &mut Fonts, g: &mut Gallery) {
+        let Fonts { pix, term: f } = fonts;
+        let (sw, sh) = (self.w, self.h);
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
+        self.panel(r, x, y, pw, ph);
+        let kind = crate::lang::tr(if g.kind == "heroes" { "BACKGROUNDS" } else { "COVERS" }).to_string();
+        let title = pix.fit(&format!("{kind} · {}", g.game.to_uppercase()), 10, pw - 120.0);
+        pix.draw(r, &self.proj, &title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+        if !g.loading && !g.items.is_empty() {
+            let c = format!("{} / {}", g.sel + 1, g.items.len());
+            let cw = f.width(&c, 16); f.draw(r, &self.proj, &c, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
+        }
+        let top = y + 36.0; let bottom = y + ph - 34.0;
+        if g.loading || !g.message.is_empty() || g.items.is_empty() {
+            let msg = if g.loading { "Asking SteamGridDB".to_string() } else if !g.message.is_empty() { g.message.clone() } else { "SteamGridDB has nothing here. Try renaming the game.".to_string() };
+            for (k, l) in f.wrap(&crate::lang::tr(&msg), 22, pw - 60.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 20.0 + k as f32 * 24.0, 22, rgba(INK, 1.0)); }
+            return;
+        }
+        let cols = g.cols(); let gap = 10.0;
+        let tw = (pw - 28.0 - gap * (cols as f32 - 1.0)) / cols as f32;
+        let th = if g.kind == "heroes" { tw / 1.9 } else { tw * 1.5 };
+        let rows_vis = (((bottom - top) + gap) / (th + gap)).floor().max(1.0) as usize;
+        let sel_row = g.sel / cols;
+        let first_row = if sel_row + 1 > rows_vis { sel_row + 1 - rows_vis } else { 0 };
+        let first = first_row * cols; let last = ((first_row + rows_vis) * cols).min(g.items.len());
+        // thumbnails for the tiles on screen, a few at a time; finished ones become textures
+        let mut loading = g.thumbs.iter().filter(|t| matches!(t, Thumb::Loading(_))).count();
+        for i in first..last {
+            let next = match &g.thumbs[i] {
+                Thumb::Pending if loading < 6 => { loading += 1; Some(Thumb::Loading(fetch_thumb(g.items[i].thumb.clone()))) }
+                Thumb::Loading(rx) => match rx.try_recv() {
+                    Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                },
+                _ => None,
+            };
+            if let Some(t) = next { g.thumbs[i] = t; }
+        }
+        for i in first..last {
+            let (c, rw) = (i % cols, i / cols - first_row);
+            let (tx, ty) = (x + 14.0 + c as f32 * (tw + gap), top + rw as f32 * (th + gap));
+            self.rect(r, tx, ty, tw, th, [0.0, 0.0, 0.0, 0.45]);
+            match &g.thumbs[i] {
+                Thumb::Ready(t) => {
+                    let s = (tw / t.w as f32).min(th / t.h as f32);
+                    let (iw, ih) = (t.w as f32 * s, t.h as f32 * s);
+                    self.image(r, t, tx + (tw - iw) / 2.0, ty + (th - ih) / 2.0, iw, ih);
+                }
+                Thumb::Failed => { let mw = f.width("×", 22); f.draw(r, &self.proj, "×", tx + (tw - mw) / 2.0, ty + th / 2.0 - 12.0, 22, rgba(DIM, 1.0)); }
+                _ => { let mw = f.width("…", 22); f.draw(r, &self.proj, "…", tx + (tw - mw) / 2.0, ty + th / 2.0 - 12.0, 22, rgba(DIM, 1.0)); }
+            }
+            if i == g.sel { self.frame(r, tx - 3.0, ty - 3.0, tw + 6.0, th + 6.0, 3.0, rgba(ACCENT, 1.0)); }
+        }
+        if let Some(it) = g.items.get(g.sel) {
+            let cap = format!("{}×{}{}", it.w, it.h, if it.author.is_empty() { String::new() } else { format!(" · {}", it.author) });
+            let cap = f.fit(&cap, 16, pw - 28.0);
+            f.draw(r, &self.proj, &cap, x + 14.0, y + ph - 28.0, 16, rgba(DIM, 1.0));
+        }
     }
 }

@@ -7,7 +7,7 @@ description = "Cartridge Shelf's screen for Linux handhelds, drawn natively: SDL
 [dependencies]
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["json"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 fontdue = "0.9"
 
 [profile.release]
