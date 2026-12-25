@@ -555,6 +555,10 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
         let mut paused = false;
         let mut pause_sel = 0usize;
         let mut pad_prev = 0u32;
+        // the press that opens or closes the pause menu must not reach the game: whatever is held at that
+        // moment is ignored until it is released
+        let mut swallow = 0u32;
+        let mut paused_prev = false;
         let mut menu_dirty = true;
         let has_state = |a: &Args| a.states.as_ref().map(|p| state_file(p, "q").exists()).unwrap_or(false);
 
@@ -619,6 +623,10 @@ fn play(a: &Args, core: &mut dyn Core, saver: &mut Saver, mut link: Option<net::
             }
             if low_battery.is_some_and(|t| t.elapsed() > Duration::from_secs(3)) { quit = true; }
             let b = bmap.apply(pb | keys, frame);
+            if paused_prev != paused { swallow = b; }
+            paused_prev = paused;
+            swallow &= b;
+            let b = b & !swallow;
             if b & (btn::SELECT | btn::START) == btn::SELECT | btn::START {
                 if combo.get_or_insert(Instant::now()).elapsed() > Duration::from_secs(1) { quit = true; }
             } else {
