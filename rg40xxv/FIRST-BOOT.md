@@ -38,6 +38,16 @@ the hardware, so this is the order to try things in and what to look at when one
   installer now writes `update.log` on the card.
 - The 60 s "NEVER TOUCH boot=" wait at every start was a symlink ROCKNIX's initramfs could not follow: fixed in ce4389f.
 - A console that hung in the bootloader needs a 15 s power hold, or the charger, before it boots anything again.
+- **SSH:** `authorized_keys` on CARTRIDGE enables root login by key (the PC's key is in `rg40xxv-image\ssh`); the console
+  answers to `cartridge.local`. Before build 978fa39 the first-boot script deadlocked the boot with it (the SSH start
+  waited for itself); `--no-block` now.
+- **Buttons:** SDL names the face buttons by position (Xbox); the console prints them the Nintendo way. The shelf swaps
+  them on the console (978fa39); the player always went by position, which matches the print.
+- **Sound:** the H700 codec starts nearly silent (DAC Playback Volume low, Speaker Switch off). `cartridge-audio` sets
+  DAC Playback Volume 63, DAC/Speaker/Line Out/Headphone switches on, from udev, a oneshot and a sleep hook; the volume
+  keys show a bar (the backend writes /tmp/cartridge-osd, the shelf and the player draw it).
+- **Still open after the first night:** MENU > Turn off / Restart do nothing (sudo systemctl via the backend; check over
+  SSH), and whether the covers arrive now that the art fetcher no longer burns its rounds while offline.
 
 ## The first ten minutes
 
