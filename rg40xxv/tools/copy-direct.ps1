@@ -72,14 +72,17 @@ if ($Only -in 'all','music') { foreach ($f in Get-ChildItem 'D:\dwld' -Filter *.
 if ($Only -in 'all','models') { foreach ($f in Get-ChildItem 'D:\claude_projectes\cartridge-launcher\models' -Filter *.glb -File -ErrorAction SilentlyContinue) { $pairs.Add(@{ s = $f.FullName; d = "$root\models\$($f.Name)" }) } }
 Say "$($pairs.Count) files, $([math]::Round(($pairs | ForEach-Object { (Get-Item $_.s).Length } | Measure-Object -Sum).Sum / 1MB)) MB, to $root ($Only)"
 $srcHash = @{}
-foreach ($p in $pairs) { $srcHash[$p.s] = (Get-FileHash $p.s -Algorithm MD5).Hash.ToLower() }
+foreach ($p in $pairs) { $srcHash[$p.s] = [DirectIO]::Md5($p.s) }
+# a file already on the card and identical is left alone: verify first, copy only what differs
 $todo = New-Object System.Collections.Generic.List[object]; foreach ($p in $pairs) { $todo.Add($p) }
-for ($pass = 1; $pass -le 5 -and $todo.Count -gt 0; $pass++) {
-  $i = 0
-  foreach ($p in $todo) { $dir = Split-Path $p.d; if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }; try { [DirectIO]::Copy($p.s, $p.d) } catch { Say "  copy error: $($_.Exception.Message)" }; $i++; if ($i % 250 -eq 0) { Say "  pass $pass`: copied $i of $($todo.Count)" } }
+for ($pass = 1; $pass -le 6 -and $todo.Count -gt 0; $pass++) {
+  if ($pass -gt 1) {
+    $i = 0
+    foreach ($p in $todo) { $dir = Split-Path -LiteralPath $p.d; if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }; try { [DirectIO]::Copy($p.s, $p.d) } catch { Say "  copy error: $($_.Exception.Message)" }; $i++; if ($i % 250 -eq 0) { Say "  pass $pass`: copied $i of $($todo.Count)" } }
+  }
   $bad = New-Object System.Collections.Generic.List[object]
-  foreach ($p in $todo) { $h = ''; try { $h = [DirectIO]::Md5($p.d) } catch { $h = 'err' }; if ($h -ne $srcHash[$p.s]) { $bad.Add($p) } }
-  Say "pass $pass`: $($todo.Count) copied, $($bad.Count) differ on read-back"
+  foreach ($p in $todo) { $h = ''; if (Test-Path -LiteralPath $p.d) { try { $h = [DirectIO]::Md5($p.d) } catch { $h = 'err' } }; if ($h -ne $srcHash[$p.s]) { $bad.Add($p) } }
+  Say "pass $pass`: $($todo.Count) checked, $($bad.Count) differ on read-back"
   foreach ($p in ($bad | Select-Object -First 6)) { Say "  differs: $($p.d)" }
   $todo = $bad
 }
