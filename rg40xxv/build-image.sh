@@ -79,6 +79,8 @@ mkdir -p "$ROOT/flash" "$ROOT/storage"
 
 # our files, the program and the console user
 cp -a "$HERE/rootfs/." "$ROOT/"
+# git on Windows keeps no file modes: our scripts and sleep hooks must be executable (systemd skips a hook that is not)
+chmod 755 "$ROOT"/usr/local/bin/* "$ROOT"/usr/lib/systemd/system-sleep/*
 # cp -a keeps the checkout's owner (the CI runner): root must own these, sudo refuses a rules file that is not
 # root's (MENU > Turn off / Restart / the card update ran "sudo systemctl ..." and nothing happened)
 chown -R root:root "$ROOT/etc" "$ROOT/usr/local" "$ROOT/usr/lib/systemd" 2>/dev/null || true
