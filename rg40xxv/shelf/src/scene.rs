@@ -205,7 +205,9 @@ impl Scene {
         let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(20)).build();
         std::thread::spawn(move || {
             let img = file.and_then(|c| {
-                let res = agent.get(&format!("{base}/covers/{c}")).call().ok()?;
+                // a SteamGridDB thumbnail while browsing art, else one of our files
+                let url = if c.starts_with("https://") || c.starts_with("http://") { c } else { format!("{base}/covers/{c}") };
+                let res = agent.get(&url).call().ok()?;
                 let mut b = Vec::new(); std::io::Read::read_to_end(&mut res.into_reader(), &mut b).ok()?;
                 let im = image::load_from_memory(&b).ok()?;
                 let im = im.resize(max, max, image::imageops::FilterType::Triangle).to_rgba8();

@@ -27,6 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
+    Art(&'static str), ArtShow(&'static str, usize), ArtPick(&'static str, usize),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),

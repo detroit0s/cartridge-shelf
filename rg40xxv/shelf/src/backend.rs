@@ -4,7 +4,7 @@
 use serde_json::{json, Value};
 use std::sync::mpsc::{channel, Receiver};
 
-pub struct Backend { pub base: String, pub token: String, agent: ureq::Agent }
+pub struct Backend { pub base: String, token: std::sync::Arc<std::sync::RwLock<String>>, agent: ureq::Agent }
 
 #[derive(Clone, Debug, Default)]
 pub struct Game {
@@ -20,23 +20,28 @@ pub struct Library { pub games: Vec<Game>, pub settings: Value, pub native: Vec<
 impl Backend {
     pub fn connect(base: &str) -> Result<Backend, String> {
         let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(60)).build();
-        let html = agent.get(&format!("{base}/")).call().map_err(|e| format!("backend: {e}"))?.into_string().map_err(|e| e.to_string())?;
-        let i = html.find("LAUNCHER_TOKEN = \"").ok_or("no token in the page")? + 18;
-        let token = html[i..].split('"').next().unwrap_or("").to_string();
-        if token.len() != 32 { return Err("bad token".into()); }
-        Ok(Backend { base: base.to_string(), token, agent })
+        let token = fetch_token(&agent, base)?;
+        Ok(Backend { base: base.to_string(), token: std::sync::Arc::new(std::sync::RwLock::new(token)), agent })
     }
 
     pub fn api(&self, name: &str, body: Value) -> Result<Value, String> {
-        let r = self.agent.post(&format!("{}/api/{name}", self.base)).set("X-Launcher-Token", &self.token).set("Host", self.base.trim_start_matches("http://")).send_string(&body.to_string());
-        match r {
-            Ok(res) => res.into_json::<Value>().map_err(|e| e.to_string()),
-            Err(ureq::Error::Status(_, res)) => {
-                let v: Value = res.into_json().unwrap_or(json!({}));
-                Err(v["error"].as_str().unwrap_or("backend error").to_string())
+        // the backend makes a new session token each time it starts: on "forbidden", read it again and retry once
+        for attempt in 0..2 {
+            let token = self.token.read().unwrap().clone();
+            let r = self.agent.post(&format!("{}/api/{name}", self.base)).set("X-Launcher-Token", &token).set("Host", self.base.trim_start_matches("http://")).send_string(&body.to_string());
+            match r {
+                Ok(res) => return res.into_json::<Value>().map_err(|e| e.to_string()),
+                Err(ureq::Error::Status(403, _)) if attempt == 0 => {
+                    if let Ok(t) = fetch_token(&self.agent, &self.base) { *self.token.write().unwrap() = t; }
+                }
+                Err(ureq::Error::Status(_, res)) => {
+                    let v: Value = res.into_json().unwrap_or(json!({}));
+                    return Err(v["error"].as_str().unwrap_or("backend error").to_string());
+                }
+                Err(e) => return Err(format!("backend: {e}")),
             }
-            Err(e) => Err(format!("backend: {e}")),
         }
+        Err("The shelf lost its session with the backend.".into())
     }
 
     /// The same call on a thread; poll the receiver each frame.
@@ -56,6 +61,15 @@ impl Backend {
     }
 
     pub fn library(&self) -> Result<Library, String> { Ok(parse_library(&self.api("library", json!({}))?)) }
+}
+
+/// The session token the backend writes into its page (a new one each time it starts).
+fn fetch_token(agent: &ureq::Agent, base: &str) -> Result<String, String> {
+    let html = agent.get(&format!("{base}/")).call().map_err(|e| format!("backend: {e}"))?.into_string().map_err(|e| e.to_string())?;
+    let i = html.find("LAUNCHER_TOKEN = \"").ok_or("no token in the page")? + 18;
+    let token = html[i..].split('"').next().unwrap_or("").to_string();
+    if token.len() != 32 { return Err("bad token".into()); }
+    Ok(token)
 }
 
 pub fn parse_library(v: &Value) -> Library {

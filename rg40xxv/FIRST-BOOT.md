@@ -113,3 +113,11 @@ the screen is enough for the visual things (shelf, scaling, TV).
 - **sudo** works for cartridge (`sudo -n -l` lists poweroff/reboot/suspend/apply-update), so Turn
   off, Restart and the card update item are back.
 - SSH: `ssh -i <key> root@cartridge.local` (IPv6 link-local, works even without DHCP).
+- **"forbidden" on every menu action** after I restarted the backend over SSH: the backend makes a
+  new session token each start and the screen kept the old one. Now the screen restarts with the
+  backend (`PartOf=`) and the shelf fetches the token again when it is refused.
+- The game menu on the console had no **Browse covers / Browse backgrounds** (the web shelf had
+  them). Added: one image at a time behind the shelf, Next / Previous, "Use as the cover".
+- The screen (cage + shelf) aborted once, exactly when I stepped the clock forward by eight
+  months; it came back by itself in a second. Watch whether the first time sync at boot does the
+  same.

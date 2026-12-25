@@ -2,6 +2,8 @@
 Description=Cartridge Shelf screen (WPE web view under the cage compositor)
 After=systemd-user-sessions.service plymouth-quit-wait.service dbus.socket systemd-logind.service cartridge-shelf.service getty@tty1.service
 Wants=dbus.socket systemd-logind.service cartridge-shelf.service
+# the backend makes a new session token each start; the screen must come back with it
+PartOf=cartridge-shelf.service
 Conflicts=getty@tty1.service
 ConditionPathExists=/dev/tty1
 

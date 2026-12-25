@@ -36,7 +36,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String) }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str) }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -77,7 +77,10 @@ struct App {
     found: Value, shots: Value, has_manual: bool, n_shots: usize,
     sync_open: Option<Instant>, ota_running: Option<Instant>,
     preview: Option<String>, hdmi: Option<bool>,
+    art: Value,   // the SteamGridDB covers or backgrounds being browsed for the selected game
 }
+
+fn art_title(kind: &str) -> &'static str { if kind == "heroes" { "BACKGROUNDS" } else { "COVERS" } }
 
 fn main() {
     if let Err(e) = run() { eprintln!("{e}"); std::process::exit(1); }
@@ -146,7 +149,7 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, art: json!({}) };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -394,6 +397,17 @@ impl App {
             Then::Shots(sel) => {
                 if v["library"].is_object() { self.finish(Then::Library(None), v.clone()); self.toast("Screenshot set as the cover", false); self.act(Act::CartMenu); return; }
                 self.shots = v; self.menu = Some(self.shots_menu(sel));
+            }
+            Then::ArtList(kind) => {
+                self.art = v;
+                let n = self.art["items"].as_array().map(|a| a.len()).unwrap_or(0);
+                if n == 0 { self.menu = Some(Menu::new(art_title(kind), vec![item("Back", Act::CartMenu)]).text("SteamGridDB has nothing here. Try renaming the game.").side().cancel(Act::CartMenu)); }
+                else { self.art_show(kind, 0); }
+            }
+            Then::ArtDone(kind) => {
+                self.finish(Then::Library(None), v.clone());
+                self.toast(if kind == "heroes" { "Background set" } else { "Cover set" }, false);
+                self.act(Act::CartMenu);
             }
             Then::SyncHost => { self.menu = Some(self.sync_host_menu(&v)); }
             Then::SyncDone => {
@@ -664,6 +678,15 @@ impl App {
                 self.menu = Some(Menu::new(&format!("SCREENSHOT {}", file.trim_end_matches(".png")), vec![item("Use as the cover", Act::ShotCover(file.clone())), item("Delete", Act::ShotDelete(file.clone())), item("Back", Act::Shots(i))])
                     .text("Shown behind the shelf.").side().cancel(Act::Shots(i)));
             }
+            Act::Art(kind) => {
+                if !self.lib.sgdb { self.act(Act::Sgdb); return; }
+                if let Some(g) = self.game() { self.preview = None; self.call("sgdb-list", json!({ "id": g.id, "kind": kind }), Then::ArtList(kind), Some("Asking SteamGridDB")); }
+            }
+            Act::ArtShow(kind, i) => self.art_show(kind, i),
+            Act::ArtPick(kind, i) => {
+                let url = self.art["items"][i]["url"].as_str().unwrap_or("").to_string();
+                if let Some(g) = self.game() { self.preview = None; self.call("sgdb-pick", json!({ "id": g.id, "kind": kind, "url": url }), Then::ArtDone(kind), Some(if kind == "heroes" { "Setting the background" } else { "Setting the cover" })); }
+            }
             Act::ShotCover(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-cover", json!({ "id": g.id, "file": file }), Then::Shots(0), Some("Setting the cover")); } }
             Act::ShotDelete(file) => { if let Some(g) = self.game() { self.preview = None; self.call("shot-delete", json!({ "id": g.id, "file": file }), Then::Shots(0), None); } }
             Act::Sync => { self.preview = None; self.menu = Some(self.sync_menu()); }
@@ -852,6 +875,9 @@ impl App {
         // our cores decode cheats for these; a libretro core decodes its own, so every native system but DS and ports
         if native && !matches!(g.system.as_str(), "nds" | "ports") { items.push(noted("Cheats", "codes", Act::Cheats(0))); }
         items.push(noted(if g.favorite { "Remove from favourites" } else { "Add to favourites" }, "★", Act::Favorite));
+        let art_note = if self.lib.sgdb { "SteamGridDB" } else { "set up" };
+        items.push(noted("Browse covers…", art_note, Act::Art("grids")));
+        items.push(noted("Browse backgrounds…", art_note, Act::Art("heroes")));
         if self.has_manual { items.push(noted("Manual", "read it here", Act::Manual(0))); }
         if self.n_shots > 0 { items.push(noted("Screenshots", &self.n_shots.to_string(), Act::Shots(0))); }
         items.push(item("Remove from shelf", Act::Ask("REMOVE CARTRIDGE?".into(), format!("Take \"{}\" off the shelf? (The game itself stays on the card.)", g.name), Box::new(Act::Remove))));
@@ -958,6 +984,20 @@ impl App {
         let title = match kind { "music" => "MUSIC", "video" => "VIDEOS", "pictures" => "PICTURES", _ => "BOOKS" };
         let text = if list.is_empty() { format!("Nothing found. Put the files in a folder named {} on the games card.", match kind { "music" => "music", "video" => "videos", "pictures" => "pictures", _ => "books" }) } else { format!("{} files", list.len()) };
         Menu::new(title, items).text(&text).sel_at(sel).cancel(Act::Media)
+    }
+    /// One SteamGridDB image at a time behind the shelf, with Next / Previous, like the pictures viewer.
+    fn art_show(&mut self, kind: &'static str, i: usize) {
+        let items: Vec<Value> = self.art["items"].as_array().cloned().unwrap_or_default();
+        let n = items.len();
+        let Some(it) = items.get(i) else { return };
+        self.preview = it["thumb"].as_str().map(String::from);
+        let mut menu = vec![item(if kind == "heroes" { "Use as the background" } else { "Use as the cover" }, Act::ArtPick(kind, i))];
+        if i + 1 < n { menu.push(noted("Next", &format!("{} of {n}", i + 2), Act::ArtShow(kind, i + 1))); }
+        if i > 0 { menu.push(noted("Previous", &format!("{i} of {n}"), Act::ArtShow(kind, i - 1))); }
+        menu.push(item("Back", Act::CartMenu));
+        let text = format!("{}×{}{}{}", it["w"].as_u64().unwrap_or(0), it["h"].as_u64().unwrap_or(0),
+            it["author"].as_str().map(|a| format!(" · {a}")).unwrap_or_default(), if it["animated"].as_bool() == Some(true) { " · animated" } else { "" });
+        self.menu = Some(Menu::new(art_title(kind), menu).text(&text).side().cancel(Act::CartMenu));
     }
     fn picture_menu(&self, i: usize) -> Menu {
         let list: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default();
