@@ -151,3 +151,6 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   (kept in `data/music-art/<key>.json`), the list shows two lines per song with the length, the search
   matches all of it, X opens a filter of playlists (`.m3u` files in the music folder), genres, artists,
   albums and folders.
+- **History and playlists of your own**: a HISTORY tab (the songs that played, newest first,
+  `data/music-history.json`), and START on a song: add it to a playlist or a new one, remove it
+  from the playlist shown, delete that playlist. Playlists are `.m3u` files in the music folder.

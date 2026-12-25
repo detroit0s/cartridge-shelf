@@ -966,6 +966,57 @@ fn hex_dec(h: &str) -> Option<String> {
     let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
     String::from_utf8(bytes?).ok()
 }
+static MUSIC_LAST: Mutex<String> = Mutex::new(String::new());
+/// The songs that played, newest first (data/music-history.json), written when the status shows a new one.
+fn music_note_played(data_dir: &Path, path: &str) {
+    if path.is_empty() { return; }
+    let mut last = MUSIC_LAST.lock().unwrap();
+    if *last == path { return; }
+    *last = path.to_string();
+    let file = data_dir.join("music-history.json");
+    let mut list: Vec<String> = fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    list.retain(|p| p != path);
+    list.insert(0, path.to_string());
+    list.truncate(200);
+    let _ = fs::write(&file, serde_json::to_vec(&list).unwrap_or_default());
+}
+fn music_history(data_dir: &Path) -> Vec<String> { fs::read(data_dir.join("music-history.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+
+/// The .m3u playlists in the music folders: (name, file). New ones go next to the first, else in the first music folder.
+fn playlist_file(name: &str, create: bool) -> Res<PathBuf> {
+    let name = name.trim().replace(['/', '\\', ':'], "-");
+    if name.is_empty() { return Err("A playlist needs a name.".into()); }
+    let lists = media_list("playlists");
+    if let Some(pl) = lists.iter().find(|p| s(p, "name").eq_ignore_ascii_case(&name)) { return Ok(PathBuf::from(s(pl, "path"))); }
+    if !create { return Err("No such playlist.".into()); }
+    let dir = match lists.first().and_then(|p| Path::new(&s(p, "path")).parent().map(Path::to_path_buf)) {
+        Some(d) => d,
+        None => {
+            let roots = media_roots();
+            let root = roots.first().ok_or("No games card for the music.")?;
+            let d = fs::read_dir(root).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.is_dir() && MEDIA_KINDS[0].1.iter().any(|f| p.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case(f)).unwrap_or(false)))
+                .unwrap_or_else(|| root.join("music"));
+            let _ = fs::create_dir_all(&d);
+            d
+        }
+    };
+    let file = dir.join(format!("{name}.m3u"));
+    if !file.exists() { fs::write(&file, "#EXTM3U
+").map_err(|e| e.to_string())?; }
+    Ok(file)
+}
+fn playlist_lines(file: &Path) -> Vec<String> { fs::read_to_string(file).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
+/// A song's line in a playlist: relative to the playlist's folder when it is inside it.
+fn playlist_entry(file: &Path, song: &Path) -> String {
+    let base = file.parent().unwrap_or(Path::new(""));
+    match song.strip_prefix(base) { Ok(rel) => rel.to_string_lossy().replace('\\', "/"), Err(_) => song.to_string_lossy().to_string() }
+}
+fn playlist_has(file: &Path, song: &Path) -> bool {
+    let base = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let want = song.canonicalize().ok();
+    playlist_lines(file).iter().filter(|l| !l.starts_with('#')).any(|l| { let q = Path::new(l); let q = if q.is_absolute() { q.to_path_buf() } else { base.join(l) }; q.canonicalize().ok() == want })
+}
+
 /// A song's name in the cache: a hash of its path.
 fn music_key(song: &Path) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
@@ -2133,7 +2184,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                         .filter_map(|q| q.canonicalize().ok()).map(|q| q.to_string_lossy().trim_start_matches(r"\\?\").to_string()).collect();
                     if !paths.is_empty() { playlists.push(json!({ "name": s(&pl, "name"), "paths": paths })); }
                 }
-                return Ok(json!({ "kind": kind, "items": items, "playlists": playlists }));
+                return Ok(json!({ "kind": kind, "items": items, "playlists": playlists, "history": music_history(&st.paths.data) }));
             }
             Ok(json!({ "kind": kind, "items": items }))
         }
@@ -2155,6 +2206,28 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             music_ipc(json!(["loadlist", m3u.to_string_lossy(), "replace"]))?;
             if start > 0 { music_ipc(json!(["set_property", "playlist-pos", start]))?; }
             music_ipc(json!(["set_property", "pause", false]))?;
+            Ok(json!({"ok": true}))
+        }
+        "playlist-create" => { playlist_file(&s(body, "name"), true)?; Ok(json!({"ok": true})) }
+        "playlist-delete" => { let f = playlist_file(&s(body, "name"), false)?; fs::remove_file(&f).map_err(|e| e.to_string())?; Ok(json!({"ok": true})) }
+        "playlist-add" => {
+            let song = PathBuf::from(s(body, "path"));
+            if !media_allowed(&song) { return Err("That file is not in a media folder of the games card.".into()); }
+            let f = playlist_file(&s(body, "name"), true)?;
+            if playlist_has(&f, &song) { return Ok(json!({"ok": true, "message": "Already in the playlist"})); }
+            let mut text = fs::read_to_string(&f).unwrap_or_default();
+            if !text.is_empty() && !text.ends_with('\n') { text.push('\n'); }
+            text.push_str(&playlist_entry(&f, &song)); text.push('\n');
+            fs::write(&f, text).map_err(|e| e.to_string())?;
+            Ok(json!({"ok": true}))
+        }
+        "playlist-remove" => {
+            let song = PathBuf::from(s(body, "path"));
+            let f = playlist_file(&s(body, "name"), false)?;
+            let base = f.parent().map(Path::to_path_buf).unwrap_or_default();
+            let want = song.canonicalize().ok();
+            let keep: Vec<String> = playlist_lines(&f).into_iter().filter(|l| l.starts_with('#') || { let q = Path::new(l); let q = if q.is_absolute() { q.to_path_buf() } else { base.join(l) }; q.canonicalize().ok() != want }).collect();
+            fs::write(&f, keep.join("\n") + "\n").map_err(|e| e.to_string())?;
             Ok(json!({"ok": true}))
         }
         "music-cmd" => {
@@ -2185,10 +2258,12 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(json!({"ok": true}))
         }
         "music-status" => {
-            if music_fake() { return Ok(fake_music_status()); }
+            if music_fake() { let v = fake_music_status(); music_note_played(&st.paths.data, v["path"].as_str().unwrap_or("")); return Ok(v); }
             if !music_running() { return Ok(json!({"running": false})); }
             let get = |p: &str| music_ipc(json!(["get_property", p])).unwrap_or(Value::Null);
-            Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": get("path"), "title": get("media-title") }))
+            let path = get("path");
+            music_note_played(&st.paths.data, path.as_str().unwrap_or(""));
+            Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": path, "title": get("media-title") }))
         }
         "media-pic" => {
             let p = PathBuf::from(s(body, "path"));

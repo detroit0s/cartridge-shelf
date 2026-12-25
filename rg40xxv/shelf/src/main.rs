@@ -36,7 +36,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -416,6 +416,8 @@ impl App {
             Then::MusicList => {
                 if let Some(m) = &mut self.music {
                     let songs = v["items"].as_array().cloned().unwrap_or_default().iter().map(|f| { let path = f["path"].as_str().unwrap_or("").to_string(); Song { name: f["name"].as_str().unwrap_or("?").to_string(), art_url: self.backend.music_art_url(&path), path, dir: f["dir"].as_str().unwrap_or("").to_string(), title: f["title"].as_str().unwrap_or("").to_string(), artist: f["artist"].as_str().unwrap_or("").to_string(), album: f["album"].as_str().unwrap_or("").to_string(), genre: f["genre"].as_str().unwrap_or("").to_string(), seconds: f["seconds"].as_u64().unwrap_or(0) as u32 } }).collect();
+                    m.history = v["history"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(String::from).collect();
+                    if let Some((k, name)) = m.filter.clone() { if k == "playlist" && !v["playlists"].as_array().into_iter().flatten().any(|p| p["name"].as_str() == Some(name.as_str())) { m.filter = None; } }
                     m.playlists = v["playlists"].as_array().into_iter().flatten().map(|p| (p["name"].as_str().unwrap_or("").to_string(), p["paths"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(String::from).collect())).collect();
                     m.set_songs(songs);
                     // the list opens on the song that is playing
@@ -424,6 +426,7 @@ impl App {
             }
             Then::MusicStatus => { self.now_playing = v.clone(); if let Some(m) = &mut self.music { m.status = v; } }
             Then::NowPlaying => { self.now_playing = v; }
+            Then::MusicChanged => { if let Some(msg) = v["message"].as_str() { self.toast(msg, false); } else { self.toast("Done", false); } self.call("media-list", json!({ "kind": "music" }), Then::MusicList, None); }
             Then::MusicOk => { self.np_poll = -10.0; if let Some(m) = &mut self.music { m.last_poll = -10.0; } }
             Then::Msg => { if let Some(m) = v["message"].as_str() { self.toast(m, false); } self.menu = Some(self.main_menu("SteamGridDB")); }
             Then::ArtDone(kind) => {
@@ -511,7 +514,7 @@ impl App {
         }
         if self.music.is_some() && self.menu.is_none() {
             // what the button does is decided with the player borrowed, done once it is released
-            enum Op { Nothing, Call(&'static str, Value, Option<&'static str>), Search(String), Filter, Close }
+            enum Op { Nothing, Call(&'static str, Value, Option<&'static str>), Search(String), Filter, SongMenu, Close }
             let (op, sfx) = {
                 let m = self.music.as_mut().unwrap();
                 let shown = m.shown();
@@ -533,7 +536,8 @@ impl App {
                     },
                     Btn::X => (Op::Filter, "select"),
                     Btn::Y => (Op::Search(m.query.clone()), ""),
-                    Btn::Back | Btn::Start | Btn::Menu => (Op::Close, "back"),
+                    Btn::Start => (Op::SongMenu, "select"),
+                    Btn::Back | Btn::Menu => (Op::Close, "back"),
                     _ => (Op::Nothing, ""),
                 }
             };
@@ -543,6 +547,7 @@ impl App {
                 Op::Call(name, body, busy) => self.call(name, body, Then::MusicOk, busy),
                 Op::Search(cur) => { self.keyboard = Some(Keyboard { title: "SEARCH SONGS (EMPTY CLEARS)".into(), value: cur, x: 0, y: 1, sym: false, shift: false, min: 0, then: Box::new(|v| Act::MusicQuery(v)) }); }
                 Op::Filter => { self.menu = Some(self.music_filter_menu()); }
+                Op::SongMenu => { if self.music_sel_path().is_some() { self.menu = Some(self.music_song_menu()); } }
                 Op::Close => { if let Some(mut m) = self.music.take() { self.dead_tex.extend(m.take_textures()); } }
             }
             return;
@@ -773,6 +778,16 @@ impl App {
                 self.menu = Some(Menu::new("NOW PLAYING", items).text(&name).side());
             }
             Act::MusicCmd(cmd) => { self.menu = None; self.call("music-cmd", json!({ "cmd": cmd }), Then::MusicOk, None); }
+            Act::MusicSong => { self.menu = Some(self.music_song_menu()); }
+            Act::MusicAddMenu => { self.menu = Some(self.music_add_menu()); }
+            Act::MusicAddTo(name) => { self.menu = None; if let Some(p) = self.music_sel_path() { self.call("playlist-add", json!({ "name": name, "path": p }), Then::MusicChanged, Some("Adding")); } }
+            Act::MusicNewPlaylist(None) => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "NEW PLAYLIST".into(), value: String::new(), x: 0, y: 1, sym: false, shift: true, min: 1, then: Box::new(|v| match v { Some(n) => Act::MusicNewPlaylist(Some(n)), None => Act::MusicAddMenu }) });
+            }
+            Act::MusicNewPlaylist(Some(name)) => { if let Some(p) = self.music_sel_path() { self.call("playlist-add", json!({ "name": name, "path": p }), Then::MusicChanged, Some("Creating")); } }
+            Act::MusicRemoveFrom => { self.menu = None; if let (Some(p), Some(name)) = (self.music_sel_path(), self.music.as_ref().and_then(|m| m.playlist())) { self.call("playlist-remove", json!({ "name": name, "path": p }), Then::MusicChanged, None); } }
+            Act::MusicDeletePlaylist(name) => { self.menu = None; self.call("playlist-delete", json!({ "name": name }), Then::MusicChanged, None); }
             Act::MusicFilter(f) => { self.menu = None; if let Some(m) = &mut self.music { m.filter = f; m.sel = 0; } }
             Act::MusicQuery(q) => {
                 if let Some(m) = &mut self.music { m.query = q.unwrap_or_default().trim().to_string(); m.sel = 0; }
@@ -1085,11 +1100,34 @@ impl App {
         let text = if list.is_empty() { format!("Nothing found. Put the files in a folder named {} on the games card.", match kind { "music" => "music", "video" => "videos", "pictures" => "pictures", _ => "books" }) } else { format!("{} files", list.len()) };
         Menu::new(title, items).text(&text).sel_at(sel).cancel(Act::Media)
     }
+    /// The song the list's cursor is on.
+    fn music_sel_path(&self) -> Option<String> { let m = self.music.as_ref()?; let shown = m.shown(); shown.get(m.sel).map(|&i| m.songs[i].path.clone()) }
+    /// START on a song: the playlists it can go into, or out of.
+    fn music_song_menu(&self) -> Menu {
+        let Some(m) = &self.music else { return Menu::new("", vec![]) };
+        let shown = m.shown();
+        let Some(&i) = shown.get(m.sel) else { return Menu::new("", vec![]) };
+        let s = &m.songs[i];
+        let mut items = vec![noted("Add to a playlist", "or a new one", Act::MusicAddMenu)];
+        if let Some(pl) = m.playlist() {
+            items.push(noted("Remove from this playlist", &pl, Act::MusicRemoveFrom));
+            items.push(item("Delete this playlist", Act::Ask("DELETE PLAYLIST?".into(), format!("Delete the playlist \"{pl}\"? The songs stay on the card."), Box::new(Act::MusicDeletePlaylist(pl.clone())))));
+        }
+        items.push(item("Back", Act::Close));
+        Menu::new(&s.label().to_uppercase(), items).text(&s.by()).side().cancel(Act::Close)
+    }
+    fn music_add_menu(&self) -> Menu {
+        let Some(m) = &self.music else { return Menu::new("", vec![]) };
+        let mut items = vec![noted("New playlist", "type a name", Act::MusicNewPlaylist(None))];
+        for (n, ps) in &m.playlists { items.push(noted(n, &format!("{} {}", ps.len(), lang::tr("songs")), Act::MusicAddTo(n.clone()))); }
+        items.push(item("Back", Act::MusicSong));
+        Menu::new("ADD TO A PLAYLIST", items).side().cancel(Act::MusicSong)
+    }
     /// X on the music screen: every artist, album and folder of the songs, one list.
     fn music_filter_menu(&self) -> Menu {
         let Some(m) = &self.music else { return Menu::new("", vec![]) };
         let mut items = vec![item("All songs", Act::MusicFilter(None))];
-        for kind in ["playlist", "genre", "artist", "album", "folder"] {
+        for kind in ["history", "playlist", "genre", "artist", "album", "folder"] {
             for v in m.values(kind) { items.push(noted(&v, kind, Act::MusicFilter(Some((kind, v.clone()))))); }
         }
         let cur = m.filter.as_ref().map(|(_, v)| v.clone()).unwrap_or_else(|| "All songs".to_string());

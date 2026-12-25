@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>),
+    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -362,14 +362,18 @@ impl Song {
         match (self.artist.is_empty(), self.album.is_empty()) { (false, false) => format!("{} · {}", self.artist, self.album), (false, true) => self.artist.clone(), (true, false) => self.album.clone(), _ => self.dir.clone() }
     }
 }
-pub struct Music { pub songs: Vec<Song>, pub art: Vec<Thumb>, pub playlists: Vec<(String, Vec<String>)>, pub loading: bool, pub filter: Option<(&'static str, String)>, pub query: String, pub sel: usize,
+pub struct Music { pub songs: Vec<Song>, pub art: Vec<Thumb>, pub playlists: Vec<(String, Vec<String>)>, pub history: Vec<String>, pub loading: bool, pub filter: Option<(&'static str, String)>, pub query: String, pub sel: usize,
     pub status: serde_json::Value, pub last_poll: f32, pub angle: f32, pub last_time: f32 }
 
 impl Music {
-    pub fn new() -> Music { Music { songs: vec![], art: vec![], playlists: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, angle: 0.0, last_time: 0.0 } }
+    pub fn new() -> Music { Music { songs: vec![], art: vec![], playlists: vec![], history: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, angle: 0.0, last_time: 0.0 } }
     /// The songs the list shows: the folder filter, then the search, in the cards' order.
     pub fn shown(&self) -> Vec<usize> {
         let q = self.query.to_lowercase();
+        if matches!(&self.filter, Some((k, _)) if *k == "history") {
+            return self.history.iter().filter_map(|p| self.songs.iter().position(|s| &s.path == p))
+                .filter(|&i| { let s = &self.songs[i]; q.is_empty() || s.name.to_lowercase().contains(&q) || s.title.to_lowercase().contains(&q) || s.artist.to_lowercase().contains(&q) }).collect();
+        }
         (0..self.songs.len()).filter(|&i| {
             let s = &self.songs[i];
             self.filter.as_ref().map(|(k, v)| match *k { "artist" => &s.artist == v, "album" => &s.album == v, "genre" => &s.genre == v, "playlist" => self.playlists.iter().find(|(n, _)| n == v).map(|(_, ps)| ps.contains(&s.path)).unwrap_or(false), _ => &s.dir == v }).unwrap_or(true) && (q.is_empty() || s.name.to_lowercase().contains(&q) || s.dir.to_lowercase().contains(&q) || s.title.to_lowercase().contains(&q) || s.artist.to_lowercase().contains(&q) || s.album.to_lowercase().contains(&q))
@@ -378,10 +382,13 @@ impl Music {
     /// The distinct artists, albums or folders of the songs, sorted.
     pub fn values(&self, kind: &str) -> Vec<String> {
         if kind == "playlist" { return self.playlists.iter().map(|(n, _)| n.clone()).collect(); }
+        if kind == "history" { return if self.history.is_empty() { vec![] } else { vec![crate::lang::tr("History").to_string()] }; }
         let mut v: Vec<String> = self.songs.iter().map(|s| match kind { "artist" => s.artist.clone(), "album" => s.album.clone(), "genre" => s.genre.clone(), _ => s.dir.clone() }).filter(|x| !x.is_empty()).collect();
         v.sort_by_key(|x| x.to_lowercase()); v.dedup(); v
     }
     pub fn playing_path(&self) -> Option<&str> { self.status["path"].as_str() }
+    /// The playlist the list is filtered by, if any.
+    pub fn playlist(&self) -> Option<String> { match &self.filter { Some((k, v)) if *k == "playlist" => Some(v.clone()), _ => None } }
     pub fn set_songs(&mut self, songs: Vec<Song>) { self.art = songs.iter().map(|_| Thumb::Pending).collect(); self.songs = songs; self.loading = false; }
     /// The textures still on the GPU; the caller frees them where it has the GL context.
     pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
@@ -464,7 +471,8 @@ impl Ui {
         // the folder chips: ALL, then each folder, the current one lit (X cycles them, Y searches)
         let mut cx0 = x + 14.0; let cy0 = y + 32.0;
         let mut chips: Vec<(String, bool)> = vec![(crate::lang::tr("ALL").to_string(), m.filter.is_none() && m.query.is_empty())];
-        match &m.filter { Some((k, v)) => chips.push((format!("{} · {}", crate::lang::tr(k).to_uppercase(), v.to_uppercase()), true)), None => chips.push((format!("X · {}", crate::lang::tr("artist, album, genre, playlist")), false)) }
+        chips.push((crate::lang::tr("HISTORY").to_string(), matches!(&m.filter, Some((k, _)) if *k == "history")));
+        match &m.filter { Some((k, v)) if *k != "history" => chips.push((format!("{} · {}", crate::lang::tr(k).to_uppercase(), v.to_uppercase()), true)), Some(_) => {}, None => chips.push((format!("X · {}", crate::lang::tr("artist, album, genre, playlist")), false)) }
         for (label, on) in &chips {
             let label = f.fit(label, 12, x + lw - 10.0 - cx0 - 14.0);
             let w = f.width(&label, 12) + 14.0;
@@ -570,7 +578,7 @@ impl Ui {
         px0 += self.pill(r, f, px0, by, "L1", "PREV", false) + 8.0;
         px0 += self.pill(r, f, px0, by, "A", &play_label, is_playing || paused) + 8.0;
         self.pill(r, f, px0, by, "R1", "NEXT", false);
-        let hint = f.fit(&crate::lang::tr("< > seek · X filter · Y search · SELECT shuffle · B back"), 13, pw - 28.0);
+        let hint = f.fit(&crate::lang::tr("< > seek · X filter · Y search · START playlists · SELECT shuffle · B back"), 13, pw - 28.0);
         f.draw(r, &self.proj, &hint, x + 14.0, y + ph - 22.0, 13, rgba(DIM, 1.0));
     }
 }
