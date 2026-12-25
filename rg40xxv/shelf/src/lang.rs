@@ -171,4 +171,8 @@ static TABLE: &[(&str, [&str; 4])] = &[
     ("SteamGridDB has nothing here. Try renaming the game.", ["SteamGridDB n'a rien ici. Essayez de renommer le jeu.", "SteamGridDB heeft hier niets. Probeer het spel te hernoemen.", "SteamGridDB hat hier nichts. Versuche, das Spiel umzubenennen.", "SteamGridDB no tiene nada aquí. Prueba a renombrar el juego."]),
     ("Download all art", ["Télécharger toutes les images", "Alle afbeeldingen downloaden", "Alle Bilder herunterladen", "Descargar todas las imágenes"]),
     ("complete", ["complet", "compleet", "vollständig", "completo"]),
+    ("songs", ["morceaux", "nummers", "Titel", "canciones"]),
+    ("Nothing playing", ["Rien en lecture", "Niets speelt", "Nichts läuft", "Nada sonando"]),
+    ("No song matches.", ["Aucun morceau ne correspond.", "Geen nummer gevonden.", "Kein Titel passt.", "Ninguna canción coincide."]),
+    ("A play · ◀ ▶ seek · L1 R1 track · X folder · Y search · B back", ["A lecture · ◀ ▶ avancer · L1 R1 piste · X dossier · Y chercher · B retour", "A spelen · ◀ ▶ spoelen · L1 R1 nummer · X map · Y zoeken · B terug", "A Wiedergabe · ◀ ▶ spulen · L1 R1 Titel · X Ordner · Y suchen · B zurück", "A reproducir · ◀ ▶ avanzar · L1 R1 pista · X carpeta · Y buscar · B volver"]),
 ];

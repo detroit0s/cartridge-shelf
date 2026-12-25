@@ -127,3 +127,8 @@ the screen is enough for the visual things (shelf, scaling, TV).
 - **Black screen after sleep** (build 6481189): the console resumed (display enabled, backend and
   screen running) with the backlight at 0. A sleep hook now saves the level before sleep and puts
   it back after, 60% when the idle timer had already switched the screen off.
+- **Music is a player now** (build after 5fd657e): the Music app shows the songs on the left (X cycles
+  the folders, Y searches), the playing one on a spinning record on the right with its time and a
+  bar; A plays or pauses, ◀ ▶ seek, L1 / R1 change track, SELECT shuffles, B leaves with the music
+  going on. mpv runs without a window, driven by the backend over its IPC socket; a game stops it.
+  Written blind: the console was asleep when it was finished.

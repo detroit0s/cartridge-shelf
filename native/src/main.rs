@@ -964,6 +964,69 @@ fn hex_dec(h: &str) -> Option<String> {
     let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
     String::from_utf8(bytes?).ok()
 }
+// ---------------------------------------------------------------- the music player
+// mpv without a window, driven over its JSON IPC socket: the shelf draws the player itself and asks for
+// the status a couple of times a second. The music goes on while the shelf is browsed; a game stops it.
+static MUSIC: Mutex<Option<std::process::Child>> = Mutex::new(None);
+fn music_sock() -> PathBuf { std::env::temp_dir().join("cartridge-music.sock") }
+
+#[cfg(unix)]
+fn music_ipc(cmd: Value) -> Res<Value> {
+    use std::io::{BufRead, BufReader, Write};
+    let mut s = std::os::unix::net::UnixStream::connect(music_sock()).map_err(|_| "The music player is not running.".to_string())?;
+    let _ = s.set_read_timeout(Some(Duration::from_millis(800)));
+    let msg = json!({ "command": cmd, "request_id": 7 });
+    s.write_all(format!("{msg}\n").as_bytes()).map_err(|e| e.to_string())?;
+    let mut r = BufReader::new(s);
+    for _ in 0..50 {
+        let mut line = String::new();
+        if r.read_line(&mut line).map_err(|e| e.to_string())? == 0 { break; }
+        let v: Value = serde_json::from_str(line.trim()).unwrap_or(json!({}));
+        if v["request_id"] == json!(7) {
+            if v["error"].as_str().unwrap_or("success") != "success" { return Err(format!("mpv: {}", v["error"])); }
+            return Ok(v["data"].clone());
+        }
+    }
+    Err("No answer from the music player.".into())
+}
+#[cfg(not(unix))]
+fn music_ipc(_cmd: Value) -> Res<Value> { Err("Music plays on the console.".into()) }
+
+fn music_running() -> bool {
+    let mut m = MUSIC.lock().unwrap();
+    if let Some(c) = m.as_mut() { if let Ok(Some(_)) = c.try_wait() { *m = None; } }
+    m.is_some()
+}
+#[cfg(unix)]
+fn music_start() -> Res<()> {
+    if music_running() { return Ok(()); }
+    let mpv = ["/usr/bin/mpv", "/usr/local/bin/mpv"].iter().map(Path::new).find(|p| p.exists()).ok_or("mpv is not on this console.")?;
+    let sock = music_sock();
+    let _ = fs::remove_file(&sock);
+    let mut cmd = std::process::Command::new(mpv);
+    cmd.args(["--no-video", "--force-window=no", "--really-quiet", "--idle=yes", "--input-default-bindings=no", "--input-vo-keyboard=no", "--loop-playlist=inf", "--audio-display=no"])
+        .arg(format!("--input-ipc-server={}", sock.display()));
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
+    cmd.env("XDG_RUNTIME_DIR", &run);
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let child = cmd.spawn().map_err(|e| format!("Could not start mpv: {e}"))?;
+    *MUSIC.lock().unwrap() = Some(child);
+    for _ in 0..60 { if sock.exists() { break; } std::thread::sleep(Duration::from_millis(50)); }
+    Ok(())
+}
+#[cfg(not(unix))]
+fn music_start() -> Res<()> { Err("Music plays on the console.".into()) }
+
+fn music_stop() {
+    let _ = music_ipc(json!(["quit"]));
+    let mut m = MUSIC.lock().unwrap();
+    if let Some(mut c) = m.take() {
+        for _ in 0..20 { if let Ok(Some(_)) = c.try_wait() { break; } std::thread::sleep(Duration::from_millis(50)); }
+        let _ = c.kill(); let _ = c.wait();
+    }
+    let _ = fs::remove_file(music_sock());
+}
+
 /// Plays music or a video with mpv, on top of the shelf like a game; the pad drives it
 /// (/opt/cartridge-shelf/mpv-input.conf). Music plays the whole folder from the chosen track.
 #[cfg(not(windows))]
@@ -1876,6 +1939,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "launch" => {
+            if music_running() { music_stop(); }   // a game has the speaker to itself
             let g = find_game(&mut st.lib, &id)?;
             match s(g, "type").as_str() {
                 "rom" => {
@@ -2008,6 +2072,36 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
             launch_media(&s(body, "kind"), &p)?;
             Ok(json!({ "ok": true, "running": EMU_RUNNING.load(Ordering::SeqCst) }))
+        }
+        "music-play" => {
+            // a playlist of files from the media folders, starting at one of them
+            let files: Vec<PathBuf> = body["paths"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(PathBuf::from).filter(|p| media_allowed(p)).collect();
+            if files.is_empty() { return Err("Nothing to play.".into()); }
+            let start = (body["start"].as_u64().unwrap_or(0) as usize).min(files.len() - 1);
+            music_start()?;
+            let m3u = std::env::temp_dir().join("cartridge-music.m3u");
+            fs::write(&m3u, files.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n")).map_err(|e| e.to_string())?;
+            music_ipc(json!(["loadlist", m3u.to_string_lossy(), "replace"]))?;
+            if start > 0 { music_ipc(json!(["set_property", "playlist-pos", start]))?; }
+            music_ipc(json!(["set_property", "pause", false]))?;
+            Ok(json!({"ok": true}))
+        }
+        "music-cmd" => {
+            match s(body, "cmd").as_str() {
+                "pause" => { music_ipc(json!(["cycle", "pause"]))?; }
+                "next" => { music_ipc(json!(["playlist-next", "weak"]))?; }
+                "prev" => { music_ipc(json!(["playlist-prev", "weak"]))?; }
+                "seek" => { music_ipc(json!(["seek", body["value"].as_f64().unwrap_or(10.0), "relative"]))?; }
+                "shuffle" => { music_ipc(json!(["playlist-shuffle"]))?; }
+                "stop" => music_stop(),
+                _ => return Err("Unknown command.".into()),
+            }
+            Ok(json!({"ok": true}))
+        }
+        "music-status" => {
+            if !music_running() { return Ok(json!({"running": false})); }
+            let get = |p: &str| music_ipc(json!(["get_property", p])).unwrap_or(Value::Null);
+            Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": get("path"), "title": get("media-title") }))
         }
         "media-pic" => {
             let p = PathBuf::from(s(body, "path"));

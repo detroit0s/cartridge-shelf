@@ -29,14 +29,14 @@ use scene::Scene;
 use serde_json::{json, Value};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use ui::{item, noted, Act, ArtItem, Fonts, Gallery, Item, Keyboard, Menu, Toast, Ui, ACCENT, DIM, INK};
+use ui::{item, noted, Act, ArtItem, Fonts, Gallery, Item, Keyboard, Menu, Music, Song, Toast, Ui, ACCENT, DIM, INK};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -45,7 +45,7 @@ fn apps() -> Vec<Game> {
 }
 fn app_act(g: &Game) -> Option<Act> {
     match g.id.as_str() {
-        "app:music" => Some(Act::MediaList("music", 0)), "app:video" => Some(Act::MediaList("video", 0)), "app:pictures" => Some(Act::MediaList("pictures", 0)),
+        "app:music" => Some(Act::Music), "app:video" => Some(Act::MediaList("video", 0)), "app:pictures" => Some(Act::MediaList("pictures", 0)),
         "app:books" => Some(Act::MediaList("books", 0)), "app:files" => Some(Act::Files(String::new(), 0)), _ => None,
     }
 }
@@ -77,6 +77,7 @@ struct App {
     found: Value, shots: Value, has_manual: bool, n_shots: usize,
     sync_open: Option<Instant>, ota_running: Option<Instant>,
     preview: Option<String>, hdmi: Option<bool>,
+    music: Option<Music>,                   // the music player screen (mpv plays in the background)
     gallery: Option<Gallery>,                // SteamGridDB covers or backgrounds for the selected game, as a grid
     dead_tex: Vec<crate::render::Texture>,   // thumbnails of a closed gallery, freed at the next frame
 }
@@ -148,7 +149,7 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, dead_tex: vec![] };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, music: None, dead_tex: vec![] };
     app.reload(None);
     app.call("hw-status", json!({}), Then::Hw, None);
 
@@ -220,7 +221,7 @@ fn run() -> Result<(), String> {
         scene.target = app.sel().min(view.len().saturating_sub(1));
         scene.row_focus = app.row_focus;
         scene.row_target = app.row_sel;
-        scene.dim += (((app.menu.is_some() || app.gallery.is_some()) as u8 as f32) - scene.dim) * approach(dt, 10.0);
+        scene.dim += (((app.menu.is_some() || app.gallery.is_some() || app.music.is_some()) as u8 as f32) - scene.dim) * approach(dt, 10.0);
         let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
         scene.set_theme(&r, &theme);
         let shelf = app.lib.settings["shelf"].as_str().unwrap_or("wood").to_string();
@@ -408,6 +409,16 @@ impl App {
                     g.fill(items);
                 } }
             }
+            Then::MusicList => {
+                if let Some(m) = &mut self.music {
+                    m.songs = v["items"].as_array().cloned().unwrap_or_default().iter().map(|f| Song { name: f["name"].as_str().unwrap_or("?").to_string(), path: f["path"].as_str().unwrap_or("").to_string(), dir: f["dir"].as_str().unwrap_or("").to_string() }).collect();
+                    m.loading = false;
+                    // the list opens on the song that is playing
+                    if let Some(p) = m.playing_path().map(String::from) { let shown = m.shown(); if let Some(k) = shown.iter().position(|&i| m.songs[i].path == p) { m.sel = k; } }
+                }
+            }
+            Then::MusicStatus => { if let Some(m) = &mut self.music { m.status = v; } }
+            Then::MusicOk => { if let Some(m) = &mut self.music { m.last_poll = -10.0; } }
             Then::Msg => { if let Some(m) = v["message"].as_str() { self.toast(m, false); } self.menu = Some(self.main_menu("SteamGridDB")); }
             Then::ArtDone(kind) => {
                 self.finish(Then::Library(None), v.clone());
@@ -489,6 +500,43 @@ impl App {
             } else if matches!(b, Btn::Confirm | Btn::Start) && self.keyboard.as_ref().map(|k| k.value.chars().count() < k.min).unwrap_or(false) && self.keyboard.as_ref().map(|k| k.y == 4 && k.x == 4 || b == Btn::Start).unwrap_or(false) {
                 let min = self.keyboard.as_ref().unwrap().min;
                 self.toast(&format!("At least {min} characters"), true);
+            }
+            return;
+        }
+        if self.music.is_some() && self.menu.is_none() {
+            // what the button does is decided with the player borrowed, done once it is released
+            enum Op { Nothing, Call(&'static str, Value, Option<&'static str>), Search(String), Close }
+            let (op, sfx) = {
+                let m = self.music.as_mut().unwrap();
+                let shown = m.shown();
+                match b {
+                    Btn::Up => if m.sel > 0 { m.sel -= 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                    Btn::Down => if m.sel + 1 < shown.len() { m.sel += 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                    Btn::Left => (Op::Call("music-cmd", json!({ "cmd": "seek", "value": -10 }), None), ""),
+                    Btn::Right => (Op::Call("music-cmd", json!({ "cmd": "seek", "value": 10 }), None), ""),
+                    Btn::L1 => (Op::Call("music-cmd", json!({ "cmd": "prev" }), None), ""),
+                    Btn::R1 => (Op::Call("music-cmd", json!({ "cmd": "next" }), None), ""),
+                    Btn::Select => (Op::Call("music-cmd", json!({ "cmd": "shuffle" }), None), "select"),
+                    Btn::Confirm => match shown.get(m.sel) {
+                        None => (Op::Nothing, "bump"),
+                        Some(&i) if m.playing_path() == Some(m.songs[i].path.as_str()) => (Op::Call("music-cmd", json!({ "cmd": "pause" }), None), "select"),
+                        Some(_) => {
+                            let paths: Vec<String> = shown.iter().map(|&k| m.songs[k].path.clone()).collect();
+                            (Op::Call("music-play", json!({ "paths": paths, "start": m.sel }), Some("Starting")), "select")
+                        }
+                    },
+                    Btn::X => { m.next_filter(); (Op::Nothing, "move") }
+                    Btn::Y => (Op::Search(m.query.clone()), ""),
+                    Btn::Back | Btn::Start | Btn::Menu => (Op::Close, "back"),
+                    _ => (Op::Nothing, ""),
+                }
+            };
+            if !sfx.is_empty() { self.sfx_q.push(sfx); }
+            match op {
+                Op::Nothing => {}
+                Op::Call(name, body, busy) => self.call(name, body, Then::MusicOk, busy),
+                Op::Search(cur) => { self.keyboard = Some(Keyboard { title: "SEARCH SONGS (EMPTY CLEARS)".into(), value: cur, x: 0, y: 1, sym: false, shift: false, min: 0, then: Box::new(|v| Act::MusicQuery(v)) }); }
+                Op::Close => { self.music = None; }
             }
             return;
         }
@@ -702,6 +750,15 @@ impl App {
                 self.preview = Some(format!("shots/{}/{file}", g.id));
                 self.menu = Some(Menu::new(&format!("SCREENSHOT {}", file.trim_end_matches(".png")), vec![item("Use as the cover", Act::ShotCover(file.clone())), item("Delete", Act::ShotDelete(file.clone())), item("Back", Act::Shots(i))])
                     .text("Shown behind the shelf.").side().cancel(Act::Shots(i)));
+            }
+            Act::Music => {
+                self.menu = None; self.preview = None;
+                if self.music.is_none() { self.music = Some(Music::new()); }
+                self.call("media-list", json!({ "kind": "music" }), Then::MusicList, None);
+                self.call("music-status", json!({}), Then::MusicStatus, None);
+            }
+            Act::MusicQuery(q) => {
+                if let Some(m) = &mut self.music { m.query = q.unwrap_or_default().trim().to_string(); m.sel = 0; }
             }
             Act::Art(kind) => {
                 if !self.lib.sgdb { self.act(Act::Sgdb); return; }
@@ -989,7 +1046,7 @@ impl App {
     // ---------------------------------------------------------------- media
     fn media_menu(&self) -> Menu {
         let items = vec![
-            noted("Music", "mp3, flac, ogg…", Act::MediaList("music", 0)),
+            noted("Music", "mp3, flac, ogg…", Act::Music),
             noted("Videos", "mp4, mkv, avi…", Act::MediaList("video", 0)),
             noted("Pictures", "jpg, png…", Act::MediaList("pictures", 0)),
             noted("Books", "txt, pdf", Act::MediaList("books", 0)),
@@ -1275,7 +1332,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
     fn draw_ui(&mut self, r: &Renderer, ui: &mut Ui, fonts: &mut Fonts) {
         let (w, h) = (ui.w, ui.h);
         for t in self.dead_tex.drain(..) { t.delete(&r.g); }
-        let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none() && self.gallery.is_none();
+        let clean = self.last_input.elapsed() > Duration::from_secs(20) && self.menu.is_none() && self.keyboard.is_none() && self.gallery.is_none() && self.music.is_none();
         if clean { if let Some(t) = &self.toast { ui.draw_toast(r, fonts, t); } return; }
         {
         let Fonts { pix, term } = &mut *fonts;
@@ -1340,6 +1397,10 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
                 x += term.draw(r, &ui.proj, t, x, h - 30.0, 17, rgba(DIM, 1.0)) + 22.0;
             }
         }
+        }
+        if let Some(m) = &mut self.music {
+            if self.time - m.last_poll > 0.5 { m.last_poll = self.time; self.pending.push(Pending { rx: self.backend.api_async("music-status", json!({})), then: Then::MusicStatus, busy: None }); }
+            ui.draw_music(r, fonts, m, self.time);
         }
         if let Some(g) = &mut self.gallery { ui.draw_gallery(r, fonts, g); }
         if let Some(m) = &self.menu { ui.draw_menu(r, fonts, m); }

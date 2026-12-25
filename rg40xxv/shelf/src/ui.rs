@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str),
+    Art(&'static str), Music, MusicQuery(Option<String>),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -346,5 +346,142 @@ impl Ui {
             let cap = f.fit(&cap, 16, pw - 28.0);
             f.draw(r, &self.proj, &cap, x + 14.0, y + ph - 28.0, 16, rgba(DIM, 1.0));
         }
+    }
+}
+
+// ---------------------------------------------------------------- the music player
+// The songs on the cards on the left (a folder filter, a search), the playing one on a spinning record on
+// the right with its time and a bar. mpv plays in the background, driven by the backend; the music goes
+// on while the shelf is browsed and stops when a game starts.
+pub struct Song { pub name: String, pub path: String, pub dir: String }
+pub struct Music { pub songs: Vec<Song>, pub loading: bool, pub filter: Option<String>, pub query: String, pub sel: usize,
+    pub status: serde_json::Value, pub last_poll: f32, pub disc: Option<crate::render::Texture>, pub angle: f32, pub last_time: f32 }
+
+impl Music {
+    pub fn new() -> Music { Music { songs: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, disc: None, angle: 0.0, last_time: 0.0 } }
+    /// The songs the list shows: the folder filter, then the search, in the cards' order.
+    pub fn shown(&self) -> Vec<usize> {
+        let q = self.query.to_lowercase();
+        (0..self.songs.len()).filter(|&i| {
+            let s = &self.songs[i];
+            self.filter.as_ref().map(|f| &s.dir == f).unwrap_or(true) && (q.is_empty() || s.name.to_lowercase().contains(&q) || s.dir.to_lowercase().contains(&q))
+        }).collect()
+    }
+    pub fn folders(&self) -> Vec<String> { let mut v: Vec<String> = self.songs.iter().map(|s| s.dir.clone()).collect(); v.sort(); v.dedup(); v }
+    /// X cycles the folder filter: everything, then each folder.
+    pub fn next_filter(&mut self) {
+        let f = self.folders();
+        self.filter = match &self.filter { None => f.first().cloned(), Some(cur) => f.iter().position(|x| x == cur).and_then(|i| f.get(i + 1)).cloned() };
+        self.sel = 0;
+    }
+    pub fn playing_path(&self) -> Option<&str> { self.status["path"].as_str() }
+    pub fn is_playing(&self) -> bool { self.status["running"].as_bool() == Some(true) && self.status["pause"].as_bool() != Some(true) }
+}
+
+/// A record, drawn once: grooves, a label, the hole; transparent outside.
+fn make_disc(g: &crate::gl::Gl) -> crate::render::Texture {
+    let n = 256usize; let mut px = vec![0u8; n * n * 4];
+    let (lr, lg, lb) = (0.98f32, 0.31f32, 0.48f32);   // the label, the shelf's pink
+    for y in 0..n { for x in 0..n {
+        let (dx, dy) = (x as f32 + 0.5 - n as f32 / 2.0, y as f32 + 0.5 - n as f32 / 2.0);
+        let r = (dx * dx + dy * dy).sqrt() / (n as f32 / 2.0);
+        let ang = dy.atan2(dx);
+        let (mut c, mut a) = ([0.0f32; 3], 0.0f32);
+        if r < 1.0 {
+            a = ((1.0 - r) * (n as f32 / 2.0)).clamp(0.0, 1.0);
+            if r < 0.05 { a = ((0.05 - r) * (n as f32 / 2.0)).clamp(0.0, 1.0); a = 1.0 - a; }
+            if r < 0.36 {
+                let k = if (0.33..0.36).contains(&r) { 0.85 } else { 1.0 };
+                c = [lr * k, lg * k, lb * k];
+                if (0.12..0.14).contains(&r) { c = [0.95, 0.85, 0.9]; }
+            } else {
+                let groove = 0.07 + 0.035 * ((r * 160.0).sin() * 0.5 + 0.5);
+                let sheen = 0.05 * ((ang * 2.0 + 0.6).cos()).max(0.0);
+                let v = groove + sheen;
+                c = [v, v, v + 0.02];
+            }
+        }
+        let i = (y * n + x) * 4;
+        px[i] = (c[0] * 255.0) as u8; px[i + 1] = (c[1] * 255.0) as u8; px[i + 2] = (c[2] * 255.0) as u8; px[i + 3] = (a * 255.0) as u8;
+    } }
+    crate::render::Texture::rgba(g, n as u32, n as u32, &px, false)
+}
+
+fn fmt_secs(s: f64) -> String { let s = s.max(0.0) as u64; format!("{}:{:02}", s / 60, s % 60) }
+
+impl Ui {
+    /// An image turned about its centre.
+    pub fn image_rot(&self, r: &Renderer, tex: &crate::render::Texture, cx: f32, cy: f32, w: f32, h: f32, angle: f32) {
+        let m = self.proj.mul(&M4::translate(v3(cx, cy, 0.0))).mul(&M4::rot_z(angle)).mul(&M4::scale(v3(w, h, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0)));
+        r.draw2(&self.quad, &m, [1.0, 1.0, 1.0, 1.0], Some(tex));
+    }
+
+    pub fn draw_music(&self, r: &Renderer, fonts: &mut Fonts, m: &mut Music, time: f32) {
+        let Fonts { pix, term: f } = fonts;
+        let (sw, sh) = (self.w, self.h);
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
+        self.panel(r, x, y, pw, ph);
+        let shown = m.shown();
+        let what = match (&m.filter, m.query.is_empty()) { (Some(d), _) => d.to_uppercase(), (None, false) => format!("\"{}\"", m.query.to_uppercase()), _ => crate::lang::tr("ALL").to_string() };
+        let title = pix.fit(&format!("{} · {what}", crate::lang::tr("MUSIC")), 10, pw * 0.52);
+        pix.draw(r, &self.proj, &title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+        let count = format!("{} {}", shown.len(), crate::lang::tr("songs"));
+        let cw = f.width(&count, 16); f.draw(r, &self.proj, &count, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
+        let top = y + 36.0; let bottom = y + ph - 30.0;
+        // the list
+        let lw = pw * 0.52; let row = 24.0;
+        let rows = (((bottom - top) / row).floor().max(1.0)) as usize;
+        if m.loading { f.draw(r, &self.proj, &crate::lang::tr("Looking on the cards"), x + 30.0, top + 10.0, 22, rgba(INK, 1.0)); }
+        else if shown.is_empty() { for (k, l) in f.wrap(&crate::lang::tr(if m.songs.is_empty() { "Nothing found. Put the files in a folder named music on the games card." } else { "No song matches." }), 20, lw - 40.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 10.0 + k as f32 * 24.0, 20, rgba(INK, 1.0)); } }
+        let first = if m.sel + 1 > rows { m.sel + 1 - rows } else { 0 };
+        let playing = m.playing_path().map(String::from);
+        for (k, &i) in shown.iter().enumerate().skip(first).take(rows) {
+            let s = &m.songs[i];
+            let cy = top + (k - first) as f32 * row;
+            let sel = k == m.sel;
+            if sel { self.rect(r, x + 6.0, cy, lw - 8.0, row, rgba(ACCENT, 0.12)); self.rect(r, x + 14.0, cy + 8.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
+            let now = playing.as_deref() == Some(s.path.as_str());
+            let col = if sel { rgba(ACCENT, 1.0) } else if now { rgba(0xffd166, 1.0) } else { rgba(INK, 1.0) };
+            let label = f.fit(&format!("{}{}", if now { "♪ " } else { "" }, s.name), 20, lw - 50.0);
+            f.draw(r, &self.proj, &label, x + 30.0, cy + 2.0, 20, col);
+        }
+        if shown.len() > rows {
+            let frac = first as f32 / (shown.len() - rows) as f32;
+            self.rect(r, x + lw - 4.0, top, 3.0, bottom - top, rgba(EDGE, 1.0));
+            self.rect(r, x + lw - 4.0, top + frac * (bottom - top - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
+        }
+        // the record
+        if m.disc.is_none() { m.disc = Some(make_disc(&r.g)); }
+        if m.is_playing() { m.angle += (time - m.last_time).clamp(0.0, 0.1) * 2.4; }
+        m.last_time = time;
+        let rx = x + lw + 10.0; let rw = pw - lw - 24.0;
+        let cx = rx + rw / 2.0; let d = (rw * 0.78).min(bottom - top - 120.0).max(80.0);
+        let cy = top + 12.0 + d / 2.0;
+        self.rect(r, cx - d / 2.0 + 5.0, cy - d / 2.0 + 7.0, d, d, [0.0, 0.0, 0.0, 0.0]);
+        if let Some(t) = &m.disc { self.image_rot(r, t, cx, cy, d, d, m.angle); }
+        // the song under it
+        let st = &m.status;
+        let (name, dir) = match (st["running"].as_bool(), st["path"].as_str()) {
+            (Some(true), Some(p)) => {
+                let song = m.songs.iter().find(|s| s.path == p);
+                (song.map(|s| s.name.clone()).or_else(|| st["title"].as_str().map(String::from)).unwrap_or_default(), song.map(|s| s.dir.clone()).unwrap_or_default())
+            }
+            _ => (crate::lang::tr("Nothing playing").to_string(), String::new()),
+        };
+        let mut ty = cy + d / 2.0 + 14.0;
+        for l in f.wrap(&name, 20, rw).iter().take(2) { let w = f.width(l, 20); f.draw(r, &self.proj, l, cx - w / 2.0, ty, 20, rgba(INK, 1.0)); ty += 22.0; }
+        if !dir.is_empty() { let w = f.width(&dir, 16); f.draw(r, &self.proj, &dir, cx - w / 2.0, ty, 16, rgba(DIM, 1.0)); ty += 20.0; }
+        if st["running"].as_bool() == Some(true) {
+            let (pos, dur) = (st["pos"].as_f64().unwrap_or(0.0), st["duration"].as_f64().unwrap_or(0.0));
+            let t = format!("{}{} / {}", if st["pause"].as_bool() == Some(true) { "II  " } else { "" }, fmt_secs(pos), fmt_secs(dur));
+            let w = f.width(&t, 16); f.draw(r, &self.proj, &t, cx - w / 2.0, ty + 2.0, 16, rgba(DIM, 1.0));
+            let (bx, bw) = (rx + 10.0, rw - 20.0);
+            self.rect(r, bx, ty + 24.0, bw, 4.0, rgba(EDGE, 1.0));
+            if dur > 0.0 { self.rect(r, bx, ty + 24.0, bw * (pos / dur).clamp(0.0, 1.0) as f32, 4.0, rgba(ACCENT, 1.0)); }
+        }
+        let hint = crate::lang::tr("A play · ◀ ▶ seek · L1 R1 track · X folder · Y search · B back");
+        let hint = f.fit(&hint, 14, pw - 28.0);
+        f.draw(r, &self.proj, &hint, x + 14.0, y + ph - 24.0, 14, rgba(DIM, 1.0));
     }
 }
