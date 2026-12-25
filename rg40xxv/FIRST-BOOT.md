@@ -124,3 +124,6 @@ the screen is enough for the visual things (shelf, scaling, TV).
 - **Gallery tiles all "×"** on the first look (build 6426f44): the shelf's HTTP client has no TLS, so
   it could not fetch the https thumbnails itself. Now the backend fetches them (`/thumb/<token>?u=`,
   SteamGridDB hosts only) and the shelf asks it.
+- **Black screen after sleep** (build 6481189): the console resumed (display enabled, backend and
+  screen running) with the backlight at 0. A sleep hook now saves the level before sleep and puts
+  it back after, 60% when the idle timer had already switched the screen off.

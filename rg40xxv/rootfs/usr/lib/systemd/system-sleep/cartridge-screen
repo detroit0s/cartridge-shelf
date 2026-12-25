@@ -1,0 +1,16 @@
+#!/bin/sh
+# The console comes back from sleep with its backlight at 0 (seen 25 Dec: resumed, display enabled,
+# brightness 0, a black screen). Keep the level from before sleep and put it back after; when the
+# screen had been switched off by the idle timer before sleep, use a sensible level instead.
+B=/sys/class/backlight/backlight
+[ -d "$B" ] || for d in /sys/class/backlight/*; do B=$d; break; done
+case "$1" in
+  pre)
+    cat "$B/brightness" > /run/cartridge-brightness 2>/dev/null ;;
+  post)
+    cur=$(cat "$B/brightness" 2>/dev/null)
+    saved=$(cat /run/cartridge-brightness 2>/dev/null)
+    if [ "${saved:-0}" -gt 0 ]; then want=$saved; else want=$(( $(cat "$B/max_brightness") * 6 / 10 )); fi
+    [ "${cur:-0}" -gt 0 ] || echo "$want" > "$B/brightness" ;;
+esac
+exit 0
