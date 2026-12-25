@@ -138,6 +138,7 @@ pub struct Scene {
     cases: HashMap<String, Case>,
     covers: HashMap<String, Img>,
     heroes: HashMap<String, Img>,
+    art: HashMap<String, (Option<String>, Option<String>)>,   // the cover and background files each case was built from
     hero_shown: Option<String>, hero_fade: f32,
     consoles: HashMap<String, ConsoleModel>,
     model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>,
@@ -165,7 +166,7 @@ impl Scene {
         let case_front = Mesh::upload(g, &mesh::front_quad(CASE_W - 0.1, CASE_H - 0.1));
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
-            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![],
+            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![],
             plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
@@ -233,8 +234,21 @@ impl Scene {
             (Some(Mesh::upload(&r.g, &mesh::front_quad(lw, lh))), v3(lx + lw / 2.0 - sh.w / 2.0, sh.h - ly - lh / 2.0, sh.d / 2.0 + 0.004))
         };
         self.cases.insert(game.id.clone(), Case { cart, cart_label: label, cart_color: color, cart_alpha: alpha, cart_disc: sh.disc, cart_w: sh.w, cart_h: sh.h, cart_d: sh.d, cart_label_pos: label_pos, lid: 0.0 });
+        self.art.insert(game.id.clone(), (game.cover.clone(), game.hero.clone()));
         self.covers.insert(game.id.clone(), Img::Loading(Self::fetch(backend, game.cover.clone(), game.name.clone(), game.system.clone(), self.label_font.clone(), 256, true)));
         if game.hero.is_some() { self.heroes.insert(game.id.clone(), Img::Loading(Self::fetch(backend, game.hero.clone(), String::new(), String::new(), self.label_font.clone(), 512, false))); }
+    }
+
+    /// The library names other art files for this game than the case was built from (a cover picked in the
+    /// gallery, a screenshot made the cover): drop the old textures and fetch the new ones.
+    fn refresh_art(&mut self, r: &Renderer, backend: &Backend, game: &Game) {
+        let key = (game.cover.clone(), game.hero.clone());
+        match self.art.get(&game.id) { Some(k) if *k == key => return, None => return, _ => {} }
+        if let Some(Img::Ready(t)) = self.covers.remove(&game.id) { t.delete(&r.g); }
+        if let Some(Img::Ready(t)) = self.heroes.remove(&game.id) { t.delete(&r.g); }
+        self.covers.insert(game.id.clone(), Img::Loading(Self::fetch(backend, game.cover.clone(), game.name.clone(), game.system.clone(), self.label_font.clone(), 256, true)));
+        if game.hero.is_some() { self.heroes.insert(game.id.clone(), Img::Loading(Self::fetch(backend, game.hero.clone(), String::new(), String::new(), self.label_font.clone(), 512, false))); }
+        self.art.insert(game.id.clone(), key);
     }
 
     /// The library told us where models may be: (re)start the loads if the folders changed.
@@ -315,13 +329,14 @@ impl Scene {
         if !games.is_empty() {
             let lo = (self.pos - 6.0).floor().max(0.0) as usize;
             let hi = ((self.pos + 6.0).ceil().max(0.0) as usize).min(games.len() - 1);
-            for g in &games[lo..=hi] { self.case_for(r, backend, g); keep.insert(g.id.clone()); }
+            for g in &games[lo..=hi] { self.case_for(r, backend, g); self.refresh_art(r, backend, g); keep.insert(g.id.clone()); }
         }
         let far: Vec<String> = self.cases.keys().filter(|k| !keep.contains(*k)).cloned().collect();
         for k in far {
             if let Some(c) = self.cases.remove(&k) { c.cart.delete(&r.g); if let Some(l) = c.cart_label { l.delete(&r.g); } }
             if let Some(Img::Ready(t)) = self.covers.remove(&k) { t.delete(&r.g); }
             if let Some(Img::Ready(t)) = self.heroes.remove(&k) { t.delete(&r.g); }
+            self.art.remove(&k);
         }
         self.poll_images(r);
         // lids: the selected case opens a little; during the insert animation it opens wide, then closes
