@@ -2303,6 +2303,11 @@ fn games_missing_art(lib: &Value) -> usize {
     lib["games"].as_array().into_iter().flatten().filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty())).count()
 }
 
+/// Whether SteamGridDB can be reached right now (a cheap probe before an art round).
+fn art_online() -> bool {
+    ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build().head("https://www.steamgriddb.com/").call().is_ok()
+}
+
 fn auto_art(state: Arc<Mutex<State>>) {
     std::thread::spawn(move || {
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
@@ -2313,6 +2318,8 @@ fn auto_art(state: Arc<Mutex<State>>) {
             waited += 1;
             if !ART_KICK.swap(false, Ordering::SeqCst) && waited < 120 { continue; }
             waited = 0;
+            // offline: try again later without using up the games (a round marks what it tried)
+            if !art_online() { continue; }
             // pick a game that still lacks art (and was not tried in this round)
             let (paths, todo) = {
                 let mut st = state.lock().unwrap();
@@ -2320,7 +2327,7 @@ fn auto_art(state: Arc<Mutex<State>>) {
                 if ART_RETRY.swap(false, Ordering::SeqCst) { tried.clear(); }
                 let todo: Vec<Value> = st.lib["games"].as_array().into_iter().flatten()
                     .filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty()) && !tried.contains(&s(g, "id")))
-                    .take(8).cloned().collect();
+                    .take(16).cloned().collect();
                 (st.paths.clone(), todo)
             };
             if todo.is_empty() { tried.clear(); continue; }
@@ -2338,6 +2345,7 @@ fn auto_art(state: Arc<Mutex<State>>) {
                 write_json(&st.paths.lib, &st.lib);
             }
             ART_KICK.store(true, Ordering::SeqCst);   // straight on to the next few
+            std::thread::sleep(Duration::from_secs(2));
         }
     });
 }
