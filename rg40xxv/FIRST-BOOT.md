@@ -147,3 +147,7 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   `covr`, ID3 `APIC`, FLAC PICTURE; `native/src/tags.rs`, served at `/music-art/<token>?p=`, kept in
   `data/music-art`); the list shows it per song and the playing one sits on the record. With a game's
   background shown, the wall, floor and plank go thin so the whole picture shows through the shelf.
+- **A real music library**: the backend reads title, artist, album, genre and length from the files
+  (kept in `data/music-art/<key>.json`), the list shows two lines per song with the length, the search
+  matches all of it, X opens a filter of playlists (`.m3u` files in the music folder), genres, artists,
+  albums and folders, and the cover of the playing song sits beside the record.

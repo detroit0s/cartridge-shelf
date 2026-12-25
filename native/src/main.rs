@@ -918,6 +918,7 @@ fn launch_join(player: &Path, addr: &str, own: Option<(&str, &Path, &Path)>) -> 
 // ---- media: music, videos, pictures and books in folders of those names on the games cards
 const MEDIA_KINDS: &[(&str, &[&str], &[&str])] = &[
     ("music", &["music", "musique", "muziek", "musik", "música", "audio"], &["mp3", "ogg", "flac", "wav", "m4a", "aac", "opus", "wma"]),
+    ("playlists", &["music", "musique", "muziek", "musik", "música", "audio"], &["m3u", "m3u8"]),
     ("video", &["videos", "video", "movies", "films", "vidéos"], &["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ts"]),
     ("pictures", &["pictures", "photos", "images", "afbeeldingen", "bilder", "fotos"], &["png", "jpg", "jpeg", "gif", "bmp", "webp"]),
     ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf"]),
@@ -965,15 +966,17 @@ fn hex_dec(h: &str) -> Option<String> {
     let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
     String::from_utf8(bytes?).ok()
 }
+/// A song's name in the cache: a hash of its path.
+fn music_key(song: &Path) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in song.to_string_lossy().bytes() { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+    format!("{h:016x}")
+}
 /// The picture inside a song, from the cache in data/music-art or extracted now (an empty file marks a song without one).
 fn music_art(data_dir: &Path, song: &Path) -> Option<(Vec<u8>, &'static str)> {
     let dir = data_dir.join("music-art");
     let _ = fs::create_dir_all(&dir);
-    let key = {
-        let mut h: u64 = 0xcbf29ce484222325;
-        for b in song.to_string_lossy().bytes() { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
-        format!("{h:016x}")
-    };
+    let key = music_key(song);
     for (ext, kind) in [("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp")] {
         if let Ok(b) = fs::read(dir.join(format!("{key}.{ext}"))) { return if b.is_empty() { None } else { Some((b, kind)) }; }
     }
@@ -2103,7 +2106,37 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         // the manual next to the game, a page at a time
         // media on the games cards: lists, play, a picture, a page of a book
-        "media-list" => { let kind = s(body, "kind"); Ok(json!({ "kind": kind, "items": media_list(&kind) })) }
+        "media-list" => {
+            let kind = s(body, "kind");
+            let mut items = media_list(&kind);
+            if kind == "music" {
+                // what each file says about itself (title, artist, album, length), read once and kept
+                let dir = st.paths.data.join("music-art");
+                let _ = fs::create_dir_all(&dir);
+                for it in items.iter_mut() {
+                    let p = PathBuf::from(s(it, "path"));
+                    let key = music_key(&p);
+                    let cache = dir.join(format!("{key}.json"));
+                    let info: tags::Info = match fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                        Some(v) if v.get("genre").is_some() => tags::Info { title: s(&v, "title"), artist: s(&v, "artist"), album: s(&v, "album"), genre: s(&v, "genre"), seconds: v["seconds"].as_u64().unwrap_or(0) as u32 },
+                        _ => { let i = tags::info(&p); let _ = fs::write(&cache, json!({ "title": i.title, "artist": i.artist, "album": i.album, "genre": i.genre, "seconds": i.seconds }).to_string()); i }
+                    };
+                    it["title"] = json!(info.title); it["artist"] = json!(info.artist); it["album"] = json!(info.album); it["genre"] = json!(info.genre); it["seconds"] = json!(info.seconds);
+                }
+                // playlists: .m3u files in the music folders, their lines resolved next to the file
+                let mut playlists = vec![];
+                for pl in media_list("playlists") {
+                    let p = PathBuf::from(s(&pl, "path"));
+                    let Ok(text) = fs::read_to_string(&p) else { continue };
+                    let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
+                    let paths: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| { let q = Path::new(l); if q.is_absolute() { q.to_path_buf() } else { base.join(l) } })
+                        .filter_map(|q| q.canonicalize().ok()).map(|q| q.to_string_lossy().trim_start_matches(r"\\?\").to_string()).collect();
+                    if !paths.is_empty() { playlists.push(json!({ "name": s(&pl, "name"), "paths": paths })); }
+                }
+                return Ok(json!({ "kind": kind, "items": items, "playlists": playlists }));
+            }
+            Ok(json!({ "kind": kind, "items": items }))
+        }
         "media-play" => {
             let p = PathBuf::from(s(body, "path"));
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
