@@ -169,4 +169,6 @@ static TABLE: &[(&str, [&str; 4])] = &[
     ("Asking SteamGridDB", ["Demande à SteamGridDB", "SteamGridDB vragen", "SteamGridDB wird gefragt", "Consultando SteamGridDB"]),
     ("Setting the background", ["Changement du fond", "Achtergrond instellen", "Hintergrund wird gesetzt", "Cambiando el fondo"]),
     ("SteamGridDB has nothing here. Try renaming the game.", ["SteamGridDB n'a rien ici. Essayez de renommer le jeu.", "SteamGridDB heeft hier niets. Probeer het spel te hernoemen.", "SteamGridDB hat hier nichts. Versuche, das Spiel umzubenennen.", "SteamGridDB no tiene nada aquí. Prueba a renombrar el juego."]),
+    ("Download all art", ["Télécharger toutes les images", "Alle afbeeldingen downloaden", "Alle Bilder herunterladen", "Descargar todas las imágenes"]),
+    ("complete", ["complet", "compleet", "vollständig", "completo"]),
 ];

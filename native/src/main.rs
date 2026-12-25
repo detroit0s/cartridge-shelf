@@ -1923,6 +1923,15 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             write_json(&st.paths.lib, &st.lib);
             Ok(state_json(st))
         }
+        "fetch-all-art" => {
+            // the console's own loop fetches what is missing a few games at a time; this restarts it from
+            // the top, games it gave up on included, and says how much is left
+            if sgdb_key(&st.paths).is_none() { return Err("Set your SteamGridDB API key first.".into()); }
+            ART_RETRY.store(true, Ordering::SeqCst);
+            ART_KICK.store(true, Ordering::SeqCst);
+            let n = games_missing_art(&st.lib);
+            Ok(json!({"message": if n == 0 { "Every game has its art".to_string() } else { format!("Fetching art for {n} games in the background") }}))
+        }
         "set-key" => {
             ART_RETRY.store(true, Ordering::SeqCst);
             ART_KICK.store(true, Ordering::SeqCst);

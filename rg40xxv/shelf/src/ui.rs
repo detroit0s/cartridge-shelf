@@ -18,7 +18,7 @@ pub enum Act {
     Files(String, usize), FileMenu(String, bool), FileMoveList(String), FileMoveTo(String, String), FileDelete(String), FileMkdir(String), FileMkdirDone(String, Option<String>),
     Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
-    Sgdb, SgdbKey(String),
+    Sgdb, SgdbKey(String), ArtAll,
     Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, Stats,
     Host, LanHosts, LanJoin(String),
     Ra, RaUser(String), RaPassword(String, String), RaLogout,

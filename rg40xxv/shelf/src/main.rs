@@ -36,7 +36,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str) }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -408,6 +408,7 @@ impl App {
                     g.fill(items);
                 } }
             }
+            Then::Msg => { if let Some(m) = v["message"].as_str() { self.toast(m, false); } self.menu = Some(self.main_menu("SteamGridDB")); }
             Then::ArtDone(kind) => {
                 self.finish(Then::Library(None), v.clone());
                 self.toast(if kind == "heroes" { "Background set" } else { "Cover set" }, false);
@@ -811,6 +812,7 @@ impl App {
                 self.menu = None;
                 let text = if self.lib.sgdb { "Connected. Covers and backgrounds download by themselves when the console is online.".to_string() } else { "Free, nicer cover art and backgrounds for every game:\n1. Log in at steamgriddb.com\n2. Preferences > API > Generate a key\n3. Type it here (or put it in sgdb.txt on the card)".to_string() };
                 let mut items = vec![item(if self.lib.sgdb { "Change the key" } else { "Enter the key" }, Act::SgdbKey(String::new()))];
+                if self.lib.sgdb { items.insert(0, noted("Download all art", &if self.lib.art_missing == 0 { "complete".to_string() } else { format!("{} missing", self.lib.art_missing) }, Act::ArtAll)); }
                 items.push(item("Back", Act::MainMenu(0)));
                 self.menu = Some(Menu::new("STEAMGRIDDB", items).text(&text).cancel(Act::MainMenu(0)));
             }
@@ -819,6 +821,7 @@ impl App {
                 self.keyboard = Some(Keyboard { title: "STEAMGRIDDB API KEY".into(), value: String::new(), x: 0, y: 1, sym: false, shift: false, min: 8,
                     then: Box::new(|v| match v { Some(k) => Act::SgdbKey(k), None => Act::Sgdb }) });
             }
+            Act::ArtAll => self.call("fetch-all-art", json!({}), Then::Msg, Some("Asking SteamGridDB")),
             Act::SgdbKey(k) => self.call("set-key", json!({ "key": k }), Then::KeySet, Some("Checking the key")),
             Act::UpdateApply(path) => self.call("update-apply", json!({ "path": path }), Then::UpdateApplied, Some("Copying the update to the system card")),
             Act::Remove => { if let Some(g) = self.game() { self.menu = None; self.call("remove", json!({ "id": g.id }), Then::Library(None), Some("Removing")); } }
