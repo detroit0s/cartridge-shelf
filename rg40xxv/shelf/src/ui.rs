@@ -389,12 +389,7 @@ impl Music {
         for t in self.art.iter_mut() { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } }
         out
     }
-    /// The picture of the playing song, once loaded.
-    pub fn playing_art(&self) -> Option<&crate::render::Texture> {
-        let p = self.playing_path()?;
-        let i = self.songs.iter().position(|s| s.path == p)?;
-        match self.art.get(i) { Some(Thumb::Ready(t)) => Some(t), _ => None }
-    }
+
     pub fn is_playing(&self) -> bool { self.status["running"].as_bool() == Some(true) && self.status["pause"].as_bool() != Some(true) }
 }
 
@@ -534,14 +529,8 @@ impl Ui {
         let rx = x + lw + 8.0; let rw = pw - lw - 22.0;
         let stage_h = (bottom - top) * 0.56 + 26.0;
         self.rect(r, rx, y + 32.0, rw, stage_h, [0.0, 0.0, 0.0, 0.28]);
-        // the cover of the playing song at the left of the stage, the record at the right
-        let cover = (stage_h - 44.0).min(rw * 0.38);
-        let cy = y + 32.0 + stage_h / 2.0;
-        let (cvx, cvy) = (rx + 14.0, cy - cover / 2.0);
-        self.rect(r, cvx + 4.0, cvy + 5.0, cover, cover, [0.0, 0.0, 0.0, 0.5]);
-        match m.playing_art() { Some(t) => self.image(r, t, cvx, cvy, cover, cover), None => { self.rect(r, cvx, cvy, cover, cover, [1.0, 1.0, 1.0, 0.06]); self.frame(r, cvx, cvy, cover, cover, 2.0, rgba(EDGE, 1.0)); } }
-        let d = (rw - 28.0 - cover - 14.0).min(stage_h - 24.0);
-        let cx = cvx + cover + 14.0 + (rw - 28.0 - cover - 14.0) / 2.0;
+        let d = (rw * 0.74).min(stage_h - 24.0);
+        let cx = rx + rw * 0.46; let cy = y + 32.0 + stage_h / 2.0;
         for k in 1..=3 { let g = d + k as f32 * 10.0; self.rect(r, cx - g / 2.0, cy - g / 2.0, g, g, [0.0, 0.0, 0.0, 0.0]); }
         if let Some(t) = &self.disc { self.image_rot(r, t, cx + 4.0, cy + 6.0, d, d, m.angle); }   // its shadow: the same picture, dark, offset
         if let Some(t) = &self.disc { let mm = self.proj.mul(&M4::translate(v3(cx + 4.0, cy + 6.0, 0.0))).mul(&M4::rot_z(m.angle)).mul(&M4::scale(v3(d, d, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0))); r.draw2(&self.quad, &mm, [0.0, 0.0, 0.0, 0.45], Some(t)); }
