@@ -132,3 +132,11 @@ the screen is enough for the visual things (shelf, scaling, TV).
   bar; A plays or pauses, ◀ ▶ seek, L1 / R1 change track, SELECT shuffles, B leaves with the music
   going on. mpv runs without a window, driven by the backend over its IPC socket; a game stops it.
   Written blind: the console was asleep when it was finished.
+
+### Previews on the PC (no 30-minute build)
+
+Both halves build on this PC: `cargo build --release` in `native/` and in `rg40xxv/shelf/`. Then, from
+the repository root, `native/target/release/cartridge-shelf.exe --console-sim --serve 47900` and
+`rg40xxv/shelf/target/release/cartridge-shelf-ui.exe --window --start music --shot preview.png --frames 240`
+draws the music screen and saves it. The simulator's USB stick (`console-sim/usb-sticks/Stick 1/music`)
+holds sample songs; the backend pretends to play them on Windows (the record turns, the bar moves).

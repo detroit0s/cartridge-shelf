@@ -151,6 +151,8 @@ fn run() -> Result<(), String> {
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, music: None, dead_tex: vec![] };
     app.reload(None);
+    // `--start music`: open a screen at once, for a screenshot or a preview on the PC
+    if arg("--start").as_deref() == Some("music") { app.act(Act::Music); }
     app.call("hw-status", json!({}), Then::Hw, None);
 
     let mut ev = [0u8; 64];

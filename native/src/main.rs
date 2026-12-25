@@ -965,6 +965,20 @@ fn hex_dec(h: &str) -> Option<String> {
     String::from_utf8(bytes?).ok()
 }
 // ---------------------------------------------------------------- the music player
+/// The PC and the simulator have no mpv in the background: a pretend player, so the shelf's music
+/// screen can be looked at (the record turns, the bar moves) and tested without the console.
+struct FakeMusic { paths: Vec<String>, idx: usize, since: std::time::Instant, paused: bool, pos: f64 }
+static FAKE_MUSIC: Mutex<Option<FakeMusic>> = Mutex::new(None);
+fn music_fake() -> bool { cfg!(windows) || sim().is_some() }
+fn fake_music_status() -> Value {
+    let mut m = FAKE_MUSIC.lock().unwrap();
+    let Some(f) = m.as_mut() else { return json!({"running": false}) };
+    let mut pos = f.pos + if f.paused { 0.0 } else { f.since.elapsed().as_secs_f64() };
+    if pos >= 214.0 { f.idx = (f.idx + 1) % f.paths.len().max(1); f.pos = 0.0; f.since = std::time::Instant::now(); pos = 0.0; }
+    let path = f.paths.get(f.idx).cloned().unwrap_or_default();
+    json!({ "running": true, "pause": f.paused, "pos": pos, "duration": 214.0, "index": f.idx, "path": path, "title": Path::new(&path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default() })
+}
+
 // mpv without a window, driven over its JSON IPC socket: the shelf draws the player itself and asks for
 // the status a couple of times a second. The music goes on while the shelf is browsed; a game stops it.
 static MUSIC: Mutex<Option<std::process::Child>> = Mutex::new(None);
@@ -2078,6 +2092,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let files: Vec<PathBuf> = body["paths"].as_array().into_iter().flatten().filter_map(|v| v.as_str()).map(PathBuf::from).filter(|p| media_allowed(p)).collect();
             if files.is_empty() { return Err("Nothing to play.".into()); }
             let start = (body["start"].as_u64().unwrap_or(0) as usize).min(files.len() - 1);
+            if music_fake() { *FAKE_MUSIC.lock().unwrap() = Some(FakeMusic { paths: files.iter().map(|p| p.to_string_lossy().to_string()).collect(), idx: start, since: std::time::Instant::now(), paused: false, pos: 0.0 }); return Ok(json!({"ok": true})); }
             music_start()?;
             let m3u = std::env::temp_dir().join("cartridge-music.m3u");
             fs::write(&m3u, files.iter().map(|p| p.to_string_lossy().to_string()).collect::<Vec<_>>().join("\n")).map_err(|e| e.to_string())?;
@@ -2087,6 +2102,21 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(json!({"ok": true}))
         }
         "music-cmd" => {
+            if music_fake() {
+                let mut m = FAKE_MUSIC.lock().unwrap();
+                if let Some(f) = m.as_mut() {
+                    let now = f.pos + if f.paused { 0.0 } else { f.since.elapsed().as_secs_f64() };
+                    match s(body, "cmd").as_str() {
+                        "pause" => { f.pos = now; f.since = std::time::Instant::now(); f.paused = !f.paused; }
+                        "next" => { f.idx = (f.idx + 1) % f.paths.len().max(1); f.pos = 0.0; f.since = std::time::Instant::now(); }
+                        "prev" => { f.idx = (f.idx + f.paths.len().max(1) - 1) % f.paths.len().max(1); f.pos = 0.0; f.since = std::time::Instant::now(); }
+                        "seek" => { f.pos = (now + body["value"].as_f64().unwrap_or(10.0)).clamp(0.0, 213.0); f.since = std::time::Instant::now(); }
+                        "stop" => { *m = None; }
+                        _ => {}
+                    }
+                }
+                return Ok(json!({"ok": true}));
+            }
             match s(body, "cmd").as_str() {
                 "pause" => { music_ipc(json!(["cycle", "pause"]))?; }
                 "next" => { music_ipc(json!(["playlist-next", "weak"]))?; }
@@ -2099,6 +2129,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(json!({"ok": true}))
         }
         "music-status" => {
+            if music_fake() { return Ok(fake_music_status()); }
             if !music_running() { return Ok(json!({"running": false})); }
             let get = |p: &str| music_ipc(json!(["get_property", p])).unwrap_or(Value::Null);
             Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": get("path"), "title": get("media-title") }))

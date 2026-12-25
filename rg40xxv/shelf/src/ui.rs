@@ -443,7 +443,7 @@ impl Ui {
             if sel { self.rect(r, x + 6.0, cy, lw - 8.0, row, rgba(ACCENT, 0.12)); self.rect(r, x + 14.0, cy + 8.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
             let now = playing.as_deref() == Some(s.path.as_str());
             let col = if sel { rgba(ACCENT, 1.0) } else if now { rgba(0xffd166, 1.0) } else { rgba(INK, 1.0) };
-            let label = f.fit(&format!("{}{}", if now { "♪ " } else { "" }, s.name), 20, lw - 50.0);
+            let label = f.fit(&format!("{}{}", if now { "> " } else { "" }, s.name), 20, lw - 50.0);
             f.draw(r, &self.proj, &label, x + 30.0, cy + 2.0, 20, col);
         }
         if shown.len() > rows {
@@ -480,7 +480,7 @@ impl Ui {
             self.rect(r, bx, ty + 24.0, bw, 4.0, rgba(EDGE, 1.0));
             if dur > 0.0 { self.rect(r, bx, ty + 24.0, bw * (pos / dur).clamp(0.0, 1.0) as f32, 4.0, rgba(ACCENT, 1.0)); }
         }
-        let hint = crate::lang::tr("A play · ◀ ▶ seek · L1 R1 track · X folder · Y search · B back");
+        let hint = crate::lang::tr("A play · < > seek · L1 R1 track · X folder · Y search · B back");
         let hint = f.fit(&hint, 14, pw - 28.0);
         f.draw(r, &self.proj, &hint, x + 14.0, y + ph - 24.0, 14, rgba(DIM, 1.0));
     }
