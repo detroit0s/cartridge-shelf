@@ -1,6 +1,6 @@
 [Unit]
 Description=Cartridge Shelf power-on chime
-After=sound.target
+After=sound.target cartridge-audio.service
 Wants=sound.target
 
 [Service]

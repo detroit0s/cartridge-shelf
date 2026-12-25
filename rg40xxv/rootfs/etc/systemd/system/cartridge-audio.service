@@ -1,0 +1,11 @@
+[Unit]
+Description=Cartridge Shelf OS: codec mixer up (DAC, speaker amplifier)
+After=sound.target
+Wants=sound.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/cartridge-audio
+
+[Install]
+WantedBy=multi-user.target

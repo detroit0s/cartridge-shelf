@@ -1,0 +1,17 @@
+#!/bin/sh
+# Cartridge Shelf OS: the H700's codec starts with its DAC and speaker amplifier at low or off, so the
+# console is nearly silent whatever the software volume does. ROCKNIX fixes it in its ALSA UCM profile
+# (DAC Playback Volume 63, Speaker Switch on, DAC Playback Switch on); this sets the same on every
+# sound card as it appears (udev) and at start (systemd). Controls a card does not have are skipped.
+for c in /proc/asound/card[0-9]*; do
+  n=${c#/proc/asound/card}
+  [ -d "$c" ] || continue
+  for ctl in "name='DAC Playback Switch' on" "name='DAC Playback Volume' 63" "name='Speaker Switch' on" \
+             "name='Line Out Playback Switch' on" "name='Line Out Playback Volume' 100%" \
+             "name='Headphone Playback Switch' on" "name='Headphone Playback Volume' 100%"; do
+    amixer -q -c "$n" cset "$ctl" >/dev/null 2>&1 || true
+  done
+  # the simple controls, for drivers that name them so
+  for s in DAC "Line Out" Speaker Headphone; do amixer -q -c "$n" sset "$s" 100% unmute >/dev/null 2>&1 || true; done
+done
+exit 0

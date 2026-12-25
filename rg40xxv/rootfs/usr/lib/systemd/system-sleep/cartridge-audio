@@ -1,0 +1,4 @@
+#!/bin/sh
+# after sleep the codec comes back with its mixer reset: set it again
+[ "$1" = post ] && /usr/local/bin/cartridge-audio
+exit 0

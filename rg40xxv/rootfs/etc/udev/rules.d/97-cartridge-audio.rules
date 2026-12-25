@@ -1,0 +1,2 @@
+# Cartridge Shelf OS: the codec mixer (DAC, speaker amplifier) up as soon as a sound card appears
+SUBSYSTEM=="sound", KERNEL=="card[0-9]*", ACTION=="add", RUN+="/usr/local/bin/cartridge-audio"
