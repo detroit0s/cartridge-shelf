@@ -415,8 +415,8 @@ impl App {
             }
             Then::MusicList => {
                 if let Some(m) = &mut self.music {
-                    m.songs = v["items"].as_array().cloned().unwrap_or_default().iter().map(|f| Song { name: f["name"].as_str().unwrap_or("?").to_string(), path: f["path"].as_str().unwrap_or("").to_string(), dir: f["dir"].as_str().unwrap_or("").to_string() }).collect();
-                    m.loading = false;
+                    let songs = v["items"].as_array().cloned().unwrap_or_default().iter().map(|f| { let path = f["path"].as_str().unwrap_or("").to_string(); Song { name: f["name"].as_str().unwrap_or("?").to_string(), art_url: self.backend.music_art_url(&path), path, dir: f["dir"].as_str().unwrap_or("").to_string() } }).collect();
+                    m.set_songs(songs);
                     // the list opens on the song that is playing
                     if let Some(p) = m.playing_path().map(String::from) { let shown = m.shown(); if let Some(k) = shown.iter().position(|&i| m.songs[i].path == p) { m.sel = k; } }
                 }
@@ -541,7 +541,7 @@ impl App {
                 Op::Nothing => {}
                 Op::Call(name, body, busy) => self.call(name, body, Then::MusicOk, busy),
                 Op::Search(cur) => { self.keyboard = Some(Keyboard { title: "SEARCH SONGS (EMPTY CLEARS)".into(), value: cur, x: 0, y: 1, sym: false, shift: false, min: 0, then: Box::new(|v| Act::MusicQuery(v)) }); }
-                Op::Close => { self.music = None; }
+                Op::Close => { if let Some(mut m) = self.music.take() { self.dead_tex.extend(m.take_textures()); } }
             }
             return;
         }

@@ -353,12 +353,12 @@ impl Ui {
 // The songs on the cards on the left (a folder filter, a search), the playing one on a spinning record on
 // the right with its time and a bar. mpv plays in the background, driven by the backend; the music goes
 // on while the shelf is browsed and stops when a game starts.
-pub struct Song { pub name: String, pub path: String, pub dir: String }
-pub struct Music { pub songs: Vec<Song>, pub loading: bool, pub filter: Option<String>, pub query: String, pub sel: usize,
+pub struct Song { pub name: String, pub path: String, pub dir: String, pub art_url: String }
+pub struct Music { pub songs: Vec<Song>, pub art: Vec<Thumb>, pub loading: bool, pub filter: Option<String>, pub query: String, pub sel: usize,
     pub status: serde_json::Value, pub last_poll: f32, pub angle: f32, pub last_time: f32 }
 
 impl Music {
-    pub fn new() -> Music { Music { songs: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, angle: 0.0, last_time: 0.0 } }
+    pub fn new() -> Music { Music { songs: vec![], art: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, angle: 0.0, last_time: 0.0 } }
     /// The songs the list shows: the folder filter, then the search, in the cards' order.
     pub fn shown(&self) -> Vec<usize> {
         let q = self.query.to_lowercase();
@@ -375,6 +375,19 @@ impl Music {
         self.sel = 0;
     }
     pub fn playing_path(&self) -> Option<&str> { self.status["path"].as_str() }
+    pub fn set_songs(&mut self, songs: Vec<Song>) { self.art = songs.iter().map(|_| Thumb::Pending).collect(); self.songs = songs; self.loading = false; }
+    /// The textures still on the GPU; the caller frees them where it has the GL context.
+    pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
+        let mut out = vec![];
+        for t in self.art.iter_mut() { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } }
+        out
+    }
+    /// The picture of the playing song, once loaded.
+    pub fn playing_art(&self) -> Option<&crate::render::Texture> {
+        let p = self.playing_path()?;
+        let i = self.songs.iter().position(|s| s.path == p)?;
+        match self.art.get(i) { Some(Thumb::Ready(t)) => Some(t), _ => None }
+    }
     pub fn is_playing(&self) -> bool { self.status["running"].as_bool() == Some(true) && self.status["pause"].as_bool() != Some(true) }
 }
 
@@ -465,21 +478,38 @@ impl Ui {
         if m.loading { f.draw(r, &self.proj, &crate::lang::tr("Looking on the cards"), x + 30.0, top + 10.0, 20, rgba(INK, 1.0)); }
         else if shown.is_empty() { for (k, l) in f.wrap(&crate::lang::tr(if m.songs.is_empty() { "Nothing found. Put the files in a folder named music on the games card." } else { "No song matches." }), 18, lw - 40.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 10.0 + k as f32 * 22.0, 18, rgba(INK, 1.0)); } }
         let first = if m.sel + 1 > rows { m.sel + 1 - rows } else { 0 };
+        // the pictures inside the songs on screen, a few at a time
+        let mut loading = m.art.iter().filter(|t| matches!(t, Thumb::Loading(_))).count();
+        for &i in shown.iter().skip(first).take(rows) {
+            let next = match m.art.get(i) {
+                Some(Thumb::Pending) if loading < 4 => { loading += 1; Some(Thumb::Loading(fetch_thumb(m.songs[i].art_url.clone()))) }
+                Some(Thumb::Loading(rx)) => match rx.try_recv() {
+                    Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                },
+                _ => None,
+            };
+            if let Some(t) = next { m.art[i] = t; }
+        }
         for (k, &i) in shown.iter().enumerate().skip(first).take(rows) {
             let s = &m.songs[i];
             let ry = top + (k - first) as f32 * row;
+            // the picture, or a plain square
+            let (px0, ps) = (x + 14.0, row - 6.0);
+            match m.art.get(i) { Some(Thumb::Ready(t)) => self.image(r, t, px0, ry + 3.0, ps, ps), _ => self.rect(r, px0, ry + 3.0, ps, ps, [1.0, 1.0, 1.0, 0.07]) }
             let sel = k == m.sel;
             let now = playing.as_deref() == Some(s.path.as_str());
             if sel { self.rect(r, x + 8.0, ry, lw - 12.0, row, rgba(ACCENT, 0.14)); }
             self.rect(r, x + 14.0, ry + row - 1.0, lw - 24.0, 1.0, rgba(EDGE, 0.5));
             if now {
                 // three bars that dance while it plays
-                for b in 0..3 { let hgt = if is_playing { 4.0 + 8.0 * ((time * (5.0 + b as f32 * 1.7) + b as f32).sin() * 0.5 + 0.5) } else { 4.0 }; self.rect(r, x + 16.0 + b as f32 * 5.0, ry + row / 2.0 + 6.0 - hgt, 3.0, hgt, rgba(0xffd166, 1.0)); }
-            } else if sel { self.rect(r, x + 18.0, ry + 8.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
+                for b in 0..3 { let hgt = if is_playing { 4.0 + 8.0 * ((time * (5.0 + b as f32 * 1.7) + b as f32).sin() * 0.5 + 0.5) } else { 4.0 }; self.rect(r, x + 42.0 + b as f32 * 5.0, ry + row / 2.0 + 6.0 - hgt, 3.0, hgt, rgba(0xffd166, 1.0)); }
+            } else if sel { self.rect(r, x + 44.0, ry + 8.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
             let col = if sel { rgba(ACCENT, 1.0) } else if now { rgba(0xffd166, 1.0) } else { rgba(INK, 1.0) };
             let dirw = if m.filter.is_none() { f.width(&s.dir, 12) + 10.0 } else { 0.0 };
-            let label = f.fit(&s.name, 18, lw - 46.0 - dirw);
-            f.draw(r, &self.proj, &label, x + 36.0, ry + 3.0, 18, col);
+            let label = f.fit(&s.name, 18, lw - 72.0 - dirw);
+            f.draw(r, &self.proj, &label, x + 62.0, ry + 3.0, 18, col);
             if m.filter.is_none() { let dw = f.width(&s.dir, 12); f.draw(r, &self.proj, &s.dir, x + lw - 10.0 - dw, ry + 7.0, 12, rgba(DIM, 1.0)); }
         }
         if shown.len() > rows {
@@ -500,6 +530,7 @@ impl Ui {
         if let Some(t) = &self.disc { self.image_rot(r, t, cx + 4.0, cy + 6.0, d, d, m.angle); }   // its shadow: the same picture, dark, offset
         if let Some(t) = &self.disc { let mm = self.proj.mul(&M4::translate(v3(cx + 4.0, cy + 6.0, 0.0))).mul(&M4::rot_z(m.angle)).mul(&M4::scale(v3(d, d, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0))); r.draw2(&self.quad, &mm, [0.0, 0.0, 0.0, 0.45], Some(t)); }
         if let Some(t) = &self.disc { self.image_rot(r, t, cx, cy, d, d, m.angle); }
+        if let Some(t) = m.playing_art() { self.image(r, t, cx - d * 0.25, cy - d * 0.25, d * 0.5, d * 0.5); }   // the cover stays upright on the turning record
         let (ax, ay) = (rx + rw - 22.0, y + 32.0 + 22.0);   // the arm's pivot, top right of the stage
         let arm: f32 = if is_playing { 0.62 } else { 0.38 };
         let len = d * 0.62;

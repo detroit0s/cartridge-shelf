@@ -143,3 +143,7 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
 - **Now playing on the shelf**: while music plays and the player is closed, a strip under the header
   shows a small turning record, the song, its time and a bar; Y opens a little menu (pause, next,
   previous, open the player, stop). Previewed on the PC before the build.
+- **Song covers and a see-through room**: the backend reads the picture inside a music file (MP4
+  `covr`, ID3 `APIC`, FLAC PICTURE; `native/src/tags.rs`, served at `/music-art/<token>?p=`, kept in
+  `data/music-art`); the list shows it per song and the playing one sits on the record. With a game's
+  background shown, the wall, floor and plank go thin so the whole picture shows through the shelf.

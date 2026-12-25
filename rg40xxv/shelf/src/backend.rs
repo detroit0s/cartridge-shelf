@@ -64,6 +64,8 @@ impl Backend {
 
     /// A SteamGridDB thumbnail through the backend: the shelf has no TLS of its own.
     pub fn thumb_url(&self, url: &str) -> String { format!("{}/thumb/{}?u={}", self.base, self.token.read().unwrap(), url_encode(url)) }
+    /// The picture inside a song on the cards, through the backend.
+    pub fn music_art_url(&self, path: &str) -> String { format!("{}/music-art/{}?p={}", self.base, self.token.read().unwrap(), url_encode(path)) }
 }
 
 /// The session token the backend writes into its page (a new one each time it starts).

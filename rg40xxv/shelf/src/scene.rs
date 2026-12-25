@@ -375,14 +375,17 @@ impl Scene {
         if let Some(Img::Ready(t)) = self.hero_shown.as_ref().and_then(|id| self.heroes.get(id)) {
             let a = self.hero_fade * (1.0 - self.dim * 0.5);
             let ortho = M4::ortho(-1.0, 1.0, -1.0, 1.0);
-            r.draw2(&self.backdrop, &ortho, [0.72 * a, 0.72 * a, 0.78 * a, a], Some(t));
+            r.draw2(&self.backdrop, &ortho, [0.9 * a, 0.9 * a, 0.92 * a, a], Some(t));
             unsafe { (r.g.Clear)(crate::gl::DEPTH_BUFFER_BIT); }
         }
         // room
-        let wall_a = 1.0 - self.hero_fade * 0.85;
+        // with artwork behind, the room goes see-through: the wall nearly gone, the floor and the plank thin, so the whole picture shows
+        let see = self.hero_fade;
+        let wall_a = 1.0 - see * 0.92;
         r.draw3(&self.wall, &M4::translate(v3(0.0, 10.0, -16.0)), &vp, [th.wall.x, th.wall.y, th.wall.z, wall_a], None, 0.0, lights, eye);
-        r.draw3(&self.floor, &M4::translate(v3(0.0, FLOOR_Y, 6.0)), &vp, [1.0, 1.0, 1.0, 1.0], Some(&self.floor_tex), th.floor_gloss, lights, eye);
-        r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, self.plank_look.0, None, self.plank_look.1, lights, eye);
+        r.draw3(&self.floor, &M4::translate(v3(0.0, FLOOR_Y, 6.0)), &vp, [1.0, 1.0, 1.0, 1.0 - see * 0.62], Some(&self.floor_tex), th.floor_gloss, lights, eye);
+        let mut plank = self.plank_look.0; plank[3] *= 1.0 - see * 0.45;
+        r.draw3(&self.plank, &M4::translate(v3(0.0, SHELF_Y - 0.17, -0.1)), &vp, plank, None, self.plank_look.1, lights, eye);
         // the consoles row (front, below the shelf)
         // the system apps first, then every game, then the consoles
         let (apps, all) = ("__apps".to_string(), "all".to_string());

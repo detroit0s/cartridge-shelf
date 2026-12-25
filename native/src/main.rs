@@ -27,6 +27,7 @@ use wry::{WebContext, WebViewBuilder};
 /// The Raspberry Pi console build: no window of its own (Chromium shows the UI full screen),
 /// no PC games, no file dialogs; ROMs come from ~/roms and USB sticks.
 /// `--console-sim` runs the same console mode on a PC, in its own folder (console-sim/).
+mod tags;
 mod pad;
 mod wifi;
 mod bt;
@@ -964,6 +965,28 @@ fn hex_dec(h: &str) -> Option<String> {
     let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
     String::from_utf8(bytes?).ok()
 }
+/// The picture inside a song, from the cache in data/music-art or extracted now (an empty file marks a song without one).
+fn music_art(data_dir: &Path, song: &Path) -> Option<(Vec<u8>, &'static str)> {
+    let dir = data_dir.join("music-art");
+    let _ = fs::create_dir_all(&dir);
+    let key = {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for b in song.to_string_lossy().bytes() { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+        format!("{h:016x}")
+    };
+    for (ext, kind) in [("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp")] {
+        if let Ok(b) = fs::read(dir.join(format!("{key}.{ext}"))) { return if b.is_empty() { None } else { Some((b, kind)) }; }
+    }
+    match tags::embedded_art(song) {
+        Some((bytes, kind)) => {
+            let ext = match kind { "image/png" => "png", "image/webp" => "webp", _ => "jpg" };
+            let _ = fs::write(dir.join(format!("{key}.{ext}")), &bytes);
+            Some((bytes, kind))
+        }
+        None => { let _ = fs::write(dir.join(format!("{key}.jpg")), b""); None }
+    }
+}
+
 // ---------------------------------------------------------------- the music player
 /// The PC and the simulator have no mpv in the background: a pretend player, so the shelf's music
 /// screen can be looked at (the record turns, the bar moves) and tested without the console.
@@ -2862,6 +2885,19 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         match hex_dec(rest).map(PathBuf::from).filter(|p| media_allowed(p)).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "no-cache"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
+        }
+    } else if let Some(rest) = path.strip_prefix("/music-art/") {
+        // /music-art/<token>?p=<file>: the cover inside a music file on the cards, kept once extracted
+        let p = req.url().split("p=").nth(1).map(|v| url_decode(v.split('&').next().unwrap_or(""))).unwrap_or_default();
+        let pb = PathBuf::from(&p);
+        if rest != token || !media_allowed(&pb) {
+            respond(req, 403, "text/plain", b"forbidden".to_vec(), "no-store");
+            return;
+        }
+        let data_dir = state.lock().unwrap().paths.data.clone();
+        match music_art(&data_dir, &pb) {
+            Some((bytes, kind)) => respond(req, 200, kind, bytes, "max-age=31536000, immutable"),
+            None => respond(req, 404, "text/plain", b"no picture".to_vec(), "max-age=3600"),
         }
     } else if let Some(rest) = path.strip_prefix("/thumb/") {
         // /thumb/<token>?u=<url>: a SteamGridDB thumbnail fetched for the console's own shelf, which has no
