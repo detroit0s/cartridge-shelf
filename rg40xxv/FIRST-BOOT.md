@@ -26,6 +26,18 @@ the hardware, so this is the order to try things in and what to look at when one
    a 16-byte write twice (zeros in the middle of SYSTEM); the copy is always verified against SYSTEM.md5 and the
    console checks it again before installing, so a bad copy is refused rather than installed.
 
+## What the first boot taught (25 Dec)
+
+- The RG35XX Pro here is a **DDR3** board: the DDR4 bootloader gives no light at all. `DRAM=DDR3` is the build default now.
+- **Verify every write to a card.** The USB card reader on the PC corrupts about one 4 KB block in 4000, and Windows
+  serves a read-back from its cache, so a copy can look right and be wrong on the card. `tools/flash-verify.ps1`
+  writes an image and reads the disk back unbuffered; `tools/copy-games.ps1` copies the games and hashes every file
+  back from the card. The console's own checksum check refused the corrupt updates, which was correct.
+- The update bundle's README.txt made the card installer cancel the update (no checksum): fixed in b688094; the
+  installer now writes `update.log` on the card.
+- The 60 s "NEVER TOUCH boot=" wait at every start was a symlink ROCKNIX's initramfs could not follow: fixed in ce4389f.
+- A console that hung in the bootloader needs a 15 s power hold, or the charger, before it boots anything again.
+
 ## The first ten minutes
 
 | Step | Expect | If not |
