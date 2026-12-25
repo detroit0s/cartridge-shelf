@@ -79,6 +79,9 @@ mkdir -p "$ROOT/flash" "$ROOT/storage"
 
 # our files, the program and the console user
 cp -a "$HERE/rootfs/." "$ROOT/"
+# cp -a keeps the checkout's owner (the CI runner): root must own these, sudo refuses a rules file that is not
+# root's (MENU > Turn off / Restart / the card update ran "sudo systemctl ..." and nothing happened)
+chown -R root:root "$ROOT/etc" "$ROOT/usr/local" "$ROOT/usr/lib/systemd" 2>/dev/null || true
 chmod 755 "$ROOT"/usr/local/bin/*
 chmod 440 "$ROOT/etc/sudoers.d/cartridge-shelf"
 mkdir -p "$ROOT/opt/cartridge-shelf/models"
