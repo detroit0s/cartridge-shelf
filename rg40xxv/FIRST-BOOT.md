@@ -31,8 +31,9 @@ the hardware, so this is the order to try things in and what to look at when one
 - The RG35XX Pro here is a **DDR3** board: the DDR4 bootloader gives no light at all. `DRAM=DDR3` is the build default now.
 - **Verify every write to a card.** The USB card reader on the PC corrupts about one 4 KB block in 4000, and Windows
   serves a read-back from its cache, so a copy can look right and be wrong on the card. `tools/flash-verify.ps1`
-  writes an image and reads the disk back unbuffered; `tools/copy-games.ps1` copies the games and hashes every file
-  back from the card. The console's own checksum check refused the corrupt updates, which was correct.
+  writes an image and reads the disk back unbuffered; `tools/copy-direct.ps1` copies the games with direct write-through
+  writes (file copies through the Windows cache came out wrong on this reader, and damaged the exFAT once) and hashes
+  every file back from the card unbuffered; `tools/format-games.ps1` formats the GAMES partition again with the layout. The console's own checksum check refused the corrupt updates, which was correct.
 - The update bundle's README.txt made the card installer cancel the update (no checksum): fixed in b688094; the
   installer now writes `update.log` on the card.
 - The 60 s "NEVER TOUCH boot=" wait at every start was a symlink ROCKNIX's initramfs could not follow: fixed in ce4389f.
