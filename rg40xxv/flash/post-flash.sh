@@ -9,7 +9,9 @@ if [ -d /flash/update ] && [ -f /flash/update/SYSTEM ]; then
   for f in /flash/update/*; do
     case "$f" in *.md5|*/VERSION) continue ;; esac
     n=$(basename "$f")
-    if [ -f "$f.md5" ] && (cd /flash/update && md5sum -c "$n.md5" >/dev/null 2>&1); then
+    # only files that come with a checksum are installed; anything else (the bundle's README) is ignored
+    [ -f "$f.md5" ] || { echo "update: $n has no checksum, ignored"; continue; }
+    if (cd /flash/update && md5sum -c "$n.md5" >/dev/null 2>&1); then
       :
     else
       echo "update: $n failed its checksum, update cancelled"
@@ -22,8 +24,9 @@ if [ -d /flash/update ] && [ -f /flash/update/SYSTEM ]; then
     for f in /flash/update/*; do
       case "$f" in *.md5|*/VERSION) continue ;; esac
       n=$(basename "$f")
+      [ -f "$f.md5" ] || continue
       mv -f "$f" "/flash/$n"
-      [ -f "$f.md5" ] && mv -f "$f.md5" "/flash/$n.md5"
+      mv -f "$f.md5" "/flash/$n.md5"
     done
     [ -f /flash/update/VERSION ] && mv -f /flash/update/VERSION /flash/VERSION
     echo "update: installed"
