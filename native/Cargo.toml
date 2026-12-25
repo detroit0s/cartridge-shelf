@@ -9,6 +9,7 @@ serde_json = "1.0.154"
 tiny_http = "0.12.0"
 ureq = "2"
 uuid = { version = "1.29.3", features = ["v4"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 # the desktop app (window, file dialogs, Steam, embedded emulators) is Windows-only;
 # on Linux (the Raspberry Pi console) the same backend runs headless and Chromium shows the UI

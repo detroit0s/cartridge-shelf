@@ -197,9 +197,12 @@ fn read_json(p: &Path) -> Option<Value> {
     serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()
 }
 
+/// Written next to the file and renamed over it: a full disk or a power cut never leaves a half-written library.
 fn write_json(p: &Path, v: &Value) {
     if let Ok(s) = serde_json::to_string_pretty(v) {
-        let _ = fs::write(p, s);
+        let tmp = p.with_extension("json.tmp");
+        if fs::write(&tmp, s).is_ok() && fs::rename(&tmp, p).is_ok() { return; }
+        let _ = fs::remove_file(&tmp);
     }
 }
 
@@ -311,6 +314,8 @@ fn set_art(paths: &Paths, g: &mut Value, kind: &str, src: Src) -> Res<()> {
     if bytes.len() < 100 {
         return Err("image too small".into());
     }
+    // the console shows small pictures: keep them small on disk (the desktop app keeps the originals)
+    let (bytes, ext) = match if console() { shrink_art(&bytes) } else { None } { Some((b, e)) => (b, e.to_string()), None => (bytes, ext) };
     let name = format!("{}-{}-{}.{}", s(g, "id"), kind, ticks(), ext);
     fs::write(paths.covers.join(&name), bytes).map_err(|e| e.to_string())?;
     let old = s(g, kind);
@@ -319,6 +324,96 @@ fn set_art(paths: &Paths, g: &mut Value, kind: &str, src: Src) -> Res<()> {
     }
     g[kind] = json!(name);
     Ok(())
+}
+
+// =================================================================== art size
+// The console shows covers at 256 px and backgrounds at 512 px, so anything bigger on disk is waste:
+// SteamGridDB backgrounds come as 1920-px PNGs of up to 25 MB, and 4 000 of them filled the 8 GB storage
+// partition (saves, settings and the music history could no longer be written). On the console every image
+// is shrunk to fit 640 px when it arrives, and the ones already on disk are compacted in the background.
+const ART_MAX_PX: u32 = 640;
+const ART_MAX_BYTES: usize = 300 * 1024;
+
+/// Shrinks an image to fit ART_MAX_PX and re-encodes it: JPEG, or PNG when it has transparency.
+/// None when it is already small, cannot be decoded, or would not get smaller (then it stays as it is).
+fn shrink_art(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
+    let im = image::load_from_memory(bytes).ok()?;
+    let (w, h) = (im.width(), im.height());
+    if w <= ART_MAX_PX && h <= ART_MAX_PX && bytes.len() <= ART_MAX_BYTES { return None; }
+    let im = if w > ART_MAX_PX || h > ART_MAX_PX { im.resize(ART_MAX_PX, ART_MAX_PX, image::imageops::FilterType::Triangle) } else { im };
+    let mut out = std::io::Cursor::new(Vec::new());
+    let alpha = im.color().has_alpha() && im.to_rgba8().pixels().any(|p| p[3] < 250);
+    let ext = if alpha {
+        im.to_rgba8().write_to(&mut out, image::ImageFormat::Png).ok()?;
+        "png"
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85).encode_image(&im.to_rgb8()).ok()?;
+        "jpg"
+    };
+    let out = out.into_inner();
+    if out.len() >= bytes.len() { return None; }
+    Some((out, ext))
+}
+
+/// Console start: shrinks the big art files already on disk (largest first, so space comes back quickly)
+/// and removes files in the covers folder that no game refers to any more. Runs beside the shelf, slowly.
+fn compact_art(state: Arc<Mutex<State>>) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(20));   // let the shelf come up first
+        let (paths, mut big) = {
+            let st = state.lock().unwrap();
+            let mut big = Vec::new();
+            for g in st.lib["games"].as_array().into_iter().flatten() {
+                for kind in ["cover", "hero"] {
+                    let f = s(g, kind);
+                    if f.is_empty() { continue; }
+                    if let Ok(m) = fs::metadata(st.paths.covers.join(&f)) {
+                        if m.len() as usize > ART_MAX_BYTES { big.push((m.len(), s(g, "id"), kind, f)); }
+                    }
+                }
+            }
+            (st.paths.clone(), big)
+        };
+        big.sort_by(|a, b| b.0.cmp(&a.0));
+        let (mut n, mut freed, mut pending) = (0usize, 0u64, 0usize);
+        for (size, id, kind, file) in big {
+            let Ok(bytes) = fs::read(paths.covers.join(&file)) else { continue };
+            let Some((out, ext)) = shrink_art(&bytes) else { continue };
+            let name = format!("{}-{}-{}.{}", id, kind, ticks(), ext);
+            if fs::write(paths.covers.join(&name), &out).is_err() { continue; }
+            let mut st = state.lock().unwrap();
+            // the game may have changed its picture meanwhile: then the new file is the orphan
+            match games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id && s(x, kind) == file) {
+                Some(g) => {
+                    g[kind] = json!(name);
+                    let _ = fs::remove_file(paths.covers.join(&file));
+                    n += 1;
+                    freed += size - out.len() as u64;
+                    pending += 1;
+                    if pending >= 25 { write_json(&st.paths.lib, &st.lib); pending = 0; }
+                }
+                None => { let _ = fs::remove_file(paths.covers.join(&name)); }
+            }
+            drop(st);
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        if pending > 0 { let st = state.lock().unwrap(); write_json(&st.paths.lib, &st.lib); }
+        if n > 0 { let st = state.lock().unwrap(); log(&st.paths, &format!("art: compacted {} pictures, freed {} MB", n, freed / 1_048_576)); }
+        // orphans: files nothing refers to (older than an hour, so nothing being written right now is touched)
+        let used: std::collections::HashSet<String> = {
+            let st = state.lock().unwrap();
+            st.lib["games"].as_array().into_iter().flatten().flat_map(|g| ["cover", "hero", "icon"].into_iter().map(move |k| s(g, k))).filter(|f| !f.is_empty()).collect()
+        };
+        let (mut gone, mut bytes) = (0usize, 0u64);
+        for e in fs::read_dir(&paths.covers).into_iter().flatten().flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            if used.contains(&name) { continue; }
+            let Ok(m) = e.metadata() else { continue };
+            if !m.is_file() || m.modified().ok().and_then(|t| t.elapsed().ok()).map_or(true, |age| age.as_secs() < 3600) { continue; }
+            if fs::remove_file(e.path()).is_ok() { gone += 1; bytes += m.len(); }
+        }
+        if gone > 0 { let st = state.lock().unwrap(); log(&st.paths, &format!("art: removed {} unused files, {} MB", gone, bytes / 1_048_576)); }
+    });
 }
 
 // ====================================================================== Steam
@@ -2573,11 +2668,23 @@ fn art_online() -> bool {
     ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build().head("https://www.steamgriddb.com/").call().is_ok()
 }
 
+/// Free space on the disk holding a folder, in MB (Linux: df; elsewhere unknown = plenty).
+fn free_mb(dir: &Path) -> u64 {
+    if cfg!(windows) { return u64::MAX; }
+    std::process::Command::new("df").args(["--output=avail", "-B1M"]).arg(dir).output().ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|s| s.lines().nth(1).and_then(|l| l.trim().parse().ok()))
+        .unwrap_or(u64::MAX)
+}
+const ART_MIN_FREE_MB: u64 = 300;
+
+
 fn auto_art(state: Arc<Mutex<State>>) {
     std::thread::spawn(move || {
         let mut cache: HashMap<String, Vec<String>> = HashMap::new();
         let mut tried: std::collections::HashSet<String> = Default::default();
         let mut waited = 0u32;
+        let mut low_logged = false;
         loop {
             std::thread::sleep(Duration::from_secs(1));
             waited += 1;
@@ -2585,6 +2692,10 @@ fn auto_art(state: Arc<Mutex<State>>) {
             waited = 0;
             // offline: try again later without using up the games (a round marks what it tried)
             if !art_online() { continue; }
+            // never fill the storage partition: saves and the library live there too
+            let data = state.lock().unwrap().paths.data.clone();
+            if free_mb(&data) < ART_MIN_FREE_MB { if !low_logged { let st = state.lock().unwrap(); log(&st.paths, "art: storage almost full, downloads paused"); low_logged = true; } continue; }
+            low_logged = false;
             // pick a game that still lacks art (and was not tried in this round)
             let (paths, todo) = {
                 let mut st = state.lock().unwrap();
@@ -2617,7 +2728,7 @@ fn auto_art(state: Arc<Mutex<State>>) {
 
 fn serve(server: tiny_http::Server, port: u16, token: String, state: Arc<Mutex<State>>, proxy: Option<EventLoopProxy<UserEvent>>) {
     let host_ok = format!("127.0.0.1:{}", port);
-    if console() { auto_art(state.clone()); }
+    if console() { auto_art(state.clone()); compact_art(state.clone()); }
     // folders never change while running; read them once so file requests never wait on the library lock
     let dirs = {
         let st = state.lock().unwrap();

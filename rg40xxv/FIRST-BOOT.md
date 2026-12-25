@@ -154,3 +154,17 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
 - **History and playlists of your own**: a HISTORY tab (the songs that played, newest first,
   `data/music-history.json`), and START on a song: add it to a playlist or a new one, remove it
   from the playlist shown, delete that playlist. Playlists are `.m3u` files in the music folder.
+
+## Seen over SSH after update 8be70f8: the storage partition was full
+
+- `/storage` (8 GB) was at 100 %: 8 800 art files, 7.6 GB, of which only 283 were still named by
+  the library. SteamGridDB backgrounds arrive as 1920-px PNGs of up to 25 MB; the shelf shows them at
+  512 px. With no space left the music history came out as an empty file, saves could not be written,
+  and `library.json` (written with a plain truncating write) could be zeroed, after which every game got
+  a new id and all its art was fetched again as orphans: a loop that refilled the disk.
+- Fixes: the console shrinks every picture to fit 640 px (JPEG, PNG when transparent) when it arrives
+  (`shrink_art`), compacts the big ones already on disk at start and removes files no game refers to
+  (`compact_art`), pauses art downloads under 300 MB free, writes `library.json` to a temp file and
+  renames it over the old one (`write_json`), and caps the journal at 48 MB
+  (`etc/systemd/journald.conf.d/cartridge.conf`).
+- On the console the orphans were removed by hand (7.7 GB freed); the key file was paused and restored.
