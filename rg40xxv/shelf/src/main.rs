@@ -244,8 +244,15 @@ fn key_btn(sc: i32) -> Option<Btn> {
     Some(match sc { 82 => Btn::Up, 81 => Btn::Down, 80 => Btn::Left, 79 => Btn::Right, 27 => Btn::Confirm, 29 => Btn::Back, 22 => Btn::X, 4 => Btn::Y,
         20 => Btn::L1, 26 => Btn::R1, 40 => Btn::Start, 225 | 229 => Btn::Select, 16 => Btn::Menu, _ => return None })
 }
-/// A PC controller keeps its own layout: the bottom button confirms.
+/// SDL names the face buttons by position like an Xbox pad (0 = bottom, 1 = right, 2 = left, 3 = top). The
+/// console's buttons are printed the Nintendo way (A right, B bottom, X top, Y left), and the player maps
+/// them by position too, so on the console the right button confirms; a PC controller keeps its own layout.
+fn nintendo_labels() -> bool {
+    static N: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::env::var("CARTRIDGE_PAD_LABELS").map(|v| v == "nintendo").unwrap_or(false) || std::path::Path::new("/flash/VERSION").exists())
+}
 fn sdl_pad_btn(b: u8) -> Option<Btn> {
+    let b = if nintendo_labels() { match b { 0 => 1, 1 => 0, 2 => 3, 3 => 2, x => x } } else { b };
     Some(match b { 0 => Btn::Confirm, 1 => Btn::Back, 2 => Btn::X, 3 => Btn::Y, 4 => Btn::Select, 5 => Btn::Menu, 6 => Btn::Start, 9 => Btn::L1, 10 => Btn::R1,
         11 => Btn::Up, 12 => Btn::Down, 13 => Btn::Left, 14 => Btn::Right, _ => return None })
 }
