@@ -36,7 +36,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -78,6 +78,7 @@ struct App {
     sync_open: Option<Instant>, ota_running: Option<Instant>,
     preview: Option<String>, hdmi: Option<bool>,
     music: Option<Music>,                   // the music player screen (mpv plays in the background)
+    now_playing: Value, np_poll: f32, np_angle: f32,   // the song playing while the shelf is browsed (the strip under the header)
     gallery: Option<Gallery>,                // SteamGridDB covers or backgrounds for the selected game, as a grid
     dead_tex: Vec<crate::render::Texture>,   // thumbnails of a closed gallery, freed at the next frame
 }
@@ -149,8 +150,9 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, music: None, dead_tex: vec![] };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, np_angle: 0.0, dead_tex: vec![] };
     app.reload(None);
+    app.call("music-status", json!({}), Then::NowPlaying, None);
     // `--start music`: open a screen at once, for a screenshot or a preview on the PC
     if arg("--start").as_deref() == Some("music") { app.act(Act::Music); }
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -419,8 +421,9 @@ impl App {
                     if let Some(p) = m.playing_path().map(String::from) { let shown = m.shown(); if let Some(k) = shown.iter().position(|&i| m.songs[i].path == p) { m.sel = k; } }
                 }
             }
-            Then::MusicStatus => { if let Some(m) = &mut self.music { m.status = v; } }
-            Then::MusicOk => { if let Some(m) = &mut self.music { m.last_poll = -10.0; } }
+            Then::MusicStatus => { self.now_playing = v.clone(); if let Some(m) = &mut self.music { m.status = v; } }
+            Then::NowPlaying => { self.now_playing = v; }
+            Then::MusicOk => { self.np_poll = -10.0; if let Some(m) = &mut self.music { m.last_poll = -10.0; } }
             Then::Msg => { if let Some(m) = v["message"].as_str() { self.toast(m, false); } self.menu = Some(self.main_menu("SteamGridDB")); }
             Then::ArtDone(kind) => {
                 self.finish(Then::Library(None), v.clone());
@@ -597,6 +600,7 @@ impl App {
             Btn::Right => { if n > 0 { let s = self.sel(); self.set_sel((s + 1).min(n - 1)); self.sfx_q.push(if s + 1 >= n { "bump" } else { "move" }); } }
             Btn::L1 => { let s = self.sel(); self.set_sel(s.saturating_sub(5)); }
             Btn::R1 => { let s = self.sel(); self.set_sel((s + 5).min(n.saturating_sub(1))); }
+            Btn::Y if self.now_playing["running"].as_bool() == Some(true) => { self.sfx_q.push("select"); self.act(Act::MusicMenu); }
             Btn::Confirm | Btn::Up | Btn::X | Btn::Y => { if n > 0 { self.sfx_q.push("select"); match self.game().and_then(|g| app_act(&g)) { Some(a) => self.act(a), None => self.act(Act::CartMenu) } } }
             Btn::Start | Btn::Menu | Btn::Select => { self.sfx_q.push("select"); self.act(Act::MainMenu(0)) }
             _ => {}
@@ -759,6 +763,14 @@ impl App {
                 self.call("media-list", json!({ "kind": "music" }), Then::MusicList, None);
                 self.call("music-status", json!({}), Then::MusicStatus, None);
             }
+            Act::MusicMenu => {
+                let paused = self.now_playing["pause"].as_bool() == Some(true);
+                let name = self.now_playing["title"].as_str().unwrap_or("").to_string();
+                let items = vec![item(if paused { "Resume" } else { "Pause" }, Act::MusicCmd("pause")), item("Next", Act::MusicCmd("next")), item("Previous", Act::MusicCmd("prev")),
+                    noted("Open the player", "the songs, the record", Act::Music), item("Stop the music", Act::MusicCmd("stop")), item("Back", Act::Close)];
+                self.menu = Some(Menu::new("NOW PLAYING", items).text(&name).side());
+            }
+            Act::MusicCmd(cmd) => { self.menu = None; self.call("music-cmd", json!({ "cmd": cmd }), Then::MusicOk, None); }
             Act::MusicQuery(q) => {
                 if let Some(m) = &mut self.music { m.query = q.unwrap_or_default().trim().to_string(); m.sel = 0; }
             }
@@ -1399,6 +1411,12 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
                 x += term.draw(r, &ui.proj, t, x, h - 30.0, 17, rgba(DIM, 1.0)) + 22.0;
             }
         }
+        }
+        if self.music.is_none() && self.now_playing["running"].as_bool() == Some(true) {
+            if self.time - self.np_poll > 2.0 { self.np_poll = self.time; self.pending.push(Pending { rx: self.backend.api_async("music-status", json!({})), then: Then::NowPlaying, busy: None }); }
+            if self.now_playing["pause"].as_bool() != Some(true) { self.np_angle += 0.04; }
+            let name = self.now_playing["title"].as_str().unwrap_or("").to_string();
+            if self.gallery.is_none() { ui.draw_now_playing(r, fonts, &self.now_playing, &name, self.np_angle); }
         }
         if let Some(m) = &mut self.music {
             if self.time - m.last_poll > 0.5 { m.last_poll = self.time; self.pending.push(Pending { rx: self.backend.api_async("music-status", json!({})), then: Then::MusicStatus, busy: None }); }

@@ -140,3 +140,6 @@ the repository root, `native/target/release/cartridge-shelf.exe --console-sim --
 `rg40xxv/shelf/target/release/cartridge-shelf-ui.exe --window --start music --shot preview.png --frames 240`
 draws the music screen and saves it. The simulator's USB stick (`console-sim/usb-sticks/Stick 1/music`)
 holds sample songs; the backend pretends to play them on Windows (the record turns, the bar moves).
+- **Now playing on the shelf**: while music plays and the player is closed, a strip under the header
+  shows a small turning record, the song, its time and a bar; Y opens a little menu (pause, next,
+  previous, open the player, stop). Previewed on the PC before the build.

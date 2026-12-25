@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), Music, MusicQuery(Option<String>),
+    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -90,13 +90,13 @@ impl Keyboard {
 
 pub struct Toast { pub text: String, pub err: bool, pub until: f32 }
 
-pub struct Ui { pub proj: M4, pub w: f32, pub h: f32, quad: Mesh }
+pub struct Ui { pub proj: M4, pub w: f32, pub h: f32, quad: Mesh, pub disc: Option<crate::render::Texture> }
 
 impl Ui {
     pub fn new(r: &Renderer) -> Ui {
         let mut md = MeshData::new();
         md.quad(v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md) }
+        Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md), disc: None }
     }
     /// The drawable is `w` x `h` pixels. On the console's own screen that is 640 x 480 and the UI
     /// is drawn 1:1; on a TV (HDMI) the UI keeps a 480-line layout and is scaled up to fill it.
@@ -355,10 +355,10 @@ impl Ui {
 // on while the shelf is browsed and stops when a game starts.
 pub struct Song { pub name: String, pub path: String, pub dir: String }
 pub struct Music { pub songs: Vec<Song>, pub loading: bool, pub filter: Option<String>, pub query: String, pub sel: usize,
-    pub status: serde_json::Value, pub last_poll: f32, pub disc: Option<crate::render::Texture>, pub angle: f32, pub last_time: f32 }
+    pub status: serde_json::Value, pub last_poll: f32, pub angle: f32, pub last_time: f32 }
 
 impl Music {
-    pub fn new() -> Music { Music { songs: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, disc: None, angle: 0.0, last_time: 0.0 } }
+    pub fn new() -> Music { Music { songs: vec![], loading: true, filter: None, query: String::new(), sel: 0, status: serde_json::json!({}), last_poll: -10.0, angle: 0.0, last_time: 0.0 } }
     /// The songs the list shows: the folder filter, then the search, in the cards' order.
     pub fn shown(&self) -> Vec<usize> {
         let q = self.query.to_lowercase();
@@ -416,7 +416,7 @@ impl Ui {
         r.draw2(&self.quad, &m, [1.0, 1.0, 1.0, 1.0], Some(tex));
     }
 
-    pub fn draw_music(&self, r: &Renderer, fonts: &mut Fonts, m: &mut Music, time: f32) {
+    pub fn draw_music(&mut self, r: &Renderer, fonts: &mut Fonts, m: &mut Music, time: f32) {
         let Fonts { pix, term: f } = fonts;
         let (sw, sh) = (self.w, self.h);
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
@@ -452,14 +452,14 @@ impl Ui {
             self.rect(r, x + lw - 4.0, top + frac * (bottom - top - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
         }
         // the record
-        if m.disc.is_none() { m.disc = Some(make_disc(&r.g)); }
+        if self.disc.is_none() { self.disc = Some(make_disc(&r.g)); }
         if m.is_playing() { m.angle += (time - m.last_time).clamp(0.0, 0.1) * 2.4; }
         m.last_time = time;
         let rx = x + lw + 10.0; let rw = pw - lw - 24.0;
         let cx = rx + rw / 2.0; let d = (rw * 0.78).min(bottom - top - 120.0).max(80.0);
         let cy = top + 12.0 + d / 2.0;
         self.rect(r, cx - d / 2.0 + 5.0, cy - d / 2.0 + 7.0, d, d, [0.0, 0.0, 0.0, 0.0]);
-        if let Some(t) = &m.disc { self.image_rot(r, t, cx, cy, d, d, m.angle); }
+        if let Some(t) = &self.disc { self.image_rot(r, t, cx, cy, d, d, m.angle); }
         // the song under it
         let st = &m.status;
         let (name, dir) = match (st["running"].as_bool(), st["path"].as_str()) {
@@ -483,5 +483,32 @@ impl Ui {
         let hint = crate::lang::tr("A play · < > seek · L1 R1 track · X folder · Y search · B back");
         let hint = f.fit(&hint, 14, pw - 28.0);
         f.draw(r, &self.proj, &hint, x + 14.0, y + ph - 24.0, 14, rgba(DIM, 1.0));
+    }
+}
+
+impl Ui {
+    /// The song playing while the shelf is browsed: a strip under the header with a small turning record,
+    /// the name, the time and a bar. Y opens the little music menu.
+    pub fn draw_now_playing(&mut self, r: &Renderer, fonts: &mut Fonts, st: &serde_json::Value, name: &str, angle: f32) {
+        let Fonts { term: f, .. } = fonts;
+        if self.disc.is_none() { self.disc = Some(make_disc(&r.g)); }
+        let (sw, h) = (self.w, 26.0);
+        let w = (sw * 0.56).min(360.0);
+        let (x, y) = ((sw - w) / 2.0, 32.0);
+        self.rect(r, x + 3.0, y + 3.0, w, h, [0.0, 0.0, 0.0, 0.6]);
+        self.rect(r, x, y, w, h, rgba(PANEL, 0.94));
+        self.frame(r, x, y, w, h, 2.0, rgba(EDGE, 1.0));
+        if let Some(t) = &self.disc { self.image_rot(r, t, x + 15.0, y + h / 2.0, 20.0, 20.0, angle); }
+        let (pos, dur) = (st["pos"].as_f64().unwrap_or(0.0), st["duration"].as_f64().unwrap_or(0.0));
+        let paused = st["pause"].as_bool() == Some(true);
+        let time = format!("{}{} / {}", if paused { "II " } else { "" }, fmt_secs(pos), fmt_secs(dur));
+        let hint = "Y";
+        let tw = f.width(&time, 14); let hw = f.width(hint, 14);
+        let label = f.fit(name, 14, w - 30.0 - tw - hw - 30.0);
+        f.draw(r, &self.proj, &label, x + 30.0, y + 4.0, 14, rgba(INK, 1.0));
+        f.draw(r, &self.proj, &time, x + w - 14.0 - hw - 10.0 - tw, y + 4.0, 14, rgba(DIM, 1.0));
+        f.draw(r, &self.proj, hint, x + w - 10.0 - hw, y + 4.0, 14, rgba(ACCENT, 1.0));
+        self.rect(r, x + 30.0, y + h - 5.0, w - 44.0, 2.0, rgba(EDGE, 1.0));
+        if dur > 0.0 { self.rect(r, x + 30.0, y + h - 5.0, (w - 44.0) * (pos / dur).clamp(0.0, 1.0) as f32, 2.0, rgba(ACCENT, 1.0)); }
     }
 }

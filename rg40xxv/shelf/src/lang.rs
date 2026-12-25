@@ -175,4 +175,10 @@ static TABLE: &[(&str, [&str; 4])] = &[
     ("Nothing playing", ["Rien en lecture", "Niets speelt", "Nichts läuft", "Nada sonando"]),
     ("No song matches.", ["Aucun morceau ne correspond.", "Geen nummer gevonden.", "Kein Titel passt.", "Ninguna canción coincide."]),
     ("A play · < > seek · L1 R1 track · X folder · Y search · B back", ["A lecture · < > avancer · L1 R1 piste · X dossier · Y chercher · B retour", "A spelen · < > spoelen · L1 R1 nummer · X map · Y zoeken · B terug", "A Wiedergabe · < > spulen · L1 R1 Titel · X Ordner · Y suchen · B zurück", "A reproducir · < > avanzar · L1 R1 pista · X carpeta · Y buscar · B volver"]),
+    ("NOW PLAYING", ["EN LECTURE", "NU SPEELT", "LÄUFT GERADE", "SONANDO"]),
+    ("Pause", ["Pause", "Pauze", "Pause", "Pausa"]),
+    ("Resume", ["Reprendre", "Hervatten", "Weiter", "Reanudar"]),
+    ("Open the player", ["Ouvrir le lecteur", "Speler openen", "Player öffnen", "Abrir el reproductor"]),
+    ("the songs, the record", ["les morceaux, le disque", "de nummers, de plaat", "die Titel, die Platte", "las canciones, el disco"]),
+    ("Stop the music", ["Arrêter la musique", "Muziek stoppen", "Musik stoppen", "Parar la música"]),
 ];
