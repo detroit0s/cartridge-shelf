@@ -97,3 +97,19 @@ Factory reset: an empty file `reset-system` on the `CARTRIDGE` drive, then start
 
 For anything that fails: what was on screen, which step, and the `journalctl` lines above. A photo of
 the screen is enough for the visual things (shelf, scaling, TV).
+
+### Seen over SSH after update 5acf547 (25 Dec, 12:30)
+
+- **Wi-Fi joined but no internet.** iwd connected to the access point, but nothing asked for an IP
+  address: no DHCP client was configured, so the console had only an IPv6 link-local address.
+  That is why covers never downloaded and why the clock stayed at the build date (April). Fix:
+  `/etc/iwd/main.conf` with `EnableNetworkConfiguration=true`, `systemd-resolved` for DNS (the
+  image carried the build machine's `resolv.conf`), `systemd-timesyncd` for the clock, timezone
+  Europe/Brussels. Tested live on the console before the build: address, DNS, HTTPS and the
+  covers all came within a minute.
+- **Sound mixer** is right after `cartridge-audio`: DAC 63/63 on, Speaker on, Line Out 31/31 (the
+  codec has no Headphone control; the jack is an input event device). Software volume goes
+  through pipewire (`wpctl`), which runs for the cartridge user; the volume bar file is written.
+- **sudo** works for cartridge (`sudo -n -l` lists poweroff/reboot/suspend/apply-update), so Turn
+  off, Restart and the card update item are back.
+- SSH: `ssh -i <key> root@cartridge.local` (IPv6 link-local, works even without DHCP).
