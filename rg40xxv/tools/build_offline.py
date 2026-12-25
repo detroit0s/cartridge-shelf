@@ -46,6 +46,7 @@ def rep_script(m):
     if src == 'model.js':
         code = read(os.path.join(PAGE, 'model.js'))
         code = code.replace("load('screen.png'", "load('data:image/png;base64," + b64(os.path.join(PAGE, 'screen.png')) + "'")
+        code = code.replace("load('music.png'", "load('data:image/png;base64," + b64(os.path.join(PAGE, 'music.png')) + "'")
         return script(code)
     return m.group(0)
 html = re.sub(r'<script[^>]*\ssrc="([^"]+)"[^>]*>\s*</script>', rep_script, html)
