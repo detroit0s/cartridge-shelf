@@ -56,7 +56,9 @@ mmdebstrap --arch=arm64 --variant=apt --include="$(IFS=,; echo "${PKGS[*]}")" \
 # kernel modules and firmware from ROCKNIX, where ROCKNIX's initramfs and Debian's kmod both look
 mkdir -p "$ROOT/usr/lib/modules" "$ROOT/usr/lib/kernel-overlays/base/lib/modules" "$ROOT/usr/lib/firmware"
 cp -a "rsys/usr/lib/kernel-overlays/base/lib/modules/$KVER" "$ROOT/usr/lib/modules/"
-ln -s "/usr/lib/modules/$KVER" "$ROOT/usr/lib/kernel-overlays/base/lib/modules/$KVER"
+# a relative link: ROCKNIX's initramfs tests this path under /sysroot before the switch, where an absolute
+# link dangles ("NEVER TOUCH boot=..." and a 60 s wait at every start, seen at the first boot on 25 Dec)
+ln -s "../../../../modules/$KVER" "$ROOT/usr/lib/kernel-overlays/base/lib/modules/$KVER"
 for fw in rsys/usr/lib/kernel-overlays/base/lib/firmware rsys/usr/lib/firmware rsys/lib/firmware; do
   [ -d "$fw" ] && cp -an "$fw/." "$ROOT/usr/lib/firmware/" || true
 done
