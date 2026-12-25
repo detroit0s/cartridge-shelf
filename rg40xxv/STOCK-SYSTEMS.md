@@ -16,7 +16,7 @@ Read from the stock card's `Roms` folder on 25 Dec 2026 (RG35XX Pro, Anbernic fi
 | GW | Game & Watch | yes, libretro core |
 | SMS / GG | Sega Master System, Game Gear | yes, own cores |
 | MD / MDCD / SEGA32X | Mega Drive, Mega CD, 32X | yes (genesis_plus_gx, picodrive) |
-| SATURN | Sega Saturn | core did not build yet |
+| SATURN | Sega Saturn | yes, libretro core (yabause; slow on this chip) |
 | DREAMCAST / NAOMI / ATOMISWAVE | Sega Dreamcast and its arcade boards | not yet |
 | PS | Sony PlayStation | yes, own core (pcsx_rearmed fallback) |
 | PSP | Sony PSP | yes, PPSSPP |
