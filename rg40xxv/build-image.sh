@@ -10,7 +10,12 @@ set -euxo pipefail
 BIN="$(realpath "$1")"; OUT="$(realpath -m "$2")"; PLAYER="${3:+$(realpath "$3")}"; SHELF_UI="${4:+$(realpath "$4")}"
 VERSION="${IMAGE_VERSION:-$(date +%Y%m%d)-local}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"; HERE="$REPO/rg40xxv"
-ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-DDR4.img.gz}"
+# The H700 boards come with DDR3 or DDR4 memory and ROCKNIX ships a bootloader for each (the DRAM
+# setup lives in boot0, the first thing the chip runs: the wrong one hangs before any light comes on).
+# The user's RG35XX Pro is a DDR3 board (found on 25 Dec: the DDR4 image gave no light at all, the
+# DDR3 bootloader written over its first 4 MB boots), so DDR3 is the default; DRAM=DDR4 picks the other.
+DRAM="${DRAM:-DDR3}"
+ROCKNIX_URL="${ROCKNIX_URL:-https://github.com/ROCKNIX/distribution/releases/download/20261202/ROCKNIX-H700.aarch64-20261201-$DRAM.img.gz}"
 # which handheld: the same kernel and system boot both, only the device tree U-Boot hands the
 # kernel differs (ROCKNIX ships one per model; the Pro's is the RG35XX Plus tree with four stick axes)
 DEVICE="${DEVICE:-rg35xx-pro}"

@@ -30,7 +30,7 @@ the hardware, so this is the order to try things in and what to look at when one
 
 | Step | Expect | If not |
 |---|---|---|
-| System card in **TF1**, games card in **TF2**, hold power | Boot screen, then the chime | Nothing on screen: try the other slot order; an unlit screen with the charge light on means U-Boot or the kernel didn't start (reflash, check the card) |
+| System card in **TF1**, games card in **TF2**, hold power | Boot screen, then the chime | No light at all: the bootloader is for the other memory type (H700 boards are DDR3 or DDR4; this Pro is DDR3, the build default since 25 Dec; `DRAM=DDR4` builds the other). After a failed boot the console may need a 15 s power hold or a charger plug-in before the stock card boots again. A charge light but a dark screen: U-Boot or the kernel didn't start (reflash, check the card) |
 | First start | Longer than later ones: storage grows to fill the card | A black screen for more than 2 minutes: power off, reinsert, try again; still nothing → SSH or serial |
 | The shelf | The room with the games from the games card, drawn natively | A web shelf instead: the native shelf failed and the fallback took over; the log says why |
 | D-pad / A / B / MENU | Slide, open a cartridge, back, main menu | Nothing: the controls bridge didn't find the buttons; sticks only snapping: calibration (expected) |
