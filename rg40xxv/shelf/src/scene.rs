@@ -104,6 +104,8 @@ fn floor_tile(name: &str) -> Vec<u8> {
 pub struct ConsoleModel { parts: Vec<(Mesh, V3, [f32; 4], f32)>, pub slot: V3, custom: Option<(Vec<(Mesh, Option<usize>, [f32; 4], f32)>, Vec<Option<Texture>>)> }
 /// A `models/<system>.glb` being read on a thread (None when none exists or it can't be used).
 type ModelRx = Receiver<Option<crate::gltf::Loaded>>;
+/// A model read from the card, being handed to the GPU over several frames.
+struct Staging { sys: String, images: Vec<Option<(u32, u32, Vec<u8>)>>, parts: Vec<crate::gltf::Part>, slot: [f32; 3], texs: Vec<Option<Texture>>, meshes: Vec<(Mesh, Option<usize>, [f32; 4], f32)>, part: usize, chunk: usize }
 
 fn console_model(r: &Renderer, system: &str) -> ConsoleModel {
     let g = &r.g;
@@ -143,6 +145,7 @@ pub struct Scene {
     consoles: HashMap<String, ConsoleModel>,
     model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>, model_queue: Vec<(String, std::path::PathBuf)>,
     systems_for: usize, systems_tick: u32,   // the consoles row was worked out for this many games, and when
+    staging: Vec<Staging>,
     floor: Mesh, floor_tex: Texture, floor_theme: String, wall: Mesh, plank: Mesh, pin: Mesh, case_body: Mesh, case_lid: Mesh, case_front: Mesh, backdrop: Mesh,
     plank_look: ([f32; 4], f32), pub shelf_name: String, preview: Option<String>,
     pub pos: f32, pub target: usize, pub time: f32, pub theme: Theme,
@@ -167,7 +170,7 @@ impl Scene {
         let case_front = Mesh::upload(g, &mesh::front_quad(CASE_W - 0.1, CASE_H - 0.1));
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
-            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![], model_queue: vec![], systems_for: usize::MAX, systems_tick: 0,
+            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![], model_queue: vec![], systems_for: usize::MAX, systems_tick: 0, staging: vec![],
             plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
@@ -281,21 +284,42 @@ impl Scene {
         for (sys, m) in done {
             self.model_loads.remove(&sys);
             let Some(m) = m else { continue };
-            let Some(cm) = self.consoles.get_mut(&sys) else { continue };
-            if let Some((parts, texs)) = cm.custom.take() { for (mesh, ..) in parts { mesh.delete(&r.g); } for t in texs.into_iter().flatten() { t.delete(&r.g); } }
-            let texs: Vec<Option<Texture>> = m.images.into_iter().map(|i| i.map(|(w, h, px)| Texture::rgba(&r.g, w, h, &px, true))).collect();
-            let mut parts = vec![];
-            for p in m.parts { for c in &p.chunks { parts.push((Mesh::upload(&r.g, c), p.tex, p.color, p.gloss)); } }
-            cm.custom = Some((parts, texs));
-            cm.slot = v3(m.slot[0], m.slot[1], m.slot[2]);
+            // handed to the GPU a little per frame (a model's textures took half a second in one frame)
+            self.staging.push(Staging { sys, images: m.images, parts: m.parts, slot: m.slot, texs: vec![], meshes: vec![], part: 0, chunk: 0 });
         }
+        self.pump_staging(r);
         self.pump_models();
+    }
+    /// One texture or a few mesh chunks of the model being installed, per frame; the console
+    /// switches to the model once everything is up.
+    fn pump_staging(&mut self, r: &Renderer) {
+        let Some(st) = self.staging.first_mut() else { return };
+        if st.texs.len() < st.images.len() {
+            let i = st.texs.len();
+            let t = st.images[i].take().map(|(w, h, px)| Texture::rgba(&r.g, w, h, &px, true));
+            st.texs.push(t);
+            return;
+        }
+        let mut budget = 6;
+        while st.part < st.parts.len() && budget > 0 {
+            let p = &st.parts[st.part];
+            if st.chunk < p.chunks.len() { st.meshes.push((Mesh::upload(&r.g, &p.chunks[st.chunk]), p.tex, p.color, p.gloss)); st.chunk += 1; budget -= 1; }
+            else { st.part += 1; st.chunk = 0; }
+        }
+        if st.part < st.parts.len() { return; }
+        let st = self.staging.remove(0);
+        let Some(cm) = self.consoles.get_mut(&st.sys) else { for (m, ..) in st.meshes { m.delete(&r.g); } for t in st.texs.into_iter().flatten() { t.delete(&r.g); } return };
+        if let Some((parts, texs)) = cm.custom.take() { for (mesh, ..) in parts { mesh.delete(&r.g); } for t in texs.into_iter().flatten() { t.delete(&r.g); } }
+        cm.custom = Some((st.meshes, st.texs));
+        cm.slot = v3(st.slot[0], st.slot[1], st.slot[2]);
     }
 
     fn poll_images(&mut self, r: &Renderer) {
+        // two pictures a frame at most: the rest wait in their channels
+        let mut budget = 2;
         for map in [&mut self.covers, &mut self.heroes] {
             let mut ready = vec![];
-            for (id, c) in map.iter() { if let Img::Loading(rx) = c { if let Ok(img) = rx.try_recv() { ready.push((id.clone(), img)); } } }
+            for (id, c) in map.iter() { if budget == 0 { break; } if let Img::Loading(rx) = c { if let Ok(img) = rx.try_recv() { ready.push((id.clone(), img)); budget -= 1; } } }
             for (id, img) in ready {
                 let c = match img { Some((w, h, px)) => Img::Ready(Texture::rgba(&r.g, w, h, &px, true)), None => Img::None };
                 map.insert(id, c);
@@ -347,7 +371,16 @@ impl Scene {
             let lo = (self.pos - 6.0).floor().max(0.0) as usize;
             let hi = ((self.pos + 6.0).ceil().max(0.0) as usize).min(games.len() - 1);
             let lo = lo.min(hi);   // the list may have shrunk under a far-right position
-            for g in &games[lo..=hi] { self.case_for(r, backend, g); self.refresh_art(r, backend, g); keep.insert(g.id.clone()); }
+            // one new case a frame, the nearest first: building one (its meshes, its label, the fetch of
+            // its pictures) is a few milliseconds, and a scroll brings several into view at once
+            let mut near: Vec<usize> = (lo..=hi).collect();
+            near.sort_by(|a, b| (*a as f32 - self.pos).abs().partial_cmp(&(*b as f32 - self.pos).abs()).unwrap());
+            let mut built = false;
+            for i in near {
+                let g = &games[i];
+                if !self.cases.contains_key(&g.id) { if built { keep.insert(g.id.clone()); continue; } built = true; }
+                self.case_for(r, backend, g); self.refresh_art(r, backend, g); keep.insert(g.id.clone());
+            }
         }
         let far: Vec<String> = self.cases.keys().filter(|k| !keep.contains(*k)).cloned().collect();
         for k in far {
