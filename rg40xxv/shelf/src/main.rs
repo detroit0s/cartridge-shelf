@@ -163,6 +163,7 @@ fn run() -> Result<(), String> {
     let mut pad_seen = 0u64;
     let mut last_hw = Instant::now();
     let (mut frame_ms, mut frame_log): (Vec<f32>, Instant) = (Vec::with_capacity(700), Instant::now());
+    let mut phase_ms = [0.0f32; 4];   // update, scene, ui, swap: where a frame's time goes
     // the backend writes "Volume 60%" or "Brightness 50%" here when the keys are pressed
     let osd_path = std::path::Path::new("/tmp/cartridge-osd");
     let mut osd_seen = std::fs::metadata(osd_path).and_then(|m| m.modified()).ok();
@@ -238,11 +239,17 @@ fn run() -> Result<(), String> {
         if scene.shelf_name != shelf { scene.set_shelf(&shelf); }
         scene.set_preview(&r, &app.backend, app.preview.clone());
         scene.set_model_dirs(&app.lib.model_dirs);
+        let t0 = Instant::now();
         scene.update(dt, &r, &app.backend, &view, &app.lib.games);
+        let t1 = Instant::now();
         scene.draw(&r, w, h, &view);
         app.row_systems = scene.row_systems.clone();
+        let t2 = Instant::now();
         app.draw_ui(&r, &mut ui, &mut fonts);
+        let t3 = Instant::now();
         unsafe { (s.GL_SwapWindow)(win); }
+        let t4 = Instant::now();
+        for (k, d) in [(t1 - t0), (t2 - t1), (t3 - t2), (t4 - t3)].iter().enumerate() { phase_ms[k] += d.as_secs_f32() * 1000.0; }
         if let Some(t) = &app.toast { if app.time > t.until { app.toast = None; } }
         frame_no += 1;
         // frame times to the journal every 10 s: how smooth the shelf is, seen from a PC
@@ -250,8 +257,8 @@ fn run() -> Result<(), String> {
         if frame_log.elapsed() > Duration::from_secs(10) {
             frame_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let n = frame_ms.len().max(1);
-            eprintln!("frames: {} in {:.1} s, {:.1} ms avg, {:.1} p99, {:.1} worst{}", frame_ms.len(), frame_log.elapsed().as_secs_f32(), frame_ms.iter().sum::<f32>() / n as f32, frame_ms[(n * 99 / 100).min(n - 1)], frame_ms.last().copied().unwrap_or(0.0), if app.last_input.elapsed() < Duration::from_secs(10) { ", with input" } else { "" });
-            frame_ms.clear(); frame_log = Instant::now();
+            eprintln!("frames: {} in {:.1} s, {:.1} ms avg, {:.1} p99, {:.1} worst{}; per frame: update {:.1}, scene {:.1}, ui {:.1}, swap {:.1} ms", frame_ms.len(), frame_log.elapsed().as_secs_f32(), frame_ms.iter().sum::<f32>() / n as f32, frame_ms[(n * 99 / 100).min(n - 1)], frame_ms.last().copied().unwrap_or(0.0), if app.last_input.elapsed() < Duration::from_secs(10) { ", with input" } else { "" }, phase_ms[0] / n as f32, phase_ms[1] / n as f32, phase_ms[2] / n as f32, phase_ms[3] / n as f32);
+            frame_ms.clear(); frame_log = Instant::now(); phase_ms = [0.0; 4];
         }
         if let Some(path) = &shot { if frame_no >= shot_frames {
             let mut px = vec![0u8; (w * h * 4) as usize];
@@ -354,7 +361,7 @@ impl App {
                 if v["done"].as_bool() == Some(true) {
                     self.port_installing = None; self.progress = None;
                     let name = v["name"].as_str().unwrap_or("").trim_end_matches(".zip").to_string();
-                    if name.is_empty() {} else if v["error"].as_str().unwrap_or("").is_empty() { self.toast(&format!("{name} installed: it is on the shelf as a PC port"), false); self.reload(None); }
+                    if name.is_empty() {} else if v["error"].as_str().unwrap_or("").is_empty() { self.toast(&format!("{name} installed: it is on the shelf as a PC port"), false); self.call("scan-roms", json!({}), Then::Library(None), None); }
                     else { self.toast(&format!("{}: {}", name, v["error"].as_str().unwrap_or("")), true); }
                     self.menu = Some(self.ports_menu(&self.ports_cache.clone()));
                 } else {
