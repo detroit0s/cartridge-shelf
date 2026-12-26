@@ -1040,6 +1040,26 @@ const MEDIA_KINDS: &[(&str, &[&str], &[&str])] = &[
     ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf"]),
 ];
 fn media_roots() -> Vec<PathBuf> { let mut v = usb_drives(); if let Some(r) = console_roms() { v.push(r); } v }
+/// Where the ports go: the games card's `ports` folder while a card is in (PortMaster is made for FAT
+/// cards, the setups of big games want gigabytes, and the console's own partition is small), reached
+/// through ~/roms/ports as a link so the scripts find /roms/ports/PortMaster; the console's own folder
+/// when there is no card, or when it already holds ports of its own.
+fn ports_dir() -> Res<PathBuf> {
+    let own = console_roms().ok_or("no games folder")?.join("ports");
+    if let Some(card) = usb_drives().into_iter().next() {
+        let on_card = card.join("ports");
+        fs::create_dir_all(&on_card).map_err(|e| e.to_string())?;
+        let is_link = fs::symlink_metadata(&own).map(|m| m.file_type().is_symlink()).unwrap_or(false);
+        let empty = !is_link && own.is_dir() && fs::read_dir(&own).map(|mut d| d.next().is_none()).unwrap_or(false);
+        if is_link || empty || !own.exists() {
+            if is_link { let _ = fs::remove_file(&own); } else if empty { let _ = fs::remove_dir(&own); }
+            #[cfg(unix)] std::os::unix::fs::symlink(&on_card, &own).map_err(|e| e.to_string())?;
+            return Ok(on_card);
+        }
+    }
+    fs::create_dir_all(&own).map_err(|e| e.to_string())?;
+    Ok(own)
+}
 fn media_walk(dir: &Path, exts: &[&str], out: &mut Vec<Value>, depth: u32) {
     if depth > 3 || out.len() > 2000 { return; }
     let Ok(rd) = fs::read_dir(dir) else { return };
@@ -1385,7 +1405,8 @@ fn launch_native(player: &Path, sys: &str, rom: &Path, save: &Path, states: &Pat
 #[cfg(not(windows))]
 fn launch_port(script: &Path) -> Res<()> {
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
-    let mut cmd = std::process::Command::new("/bin/sh");
+    // PortMaster's scripts are bash (source, [[ ]], <<<): /bin/sh is dash on Debian and stops at the first one
+    let mut cmd = std::process::Command::new("/bin/bash");
     cmd.arg(script);
     if let Some(d) = script.parent() { cmd.current_dir(d); }
     let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/user/1000"));
@@ -1513,6 +1534,8 @@ fn disc_system(p: &Path) -> Option<&'static str> {
 
 fn rom_system(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_string_lossy().to_lowercase();
+    // PortMaster's own runtime folder holds scripts and zips that are not games
+    if p.ancestors().skip(1).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("PortMaster")).unwrap_or(false)) { return None; }
     if ext == "sh" {
         // a port: only scripts inside a folder called "ports" (or a port's own folder in it)
         let in_ports = p.ancestors().skip(1).take(3).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ports")).unwrap_or(false));
@@ -1569,6 +1592,8 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
+        // a linked folder is not walked: ~/roms/ports links to the card's ports folder, scanned on its own
+        if e.file_type().map(|t| t.is_symlink()).unwrap_or(false) { continue; }
         if p.is_dir() {
             if depth < 8 {
                 walk(&p, out, depth + 1);
@@ -2932,7 +2957,7 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
                     "ports-install" => {
                         if ports::status()["busy"].as_bool() == Some(true) { return Err("A port is already being installed.".into()); }
                         let cat = ports::catalog(&data.join("ports.json"), fake)?;
-                        let dir = console_roms().ok_or("no games folder")?.join("ports");
+                        let dir = ports_dir()?;
                         ports::install(cat, s(&body, "name"), dir, fake);
                         Ok(ports::status())
                     }

@@ -104,6 +104,11 @@ pub fn install(cat: Value, name: String, ports_dir: PathBuf, fake: bool) {
                 if !pm.join("control.txt").exists() && pm.join("PortMaster").join("control.txt").exists() {
                     for e in std::fs::read_dir(pm.join("PortMaster")).map_err(|e| e.to_string())?.flatten() { let _ = std::fs::rename(e.path(), pm.join(e.file_name())); }
                 }
+                // its Python helpers (the dialogs) ship zipped; PortMaster.sh would unpack them on its first run
+                if pm.join("pylibs.zip").exists() && !pm.join("pylibs").exists() { unzip(&pm.join("pylibs.zip"), &pm)?; }
+                // the zip carries no Unix modes: everything executable, the scripts call the binaries by name
+                // (on a FAT card every file is executable already and chmod is a no-op)
+                let _ = std::process::Command::new("chmod").arg("-R").arg("a+rX,u+x").arg(&pm).status();
             }
             // extra runtimes the port lists (dotnet, godot, ...), from the catalogue's utils
             for rt in port["attr"]["runtime"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
@@ -123,10 +128,11 @@ pub fn install(cat: Value, name: String, ports_dir: PathBuf, fake: bool) {
             set("unpacking", 0, 0);
             unzip(&z, &ports_dir)?;
             let _ = std::fs::remove_file(&z);
-            // scripts must be executable; some zips lose that
+            // scripts and the port's own binaries must be executable; the zips carry no Unix modes
             for e in std::fs::read_dir(&ports_dir).map_err(|e| e.to_string())?.flatten() {
                 if e.path().extension().map(|x| x == "sh").unwrap_or(false) { let _ = std::process::Command::new("chmod").arg("+x").arg(e.path()).status(); }
             }
+            if let Some(dir) = name.strip_suffix(".zip") { let d = ports_dir.join(dir); if d.is_dir() { let _ = std::process::Command::new("chmod").arg("-R").arg("a+rX,u+x").arg(&d).status(); } }
             Ok(())
         })();
         let mut p = PROGRESS.lock().unwrap();

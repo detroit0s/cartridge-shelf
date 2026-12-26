@@ -196,3 +196,13 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   songs and the whole album; narrowing the list keeps the cursor on its song; the chips show only
   what is in force (ALL, HISTORY, the filter, the search) and the count reads "3 / 10 songs" when
   narrowed; the hint line is key caps; SELECT says "Shuffled". `--script` knows y, select, l1, r1.
+- **First port on the console (26 Dec, Hollow Knight)**: four things stood in the way, all fixed in the
+  backend after being done by hand over SSH. Port scripts are bash (`source`, `[[ ]]`): the shelf ran
+  them with /bin/sh (dash), now /bin/bash. PortMaster's runtime zip carries no Unix modes and its
+  Python helpers ship as pylibs.zip: the downloader now unpacks pylibs and chmods the runtime and the
+  port. The setups search gamedata with `find`, which does not enter a symlink, and big games need
+  gigabytes: ports now live in the card's `ports` folder (`ports_dir()`), reached through ~/roms/ports
+  as a link, so the scripts still find /roms/ports/PortMaster; the scan no longer walks linked folders
+  (the card's ports folder is scanned on its own) and skips everything under a PortMaster folder
+  (PortMaster.sh, pylibs.zip, test resources showed up as ports). Hollow Knight's setup (Unity's
+  Android player, the port's patcher converting shaders and textures) ran for real after that.
