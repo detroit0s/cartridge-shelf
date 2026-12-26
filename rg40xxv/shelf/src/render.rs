@@ -43,18 +43,6 @@ impl Mesh {
         Mesh { vbo: b[0], ibo: b[1], count: d.i.len() as i32 }
     }
     pub fn delete(&self, g: &Gl) { unsafe { (g.DeleteBuffers)(2, [self.vbo, self.ibo].as_ptr()); } }
-    /// New contents for a mesh drawn again and again with changing geometry (text): the buffers are
-    /// kept and refilled as streaming data, so the driver recycles their memory instead of making
-    /// and freeing buffers at every draw.
-    pub fn refill(&mut self, g: &Gl, d: &MeshData) {
-        unsafe {
-            (g.BindBuffer)(gl::ARRAY_BUFFER, self.vbo);
-            (g.BufferData)(gl::ARRAY_BUFFER, (d.v.len() * std::mem::size_of::<Vertex>()) as isize, d.v.as_ptr() as *const c_void, gl::STREAM_DRAW);
-            (g.BindBuffer)(gl::ELEMENT_ARRAY_BUFFER, self.ibo);
-            (g.BufferData)(gl::ELEMENT_ARRAY_BUFFER, (d.i.len() * 2) as isize, d.i.as_ptr() as *const c_void, gl::STREAM_DRAW);
-        }
-        self.count = d.i.len() as i32;
-    }
 }
 
 pub struct Texture { pub id: u32, pub w: u32, pub h: u32 }

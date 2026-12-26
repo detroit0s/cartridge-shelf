@@ -16,7 +16,10 @@ pub struct Font {
     glyphs: HashMap<(char, u32), Glyph>,
     cx: usize, cy: usize, row_h: usize,
     dirty: bool,
-    scratch: Option<Mesh>,   // the quads of the string being drawn, one mesh refilled per draw
+    // the quads of each string drawn lately, by text, size and place: most of the shelf's text is the same
+    // every frame, and a mesh made once costs nothing after (a string's width comes with it)
+    cache: HashMap<(String, u32, i32, i32), (Mesh, f32)>,
+    atlas_reset: bool,
 }
 
 /// The shelf's own fonts (Press Start 2P for titles, VT323 for text; both SIL OFL), looked for
@@ -44,14 +47,14 @@ impl Font {
         let font = fontdue::Font::from_bytes(data, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         let pixels = vec![0u8; ATLAS * ATLAS * 4];
         let atlas = Texture::rgba(g, ATLAS as u32, ATLAS as u32, &pixels, false);
-        Ok(Font { font, atlas, pixels, glyphs: HashMap::new(), cx: 1, cy: 1, row_h: 0, dirty: false, scratch: None })
+        Ok(Font { font, atlas, pixels, glyphs: HashMap::new(), cx: 1, cy: 1, row_h: 0, dirty: false, cache: HashMap::new(), atlas_reset: false })
     }
 
     fn glyph(&mut self, c: char, px: u32) -> &Glyph {
         if !self.glyphs.contains_key(&(c, px)) {
             let (m, bitmap) = self.font.rasterize(c, px as f32);
             if self.cx + m.width + 1 >= ATLAS { self.cx = 1; self.cy += self.row_h + 1; self.row_h = 0; }
-            if self.cy + m.height + 1 >= ATLAS { self.cy = 1; self.cx = 1; self.row_h = 0; self.glyphs.clear(); }   // atlas full: start over
+            if self.cy + m.height + 1 >= ATLAS { self.cy = 1; self.cx = 1; self.row_h = 0; self.glyphs.clear(); self.atlas_reset = true; }   // atlas full: start over
             for yy in 0..m.height { for xx in 0..m.width {
                 let i = ((self.cy + yy) * ATLAS + self.cx + xx) * 4;
                 self.pixels[i] = 255; self.pixels[i + 1] = 255; self.pixels[i + 2] = 255; self.pixels[i + 3] = bitmap[yy * m.width + xx];
@@ -91,6 +94,14 @@ impl Font {
 
     /// Draws text with its top-left at (x, y) in pixels. Returns the width.
     pub fn draw(&mut self, r: &Renderer, proj: &M4, text: &str, x: f32, y: f32, px: u32, color: [f32; 4]) -> f32 {
+        // the atlas started over: every cached mesh points at old places in it
+        if self.atlas_reset { self.atlas_reset = false; for (_, (m, _)) in self.cache.drain() { m.delete(&r.g); } }
+        let key = (text.to_string(), px, (x * 4.0) as i32, (y * 4.0) as i32);
+        if let Some((m, w)) = self.cache.get(&key) {
+            if self.dirty { self.atlas.update(&r.g, &self.pixels); self.dirty = false; }
+            r.draw2(m, proj, color, Some(&self.atlas));
+            return *w;
+        }
         let mut md = MeshData::new();
         let mut cx = x;
         let base = y + px as f32 * 0.8;
@@ -105,9 +116,10 @@ impl Font {
         }
         if self.dirty { self.atlas.update(&r.g, &self.pixels); self.dirty = false; }
         if !md.i.is_empty() {
-            // one mesh per font, refilled for every string: no buffer made and freed per draw
-            match &mut self.scratch { Some(m) => m.refill(&r.g, &md), None => self.scratch = Some(Mesh::upload(&r.g, &md)) }
-            if let Some(m) = &self.scratch { r.draw2(m, proj, color, Some(&self.atlas)); }
+            let m = Mesh::upload(&r.g, &md);
+            r.draw2(&m, proj, color, Some(&self.atlas));
+            if self.cache.len() >= 768 { for (_, (m, _)) in self.cache.drain() { m.delete(&r.g); } }
+            self.cache.insert(key, (m, cx - x));
         }
         cx - x
     }

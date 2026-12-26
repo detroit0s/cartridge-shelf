@@ -67,7 +67,8 @@ struct App {
     time: f32,
     quit: bool,
     wifi_cache: Value,
-    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>, media: Value, files: Value, osd: Option<(String, i32, f32)>,
+    row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>,
+    lib_gen: u64, view_cache: std::cell::RefCell<Option<((u64, Option<String>, Option<String>), std::rc::Rc<Vec<Game>>)>>, media: Value, files: Value, osd: Option<(String, i32, f32)>,
     bt_cache: Value, upload_open: Option<Instant>,
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
@@ -151,7 +152,7 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, ext_poll: -10.0, np_angle: 0.0, dead_tex: vec![] };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, ext_poll: -10.0, lib_gen: 0, view_cache: std::cell::RefCell::new(None), np_angle: 0.0, dead_tex: vec![] };
     app.reload(None);
     app.call("music-status", json!({}), Then::NowPlaying, None);
     // `--start music`: open a screen at once, for a screenshot or a preview on the PC
@@ -163,11 +164,12 @@ fn run() -> Result<(), String> {
     let mut pad_seen = 0u64;
     let mut last_hw = Instant::now();
     let (mut frame_ms, mut frame_log): (Vec<f32>, Instant) = (Vec::with_capacity(700), Instant::now());
-    let mut phase_ms = [0.0f32; 4];   // update, scene, ui, swap: where a frame's time goes
+    let mut phase_ms = [0.0f32; 5];   // update, scene, ui, swap, and the rest of the loop (input, polls): where a frame's time goes
     // the backend writes "Volume 60%" or "Brightness 50%" here when the keys are pressed
     let osd_path = std::path::Path::new("/tmp/cartridge-osd");
     let mut osd_seen = std::fs::metadata(osd_path).and_then(|m| m.modified()).ok();
     while !app.quit {
+        let t_loop = Instant::now();
         if let Ok(t) = std::fs::metadata(osd_path).and_then(|m| m.modified()) {
             if Some(t) != osd_seen { osd_seen = Some(t); if let Ok(s) = std::fs::read_to_string(osd_path) { app.show_osd(&s); } }
         }
@@ -249,7 +251,7 @@ fn run() -> Result<(), String> {
         let t3 = Instant::now();
         unsafe { (s.GL_SwapWindow)(win); }
         let t4 = Instant::now();
-        for (k, d) in [(t1 - t0), (t2 - t1), (t3 - t2), (t4 - t3)].iter().enumerate() { phase_ms[k] += d.as_secs_f32() * 1000.0; }
+        for (k, d) in [(t1 - t0), (t2 - t1), (t3 - t2), (t4 - t3), (t0 - t_loop)].iter().enumerate() { phase_ms[k] += d.as_secs_f32() * 1000.0; }
         if let Some(t) = &app.toast { if app.time > t.until { app.toast = None; } }
         frame_no += 1;
         // frame times to the journal every 10 s: how smooth the shelf is, seen from a PC
@@ -257,8 +259,8 @@ fn run() -> Result<(), String> {
         if frame_log.elapsed() > Duration::from_secs(10) {
             frame_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
             let n = frame_ms.len().max(1);
-            eprintln!("frames: {} in {:.1} s, {:.1} ms avg, {:.1} p99, {:.1} worst{}; per frame: update {:.1}, scene {:.1}, ui {:.1}, swap {:.1} ms", frame_ms.len(), frame_log.elapsed().as_secs_f32(), frame_ms.iter().sum::<f32>() / n as f32, frame_ms[(n * 99 / 100).min(n - 1)], frame_ms.last().copied().unwrap_or(0.0), if app.last_input.elapsed() < Duration::from_secs(10) { ", with input" } else { "" }, phase_ms[0] / n as f32, phase_ms[1] / n as f32, phase_ms[2] / n as f32, phase_ms[3] / n as f32);
-            frame_ms.clear(); frame_log = Instant::now(); phase_ms = [0.0; 4];
+            eprintln!("frames: {} in {:.1} s, {:.1} ms avg, {:.1} p99, {:.1} worst{}; per frame: update {:.1}, scene {:.1}, ui {:.1}, swap {:.1}, rest {:.1} ms", frame_ms.len(), frame_log.elapsed().as_secs_f32(), frame_ms.iter().sum::<f32>() / n as f32, frame_ms[(n * 99 / 100).min(n - 1)], frame_ms.last().copied().unwrap_or(0.0), if app.last_input.elapsed() < Duration::from_secs(10) { ", with input" } else { "" }, phase_ms[0] / n as f32, phase_ms[1] / n as f32, phase_ms[2] / n as f32, phase_ms[3] / n as f32, phase_ms[4] / n as f32);
+            frame_ms.clear(); frame_log = Instant::now(); phase_ms = [0.0; 5];
         }
         if let Some(path) = &shot { if frame_no >= shot_frames {
             let mut px = vec![0u8; (w * h * 4) as usize];
@@ -293,7 +295,11 @@ fn sdl_pad_btn(b: u8) -> Option<Btn> {
 
 impl App {
     /// The games on the shelf: all of them, or those of the console picked in the row.
-    fn view(&self) -> Vec<Game> {
+    /// The games shown, kept until the library, the console or the search changes: building it
+    /// cloned the whole library (1 600 games) several times a frame.
+    fn view(&self) -> std::rc::Rc<Vec<Game>> {
+        let key = (self.lib_gen, self.filter.clone(), self.search.clone());
+        if let Some((k, v)) = &*self.view_cache.borrow() { if *k == key { return v.clone(); } }
         let mut v: Vec<Game> = match &self.filter {
             Some(f) if f == "__apps" => apps(),
             Some(f) if f == "__fav" => self.lib.games.iter().filter(|g| g.favorite).cloned().collect(),
@@ -301,6 +307,8 @@ impl App {
             None => self.lib.games.clone(),
         };
         if let Some(q) = &self.search { let q = q.to_lowercase(); v.retain(|g| g.name.to_lowercase().contains(&q)); }
+        let v = std::rc::Rc::new(v);
+        *self.view_cache.borrow_mut() = Some((key, v.clone()));
         v
     }
     fn sel(&self) -> usize { self.lib.settings["__sel"].as_u64().unwrap_or(0) as usize }
@@ -344,7 +352,7 @@ impl App {
                 let mut lib = backend::parse_library(&v);
                 lang::set(lib.settings["lang"].as_str());
                 lib.settings["__sel"] = json!(sel_id.and_then(|id| lib.games.iter().position(|g| g.id == id)).unwrap_or(s));
-                self.lib = lib;
+                self.lib = lib; self.lib_gen += 1;
                 if v["message"].is_string() { let m = v["message"].as_str().unwrap().to_string(); self.toast(&m, false); }
             }
             Then::Settings(key) => { self.finish(Then::Library(None), v); self.menu = Some(self.main_menu(key)); }
