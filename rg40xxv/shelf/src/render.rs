@@ -84,7 +84,7 @@ const VS: &str = r#"
 attribute vec3 aPos; attribute vec3 aNorm; attribute vec2 aUv;
 uniform mat4 uMvp; uniform mat4 uModel;
 uniform vec3 uLightDir; uniform vec3 uLightCol; uniform vec3 uSkyCol; uniform vec3 uGroundCol; uniform vec3 uRimCol; uniform vec3 uEye;
-uniform float uGloss;
+uniform float uGloss; uniform float uGamma;
 varying vec2 vUv; varying vec3 vLit; varying vec3 vAdd;
 void main() {
   vUv = aUv;
@@ -98,21 +98,21 @@ void main() {
   float spec = pow(max(dot(n, h), 0.0), 48.0) * uGloss;
   float r = 1.0 - max(dot(n, v), 0.0);
   float rim = r * r * r * r * 0.25;
-  vLit = amb + uLightCol * diff;
-  vAdd = uLightCol * spec * 0.6 + uRimCol * rim * 0.5;
+  // the soft tone mapping and the gamma here too, per vertex: the colours (uColor gamma-adjusted on
+  // the CPU, the pictures as encoded) are multiplied with the light as the screen shows it
+  vLit = pow(vec3(1.0) - exp(-(amb + uLightCol * diff) * 1.3), vec3(uGamma));
+  vAdd = pow(vec3(1.0) - exp(-(uLightCol * spec * 0.6 + uRimCol * rim * 0.5) * 1.3), vec3(uGamma));
   gl_Position = uMvp * vec4(aPos, 1.0);
 }"#;
 
 const FS: &str = r#"
 precision mediump float;
 varying vec2 vUv; varying vec3 vLit; varying vec3 vAdd;
-uniform sampler2D uTex; uniform float uHasTex; uniform vec4 uColor; uniform float uGamma;
+uniform sampler2D uTex; uniform float uHasTex; uniform vec4 uColor;
 void main() {
   vec4 base = uColor;
   if (uHasTex > 0.5) { vec4 t = texture2D(uTex, vUv); base = vec4(mix(base.rgb, t.rgb, t.a), base.a * t.a); }
-  vec3 c = base.rgb * vLit + vAdd;
-  c = vec3(1.0) - exp(-c * 1.3);        // soft tone mapping
-  gl_FragColor = vec4(pow(c, vec3(uGamma)), base.a);
+  gl_FragColor = vec4(base.rgb * vLit + vAdd, base.a);
 }"#;
 
 const VS2: &str = r#"
@@ -136,6 +136,7 @@ pub struct Renderer {
     a3: [i32; 3], a2: [i32; 3],
     u3: [i32; 13], u2: [i32; 3],
     pub white: Texture,
+    gamma: std::cell::Cell<f32>,   // what the shader raises the light to; the colour constants get it on the CPU
 }
 
 impl Renderer {
@@ -155,13 +156,15 @@ impl Renderer {
             (g.UseProgram)(p3); (g.Uniform1i)(g.uniform(p3, "uTex"), 0);
             (g.UseProgram)(p2); (g.Uniform1i)(g.uniform(p2, "uTex"), 0);
         }
-        Ok(Renderer { g, p3, p2, a3, a2, u3, u2, white })
+        Ok(Renderer { g, p3, p2, a3, a2, u3, u2, white, gamma: std::cell::Cell::new(1.0 / 2.2) })
     }
 
     /// Some drivers encode the window as sRGB themselves (a mid grey clears to 188, not 128): then the
     /// shader must not apply gamma a second time. Called once after the first clear.
     pub fn set_gamma(&self, driver_srgb: bool) {
-        unsafe { (self.g.UseProgram)(self.p3); (self.g.Uniform1f)(self.u3[12], if driver_srgb { 1.0 } else { 1.0 / 2.2 }); }
+        let gm = if driver_srgb { 1.0 } else { 1.0 / 2.2 };
+        self.gamma.set(gm);
+        unsafe { (self.g.UseProgram)(self.p3); (self.g.Uniform1f)(self.u3[12], gm); }
     }
     pub fn begin(&self, w: i32, h: i32, clear: V3) {
         unsafe {
@@ -198,7 +201,7 @@ impl Renderer {
             (g.ActiveTexture)(gl::TEXTURE0);
             (g.BindTexture)(gl::TEXTURE_2D, tex.map(|t| t.id).unwrap_or(self.white.id));
             (g.Uniform1f)(self.u3[3], if tex.is_some() { 1.0 } else { 0.0 });
-            (g.Uniform4f)(self.u3[4], color[0], color[1], color[2], color[3]);
+            let gm = self.gamma.get(); (g.Uniform4f)(self.u3[4], color[0].max(0.0).powf(gm), color[1].max(0.0).powf(gm), color[2].max(0.0).powf(gm), color[3]);
             (g.Uniform3f)(self.u3[5], lights.dir.x, lights.dir.y, lights.dir.z);
             (g.Uniform3f)(self.u3[6], lights.col.x, lights.col.y, lights.col.z);
             (g.Uniform3f)(self.u3[7], lights.sky.x, lights.sky.y, lights.sky.z);

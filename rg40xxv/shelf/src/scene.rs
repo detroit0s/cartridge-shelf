@@ -142,6 +142,7 @@ pub struct Scene {
     hero_shown: Option<String>, hero_fade: f32,
     consoles: HashMap<String, ConsoleModel>,
     model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>, model_queue: Vec<(String, std::path::PathBuf)>,
+    systems_for: usize, systems_tick: u32,   // the consoles row was worked out for this many games, and when
     floor: Mesh, floor_tex: Texture, floor_theme: String, wall: Mesh, plank: Mesh, pin: Mesh, case_body: Mesh, case_lid: Mesh, case_front: Mesh, backdrop: Mesh,
     plank_look: ([f32; 4], f32), pub shelf_name: String, preview: Option<String>,
     pub pos: f32, pub target: usize, pub time: f32, pub theme: Theme,
@@ -166,7 +167,7 @@ impl Scene {
         let case_front = Mesh::upload(g, &mesh::front_quad(CASE_W - 0.1, CASE_H - 0.1));
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
-            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![], model_queue: vec![],
+            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![], model_queue: vec![], systems_for: usize::MAX, systems_tick: 0,
             plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
@@ -324,10 +325,15 @@ impl Scene {
         if let Some((t, _)) = &mut self.play_anim { *t = (*t + dt / 2.2).min(1.0); }
         // the consoles present in the whole library, in a fixed order
         let order = ["nes", "snes", "md", "n64", "gb", "gbc", "gba", "nds", "3ds", "gc", "wii", "wiiu", "psx", "ps2", "sms", "gg", "segacd", "32x", "pce", "pcecd", "neogeo", "arcade", "ngp", "ws", "vb", "a26", "a78", "lynx", "dc", "psp", "pc"];
-        let mut systems: Vec<String> = order.iter().filter(|s| all_games.iter().any(|g| g.system == **s)).map(|s| s.to_string()).collect();
-        for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
-        if all_games.iter().any(|g| g.favorite) { systems.insert(0, "__fav".to_string()); }   // the favourites come first
-        if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len() + 1); }
+        // (worked out once a second, or when the library's size changes: over 1 600 games it costs milliseconds)
+        self.systems_tick += 1;
+        if self.systems_for != all_games.len() || self.systems_tick % 60 == 1 {
+            self.systems_for = all_games.len();
+            let mut systems: Vec<String> = order.iter().filter(|s| all_games.iter().any(|g| g.system == **s)).map(|s| s.to_string()).collect();
+            for g in all_games { if !systems.contains(&g.system) { systems.push(g.system.clone()); } }
+            if all_games.iter().any(|g| g.favorite) { systems.insert(0, "__fav".to_string()); }   // the favourites come first
+            if systems != self.row_systems { self.row_systems = systems; self.row_target = self.row_target.min(self.row_systems.len() + 1); }
+        }
         if let Some((_, pi)) = self.play_anim {
             if let Some(k) = games.get(pi).and_then(|g| self.row_systems.iter().position(|s| *s == g.system)) { self.row_target = k + 2; }
         }
