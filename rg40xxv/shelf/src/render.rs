@@ -89,35 +89,40 @@ impl Texture {
     pub fn delete(&self, g: &Gl) { unsafe { (g.DeleteTextures)(1, &self.id); } }
 }
 
+// The lighting is worked out per vertex: the console's GPU (a Mali-G31) manages a few billion
+// operations a second, and per-pixel lighting over the wall, floor and cases cost it 20 ms a frame
+// (48 fps). The fragment keeps the texture lookup, the tone mapping and the gamma.
 const VS: &str = r#"
 attribute vec3 aPos; attribute vec3 aNorm; attribute vec2 aUv;
 uniform mat4 uMvp; uniform mat4 uModel;
-varying vec3 vNorm; varying vec2 vUv; varying vec3 vPos;
+uniform vec3 uLightDir; uniform vec3 uLightCol; uniform vec3 uSkyCol; uniform vec3 uGroundCol; uniform vec3 uRimCol; uniform vec3 uEye;
+uniform float uGloss;
+varying vec2 vUv; varying vec3 vLit; varying vec3 vAdd;
 void main() {
   vUv = aUv;
-  vNorm = normalize((uModel * vec4(aNorm, 0.0)).xyz);
-  vPos = (uModel * vec4(aPos, 1.0)).xyz;
+  vec3 n = normalize((uModel * vec4(aNorm, 0.0)).xyz);
+  vec3 p = (uModel * vec4(aPos, 1.0)).xyz;
+  float hemi = n.y * 0.5 + 0.5;
+  vec3 amb = mix(uGroundCol, uSkyCol, hemi) * 0.26;
+  float diff = max(dot(n, uLightDir), 0.0) * 0.9;
+  vec3 v = normalize(uEye - p);
+  vec3 h = normalize(uLightDir + v);
+  float spec = pow(max(dot(n, h), 0.0), 48.0) * uGloss;
+  float r = 1.0 - max(dot(n, v), 0.0);
+  float rim = r * r * r * r * 0.25;
+  vLit = amb + uLightCol * diff;
+  vAdd = uLightCol * spec * 0.6 + uRimCol * rim * 0.5;
   gl_Position = uMvp * vec4(aPos, 1.0);
 }"#;
 
 const FS: &str = r#"
 precision mediump float;
-varying vec3 vNorm; varying vec2 vUv; varying vec3 vPos;
-uniform sampler2D uTex; uniform float uHasTex; uniform vec4 uColor;
-uniform vec3 uLightDir; uniform vec3 uLightCol; uniform vec3 uSkyCol; uniform vec3 uGroundCol; uniform vec3 uRimCol; uniform vec3 uEye;
-uniform float uGloss; uniform float uGamma;
+varying vec2 vUv; varying vec3 vLit; varying vec3 vAdd;
+uniform sampler2D uTex; uniform float uHasTex; uniform vec4 uColor; uniform float uGamma;
 void main() {
   vec4 base = uColor;
   if (uHasTex > 0.5) { vec4 t = texture2D(uTex, vUv); base = vec4(mix(base.rgb, t.rgb, t.a), base.a * t.a); }
-  vec3 n = normalize(vNorm);
-  float hemi = n.y * 0.5 + 0.5;
-  vec3 amb = mix(uGroundCol, uSkyCol, hemi) * 0.26;
-  float diff = max(dot(n, uLightDir), 0.0) * 0.9;
-  vec3 v = normalize(uEye - vPos);
-  vec3 h = normalize(uLightDir + v);
-  float spec = pow(max(dot(n, h), 0.0), 48.0) * uGloss;
-  float rim = pow(1.0 - max(dot(n, v), 0.0), 4.0) * 0.25;
-  vec3 c = base.rgb * (amb + uLightCol * diff) + uLightCol * spec * 0.6 + uRimCol * rim * 0.5;
+  vec3 c = base.rgb * vLit + vAdd;
   c = vec3(1.0) - exp(-c * 1.3);        // soft tone mapping
   gl_FragColor = vec4(pow(c, vec3(uGamma)), base.a);
 }"#;

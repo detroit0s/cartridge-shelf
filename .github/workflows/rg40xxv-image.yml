@@ -99,6 +99,12 @@ jobs:
           cargo build --release --target aarch64-unknown-linux-gnu
           file target/aarch64-unknown-linux-gnu/release/cartridge-shelf-ui
 
+      # the shelf alone, early: copied onto a console over SSH to try a change without a card image
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-shelf-arm64
+          path: rg40xxv/shelf/target/aarch64-unknown-linux-gnu/release/cartridge-shelf-ui
+
       - name: Libretro cores built by the "Libretro cores" workflow (arm64), when there are some
         env:
           GH_TOKEN: ${{ github.token }}
