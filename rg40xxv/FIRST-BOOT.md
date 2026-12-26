@@ -212,3 +212,9 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   too long"). The downloader now writes `PortMaster/mod_Cartridge Shelf OS.txt` (sourced by every
   port's script after control.txt) with a `get_controls` of its own: the "H700 Gamepad"'s GUID
   (190000004b480000df14000000010000) and mapping, two sticks. The setup took 58 minutes on the Pro.
+- **Memory (26 Dec evening)**: the shelf sat at 445 MB resident two minutes after boot (190 MB this
+  morning): not textures (covers 256 px, backgrounds 512 px, models 512 px, far cases dropped) but
+  glibc's allocator keeping what the picture and model loader threads had freed, in per-thread arenas.
+  `MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=4194304` in both units:
+  117 MB (peak 259 MB while the models load), the console from 643 MB used to 330 MB. The shelf logs
+  its frame times every 10 s ("frames: …"), and the backend's art downloads pause while a game runs.

@@ -25,6 +25,10 @@ StandardInput=tty-fail
 StandardOutput=journal
 StandardError=journal
 Environment=LIBC_FATAL_STDERR_=1 RUST_BACKTRACE=1
+# glibc's allocator kept what the shelf's short-lived threads (picture and model loads) had freed:
+# 445 MB resident two minutes after boot. Two arenas, big blocks from mmap (given back at once),
+# the heap trimmed early: 117 MB, the same shelf.
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=4194304
 PAMName=cartridge-kiosk
 
 [Install]

@@ -162,6 +162,7 @@ fn run() -> Result<(), String> {
     let mut last = Instant::now();
     let mut pad_seen = 0u64;
     let mut last_hw = Instant::now();
+    let (mut frame_ms, mut frame_log): (Vec<f32>, Instant) = (Vec::with_capacity(700), Instant::now());
     // the backend writes "Volume 60%" or "Brightness 50%" here when the keys are pressed
     let osd_path = std::path::Path::new("/tmp/cartridge-osd");
     let mut osd_seen = std::fs::metadata(osd_path).and_then(|m| m.modified()).ok();
@@ -244,6 +245,14 @@ fn run() -> Result<(), String> {
         unsafe { (s.GL_SwapWindow)(win); }
         if let Some(t) = &app.toast { if app.time > t.until { app.toast = None; } }
         frame_no += 1;
+        // frame times to the journal every 10 s: how smooth the shelf is, seen from a PC
+        frame_ms.push(last.elapsed().as_secs_f32() * 1000.0);
+        if frame_log.elapsed() > Duration::from_secs(10) {
+            frame_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let n = frame_ms.len().max(1);
+            eprintln!("frames: {} in {:.1} s, {:.1} ms avg, {:.1} p99, {:.1} worst{}", frame_ms.len(), frame_log.elapsed().as_secs_f32(), frame_ms.iter().sum::<f32>() / n as f32, frame_ms[(n * 99 / 100).min(n - 1)], frame_ms.last().copied().unwrap_or(0.0), if app.last_input.elapsed() < Duration::from_secs(10) { ", with input" } else { "" });
+            frame_ms.clear(); frame_log = Instant::now();
+        }
         if let Some(path) = &shot { if frame_no >= shot_frames {
             let mut px = vec![0u8; (w * h * 4) as usize];
             unsafe { (r.g.Finish)(); (r.g.ReadPixels)(0, 0, w, h, gl::RGBA, gl::UNSIGNED_BYTE, px.as_mut_ptr() as *mut _); }

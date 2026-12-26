@@ -8,6 +8,8 @@ WorkingDirectory=/opt/cartridge-shelf
 Environment=HOME=/home/cartridge
 # games of the built-in systems open in the native player, on the shelf's screen (cage, /run/user/1000)
 Environment=CARTRIDGE_PLAYER=/opt/cartridge-shelf/cartridge-play XDG_RUNTIME_DIR=/run/user/1000
+# the allocator gives freed picture buffers back (see cartridge-kiosk.service)
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=4194304
 ExecStart=/opt/cartridge-shelf/cartridge-shelf
 Restart=always
 RestartSec=1

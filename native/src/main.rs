@@ -2706,6 +2706,7 @@ fn auto_art(state: Arc<Mutex<State>>) {
         let mut pass_all = false;   // a retry was asked: games given up on are tried again this pass
         loop {
             std::thread::sleep(Duration::from_secs(1));
+            if EMU_RUNNING.load(Ordering::SeqCst) { continue; }   // a game has the processor and the card to itself
             waited += 1;
             if !ART_KICK.swap(false, Ordering::SeqCst) && waited < 120 { continue; }
             waited = 0;
