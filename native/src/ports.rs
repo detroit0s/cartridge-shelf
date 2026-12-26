@@ -14,6 +14,25 @@ type Res<T> = Result<T, String>;
 
 const CATALOG_URL: &str = "https://github.com/PortsMaster/PortMaster-New/releases/latest/download/ports.json";
 const RUNTIME_URL: &str = "https://github.com/PortsMaster/PortMaster-GUI/releases/latest/download/PortMaster.zip";
+/// What PortMaster does not know about this console, as its "mod" file: every port's script sources
+/// PortMaster/mod_<CFW_NAME>.txt after control.txt (CFW_NAME is NAME in /etc/os-release). Without it
+/// get_controls hands the ports the whole controller database (472 KB, more than one environment
+/// variable may carry: every program then fails with "Argument list too long"). This one gives them the
+/// console's own pad: "H700 Gamepad" (rocknix-singleadc-joypad), numbered as SDL numbers evdev keys
+/// (BTN_SOUTH first, the d-pad's four keys last; letters as printed, like PortMaster's line for the
+/// same driver on other systems), two sticks.
+const MOD_FILE: &str = "#!/bin/bash
+# Cartridge Shelf OS (Anbernic RG35XX Pro): written by the shelf's port downloader, see native/src/ports.rs.
+get_controls() {
+  DEVICE=\"190000004b480000df14000000010000\"
+  param_device=\"rg35xx-pro\"
+  ANALOGSTICKS=2
+  LOWRES=\"N\"
+  export SDL_GAMECONTROLLERCONFIG_FILE=\"/tmp/gamecontrollerdb.txt\"
+  printf '%s\\n' \"${DEVICE},H700 Gamepad,a:b1,b:b0,x:b2,y:b3,back:b8,start:b9,guide:b10,dpup:b13,dpdown:b14,dpleft:b15,dpright:b16,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,leftstick:b11,rightstick:b12,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:Linux,\" > /tmp/gamecontrollerdb.txt
+  sdl_controllerconfig=\"$(< /tmp/gamecontrollerdb.txt)\"
+}
+";
 
 #[derive(Default, Clone)]
 pub struct Progress { pub name: String, pub step: String, pub got: u64, pub total: u64, pub done: bool, pub error: String }
@@ -110,6 +129,8 @@ pub fn install(cat: Value, name: String, ports_dir: PathBuf, fake: bool) {
                 // (on a FAT card every file is executable already and chmod is a no-op)
                 let _ = std::process::Command::new("chmod").arg("-R").arg("a+rX,u+x").arg(&pm).status();
             }
+            // this console's own settings for the ports, kept current with each install
+            std::fs::write(pm.join("mod_Cartridge Shelf OS.txt"), MOD_FILE).map_err(|e| e.to_string())?;
             // extra runtimes the port lists (dotnet, godot, ...), from the catalogue's utils
             for rt in port["attr"]["runtime"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
                 let dest = pm.join("libs").join(rt);

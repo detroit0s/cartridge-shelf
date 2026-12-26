@@ -206,3 +206,9 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   (the card's ports folder is scanned on its own) and skips everything under a PortMaster folder
   (PortMaster.sh, pylibs.zip, test resources showed up as ports). Hollow Knight's setup (Unity's
   Android player, the port's patcher converting shaders and textures) ran for real after that.
+- **Hollow Knight runs (26 Dec, 54–56 fps at its menu)** after one more fix: PortMaster's `get_controls`
+  does not know the console and hands every port the whole controller database as one 472 KB
+  environment variable, more than Linux allows an exec (every program then fails with "Argument list
+  too long"). The downloader now writes `PortMaster/mod_Cartridge Shelf OS.txt` (sourced by every
+  port's script after control.txt) with a `get_controls` of its own: the "H700 Gamepad"'s GUID
+  (190000004b480000df14000000010000) and mapping, two sticks. The setup took 58 minutes on the Pro.
