@@ -360,6 +360,19 @@ fn shrink_art(bytes: &[u8]) -> Option<(Vec<u8>, &'static str)> {
 fn compact_art(state: Arc<Mutex<State>>) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(20));   // let the shelf come up first
+        // a picture whose file is gone (a crash, a full disk) is fetched again: the field is cleared
+        {
+            let mut st = state.lock().unwrap();
+            let covers = st.paths.covers.clone();
+            let mut lost = 0;
+            for g in games(&mut st.lib) {
+                for kind in ["cover", "hero"] {
+                    let f = s(g, kind);
+                    if !f.is_empty() && !f.starts_with("shots/") && !covers.join(&f).exists() { g[kind] = Value::Null; g["artTried"] = json!(false); lost += 1; }
+                }
+            }
+            if lost > 0 { write_json(&st.paths.lib, &st.lib); log(&st.paths, &format!("art: {} pictures were missing, fetching them again", lost)); ART_KICK.store(true, Ordering::SeqCst); }
+        }
         let (paths, mut big) = {
             let st = state.lock().unwrap();
             let mut big = Vec::new();
@@ -2710,11 +2723,13 @@ fn auto_art(state: Arc<Mutex<State>>) {
             for mut g in todo {
                 let id = s(&g, "id");
                 tried.insert(id.clone());
+                let before = g.clone();
                 complete_art(&paths, &mut cache, &mut g);   // network calls happen here, with the shelf free
                 let mut st = state.lock().unwrap();
                 let mut changed = false;
                 if let Some(target) = games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id) {
-                    for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && target[f] != g[f] { target[f] = g[f].clone(); changed = true; } }
+                    // only what this download filled in: the compaction may have renamed the other files meanwhile
+                    for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && g[f] != before[f] && target[f] != g[f] { target[f] = g[f].clone(); changed = true; } }
                     target["artTried"] = json!(true);
                 }
                 if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); }
