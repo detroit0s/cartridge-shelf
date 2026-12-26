@@ -15,7 +15,7 @@ pub const RGBA: Enum = 0x1908; pub const UNSIGNED_BYTE: Enum = 0x1401;
 pub const TEXTURE_MAG_FILTER: Enum = 0x2800; pub const TEXTURE_MIN_FILTER: Enum = 0x2801;
 pub const TEXTURE_WRAP_S: Enum = 0x2802; pub const TEXTURE_WRAP_T: Enum = 0x2803;
 pub const LINEAR: Int = 0x2601; pub const LINEAR_MIPMAP_LINEAR: Int = 0x2703; pub const CLAMP_TO_EDGE: Int = 0x812F;
-pub const ARRAY_BUFFER: Enum = 0x8892; pub const ELEMENT_ARRAY_BUFFER: Enum = 0x8893; pub const STATIC_DRAW: Enum = 0x88E4;
+pub const ARRAY_BUFFER: Enum = 0x8892; pub const ELEMENT_ARRAY_BUFFER: Enum = 0x8893; pub const STATIC_DRAW: Enum = 0x88E4; pub const STREAM_DRAW: Enum = 0x88E0;
 pub const VERTEX_SHADER: Enum = 0x8B31; pub const FRAGMENT_SHADER: Enum = 0x8B30;
 pub const COMPILE_STATUS: Enum = 0x8B81; pub const LINK_STATUS: Enum = 0x8B82;
 pub const UNPACK_ALIGNMENT: Enum = 0x0CF5; pub const VERSION: Enum = 0x1F02; pub const RENDERER: Enum = 0x1F01;

@@ -16,6 +16,7 @@ pub struct Font {
     glyphs: HashMap<(char, u32), Glyph>,
     cx: usize, cy: usize, row_h: usize,
     dirty: bool,
+    scratch: Option<Mesh>,   // the quads of the string being drawn, one mesh refilled per draw
 }
 
 /// The shelf's own fonts (Press Start 2P for titles, VT323 for text; both SIL OFL), looked for
@@ -43,7 +44,7 @@ impl Font {
         let font = fontdue::Font::from_bytes(data, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         let pixels = vec![0u8; ATLAS * ATLAS * 4];
         let atlas = Texture::rgba(g, ATLAS as u32, ATLAS as u32, &pixels, false);
-        Ok(Font { font, atlas, pixels, glyphs: HashMap::new(), cx: 1, cy: 1, row_h: 0, dirty: false })
+        Ok(Font { font, atlas, pixels, glyphs: HashMap::new(), cx: 1, cy: 1, row_h: 0, dirty: false, scratch: None })
     }
 
     fn glyph(&mut self, c: char, px: u32) -> &Glyph {
@@ -104,9 +105,9 @@ impl Font {
         }
         if self.dirty { self.atlas.update(&r.g, &self.pixels); self.dirty = false; }
         if !md.i.is_empty() {
-            let m = Mesh::upload(&r.g, &md);
-            r.draw2(&m, proj, color, Some(&self.atlas));
-            m.delete(&r.g);
+            // one mesh per font, refilled for every string: no buffer made and freed per draw
+            match &mut self.scratch { Some(m) => m.refill(&r.g, &md), None => self.scratch = Some(Mesh::upload(&r.g, &md)) }
+            if let Some(m) = &self.scratch { r.draw2(m, proj, color, Some(&self.atlas)); }
         }
         cx - x
     }
