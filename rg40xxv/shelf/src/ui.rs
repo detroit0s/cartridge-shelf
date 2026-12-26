@@ -558,8 +558,9 @@ impl Ui {
         let cover = m.playing_index().and_then(|i| match m.art.get(i) { Some(Thumb::Ready(t)) => Some(t), _ => None });
         if let Some(t) = &self.disc { let mm = self.proj.mul(&M4::translate(v3(cx + 4.0, cy + 6.0, 0.0))).mul(&M4::rot_z(m.angle)).mul(&M4::scale(v3(d, d, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0))); r.draw2(&self.quad, &mm, [0.0, 0.0, 0.0, 0.45], Some(t)); }   // its shadow: the same picture, dark, offset
         match (cover, &self.disc_open, &self.disc) {
-            // the cover turns under the record's window (its corners hide under the grooves)
-            (Some(c), Some(open), _) => { self.image_rot(r, c, cx, cy, d * 0.72, d * 0.72, m.angle); self.image_rot(r, open, cx, cy, d, d, m.angle); }
+            // the cover turns under the record's window: the label is 0.36 of the record across, so a square
+            // that size covers it and its corners hide under the grooves
+            (Some(c), Some(open), _) => { self.image_rot(r, c, cx, cy, d * 0.37, d * 0.37, m.angle); self.image_rot(r, open, cx, cy, d, d, m.angle); }
             (_, _, Some(t)) => self.image_rot(r, t, cx, cy, d, d, m.angle),
             _ => {}
         }
