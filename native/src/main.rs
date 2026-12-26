@@ -1536,11 +1536,11 @@ fn rom_system(p: &Path) -> Option<&'static str> {
     let ext = p.extension()?.to_string_lossy().to_lowercase();
     // PortMaster's own runtime folder holds scripts and zips that are not games
     if p.ancestors().skip(1).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("PortMaster")).unwrap_or(false)) { return None; }
-    if ext == "sh" {
-        // a port: only scripts inside a folder called "ports" (or a port's own folder in it)
-        let in_ports = p.ancestors().skip(1).take(3).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ports")).unwrap_or(false));
-        return if in_ports { Some("ports") } else { None };
-    }
+    // a port: only scripts inside a folder called "ports" (or a port's own folder in it); everything else
+    // in there belongs to the ports (their notes and licences are .md files: not Mega Drive games)
+    let in_ports = p.ancestors().skip(1).any(|d| d.file_name().map(|n| n.to_string_lossy().eq_ignore_ascii_case("ports")).unwrap_or(false));
+    if ext == "sh" { return if in_ports { Some("ports") } else { None }; }
+    if in_ports { return None; }
     // discs and zips look the same for several systems: the folder decides first
     if ["cue", "chd", "m3u", "ccd", "iso", "zip", "7z", "bin", "pbp", "cso"].contains(&ext.as_str()) {
         let mut d = p.parent();
@@ -1604,7 +1604,22 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: u32) {
     }
 }
 
+/// A port's own pictures: PortMaster ships cover.* and screenshot.* in the port's folder, which names
+/// its script in port.json ("items": ["Hollow Knight.sh", "hollowknight"]).
+fn port_art(script: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
+    let Some(dir) = script.parent() else { return (None, None) };
+    let name = script.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let folder = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
+        fs::read_to_string(p.join("port.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .map(|v| v["items"].as_array().into_iter().flatten().any(|i| i.as_str() == Some(name.as_str()))).unwrap_or(false)
+    });
+    let Some(f) = folder else { return (None, None) };
+    let pick = |base: &str| ["png", "jpg", "jpeg", "webp"].iter().map(|x| f.join(format!("{base}.{x}"))).find(|p| p.is_file());
+    (pick("cover"), pick("screenshot"))
+}
+
 fn import_roms(st: &mut State) -> Value {
+    let paths = st.paths.clone();
     let cfg = config(&st.paths);
     let mut folders: Vec<String> = cfg["romFolders"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let drives = usb_drives();
@@ -1650,6 +1665,14 @@ fn import_roms(st: &mut State) -> Value {
             known.push(key);
             added += 1;
         }
+    }
+    // a port's own cover and screenshot, once (a guess from SteamGridDB is the wrong game as often as not)
+    for g in games(lib).iter_mut().filter(|g| s(g, "system") == "ports" && g["portArt"].as_bool() != Some(true)) {
+        let (cover, shot) = port_art(Path::new(&s(g, "path")));
+        if cover.is_none() && shot.is_none() { continue; }
+        if let Some(c) = cover { let _ = set_art(&paths, g, "cover", Src::File(&c)); }
+        if let Some(h) = shot { let _ = set_art(&paths, g, "hero", Src::File(&h)); }
+        g["portArt"] = json!(true); g["artTried"] = json!(true);
     }
     // games on a USB stick that is unplugged stay on the shelf (with their play time and art),
     // just hidden until the stick comes back
