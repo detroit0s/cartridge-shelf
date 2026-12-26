@@ -76,6 +76,7 @@ struct App {
     last_input: Instant,
     found: Value, shots: Value, has_manual: bool, n_shots: usize,
     sync_open: Option<Instant>, ota_running: Option<Instant>,
+    progress: Option<String>,                // a download's progress line, drawn like a busy call; B hides it, the work goes on
     preview: Option<String>, hdmi: Option<bool>,
     music: Option<Music>,                   // the music player screen (mpv plays in the background)
     now_playing: Value, np_poll: f32, np_angle: f32,   // the song playing while the shelf is browsed (the strip under the header)
@@ -150,7 +151,7 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, np_angle: 0.0, dead_tex: vec![] };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, np_angle: 0.0, dead_tex: vec![] };
     app.reload(None);
     app.call("music-status", json!({}), Then::NowPlaying, None);
     // `--start music`: open a screen at once, for a screenshot or a preview on the PC
@@ -340,16 +341,16 @@ impl App {
             }
             Then::PortsStatus => {
                 if v["done"].as_bool() == Some(true) {
-                    self.port_installing = None;
+                    self.port_installing = None; self.progress = None;
                     let name = v["name"].as_str().unwrap_or("").trim_end_matches(".zip").to_string();
-                    if v["error"].as_str().unwrap_or("").is_empty() { self.toast(&format!("{name} installed: it is on the shelf as a PC port"), false); self.reload(None); }
+                    if name.is_empty() {} else if v["error"].as_str().unwrap_or("").is_empty() { self.toast(&format!("{name} installed: it is on the shelf as a PC port"), false); self.reload(None); }
                     else { self.toast(&format!("{}: {}", name, v["error"].as_str().unwrap_or("")), true); }
                     self.menu = Some(self.ports_menu(&self.ports_cache.clone()));
                 } else {
                     let (got, total) = (v["got"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
                     let step = v["step"].as_str().unwrap_or("").to_string();
                     let text = if total > 0 { format!("{step}: {} of {} MB", got / 1_000_000, total / 1_000_000) } else { step };
-                    if let Some(p) = self.pending.iter_mut().find(|p| p.busy.is_some()) { p.busy = Some(text); } else { self.pending.push(Pending { rx: std::sync::mpsc::channel().1, then: Then::Plain, busy: Some(text) }); }
+                    self.progress = Some(text);
                 }
             }
             Then::RaStatus => { self.menu = Some(self.ra_menu(v["user"].as_str())); }
@@ -448,7 +449,7 @@ impl App {
             }
             Then::Ota => {
                 if v["done"].as_bool() == Some(true) {
-                    self.ota_running = None;
+                    self.ota_running = None; self.progress = None;
                     let err = v["error"].as_str().unwrap_or("").to_string();
                     if err.is_empty() {
                         let ver = v["version"].as_str().unwrap_or("?").to_string();
@@ -459,7 +460,7 @@ impl App {
                     let (got, total) = (v["got"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
                     let step = v["step"].as_str().unwrap_or("").to_string();
                     let text = if total > 0 { format!("{step}: {} of {} MB", got / 1_000_000, total / 1_000_000) } else { step };
-                    if let Some(p) = self.pending.iter_mut().find(|p| p.busy.is_some()) { p.busy = Some(text); } else { self.pending.push(Pending { rx: std::sync::mpsc::channel().1, then: Then::Plain, busy: Some(text) }); }
+                    self.progress = Some(text);
                 }
             }
             Then::OtaApplied => { self.finish(Then::UpdateApplied, v); }
@@ -499,6 +500,7 @@ impl App {
     fn press(&mut self, b: Btn) {
         if self.playing.is_some() || self.launching.is_some() { return; }
         if self.pending.iter().any(|p| p.busy.is_some()) { return; }
+        if self.progress.is_some() { if matches!(b, Btn::Back) { self.progress = None; self.toast("It goes on in the background", false); } return; }
         if let Some(k) = &mut self.keyboard {
             let done = match b {
                 Btn::Left => { k.mv(-1, 0); None } Btn::Right => { k.mv(1, 0); None } Btn::Up => { k.mv(0, -1); None } Btn::Down => { k.mv(0, 1); None }
@@ -1514,7 +1516,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         if let Some(g) = &mut self.gallery { ui.draw_gallery(r, fonts, g); }
         if let Some(m) = &self.menu { ui.draw_menu(r, fonts, m); }
         if let Some(k) = &self.keyboard { ui.draw_keyboard(r, fonts, k); }
-        if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()) {
+        if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()).or_else(|| self.progress.clone()) {
             let dots = ".".repeat(((self.time * 3.0) as usize % 3) + 1);
             let t = format!("{b}{dots}"); let tw = fonts.pix.width(&t, 10) + 40.0;
             ui.panel(r, (w - tw) / 2.0, 24.0, tw, 40.0);

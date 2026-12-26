@@ -26,7 +26,7 @@ pub fn status() -> Value {
 fn set(step: &str, got: u64, total: u64) { let mut p = PROGRESS.lock().unwrap(); p.step = step.into(); p.got = got; p.total = total; }
 
 fn get(url: &str, on_progress: &mut dyn FnMut(u64, u64)) -> Res<Vec<u8>> {
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).build();
+    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(60)).build();
     let res = agent.get(url).set("User-Agent", "CartridgeShelf/1.0").call().map_err(|e| format!("download: {e}"))?;
     let total: u64 = res.header("Content-Length").and_then(|h| h.parse().ok()).unwrap_or(0);
     let mut out = Vec::with_capacity(total as usize);
