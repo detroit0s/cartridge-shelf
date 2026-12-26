@@ -1145,16 +1145,23 @@ fn music_art(data_dir: &Path, song: &Path) -> Option<(Vec<u8>, &'static str)> {
     let dir = data_dir.join("music-art");
     let _ = fs::create_dir_all(&dir);
     let key = music_key(song);
+    // an empty picture file is a write that failed (the disk was full once), not "no picture": that is <key>.none
     for (ext, kind) in [("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp")] {
-        if let Ok(b) = fs::read(dir.join(format!("{key}.{ext}"))) { return if b.is_empty() { None } else { Some((b, kind)) }; }
+        if let Ok(b) = fs::read(dir.join(format!("{key}.{ext}"))) { if !b.is_empty() { return Some((b, kind)); } }
     }
+    if dir.join(format!("{key}.none")).exists() { return None; }
     match std::panic::catch_unwind(|| tags::embedded_art(song)).unwrap_or(None) {
         Some((bytes, kind)) => {
             let ext = match kind { "image/png" => "png", "image/webp" => "webp", _ => "jpg" };
-            let _ = fs::write(dir.join(format!("{key}.{ext}")), &bytes);
+            let tmp = dir.join(format!("{key}.tmp"));
+            if fs::write(&tmp, &bytes).is_ok() && fs::rename(&tmp, dir.join(format!("{key}.{ext}"))).is_ok() {} else { let _ = fs::remove_file(&tmp); }
             Some((bytes, kind))
         }
-        None => { let _ = fs::write(dir.join(format!("{key}.jpg")), b""); None }
+        None => {
+            for ext in ["jpg", "png", "webp"] { let _ = fs::remove_file(dir.join(format!("{key}.{ext}"))); }   // an old empty marker
+            let _ = fs::write(dir.join(format!("{key}.none")), b"");
+            None
+        }
     }
 }
 
