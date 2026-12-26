@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
+    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicBrowse(Option<&'static str>), MusicCreatePlaylist(Option<String>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -90,13 +90,13 @@ impl Keyboard {
 
 pub struct Toast { pub text: String, pub err: bool, pub until: f32 }
 
-pub struct Ui { pub proj: M4, pub w: f32, pub h: f32, quad: Mesh, pub disc: Option<crate::render::Texture> }
+pub struct Ui { pub proj: M4, pub w: f32, pub h: f32, quad: Mesh, pub disc: Option<crate::render::Texture>, pub disc_open: Option<crate::render::Texture> }
 
 impl Ui {
     pub fn new(r: &Renderer) -> Ui {
         let mut md = MeshData::new();
         md.quad(v3(0.0, 1.0, 0.0), v3(1.0, 1.0, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 1.0), [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md), disc: None }
+        Ui { proj: M4::IDENT, w: 640.0, h: 480.0, quad: Mesh::upload(&r.g, &md), disc: None, disc_open: None }
     }
     /// The drawable is `w` x `h` pixels. On the console's own screen that is 640 x 480 and the UI
     /// is drawn 1:1; on a TV (HDMI) the UI keeps a 480-line layout and is scaled up to fill it.
@@ -379,13 +379,17 @@ impl Music {
             self.filter.as_ref().map(|(k, v)| match *k { "artist" => &s.artist == v, "album" => &s.album == v, "genre" => &s.genre == v, "playlist" => self.playlists.iter().find(|(n, _)| n == v).map(|(_, ps)| ps.contains(&s.path)).unwrap_or(false), _ => &s.dir == v }).unwrap_or(true) && (q.is_empty() || s.name.to_lowercase().contains(&q) || s.dir.to_lowercase().contains(&q) || s.title.to_lowercase().contains(&q) || s.artist.to_lowercase().contains(&q) || s.album.to_lowercase().contains(&q))
         }).collect()
     }
-    /// The distinct artists, albums or folders of the songs, sorted.
-    pub fn values(&self, kind: &str) -> Vec<String> {
-        if kind == "playlist" { return self.playlists.iter().map(|(n, _)| n.clone()).collect(); }
-        if kind == "history" { return if self.history.is_empty() { vec![] } else { vec![crate::lang::tr("History").to_string()] }; }
+    /// The distinct artists, albums, genres or folders of the songs, sorted, each with its number of songs
+    /// (playlists in the cards' order, with theirs).
+    pub fn counts(&self, kind: &str) -> Vec<(String, usize)> {
+        if kind == "playlist" { return self.playlists.iter().map(|(n, ps)| (n.clone(), ps.len())).collect(); }
+        if kind == "history" { return if self.history.is_empty() { vec![] } else { vec![(crate::lang::tr("History").to_string(), self.history.len())] }; }
         let mut v: Vec<String> = self.songs.iter().map(|s| match kind { "artist" => s.artist.clone(), "album" => s.album.clone(), "genre" => s.genre.clone(), _ => s.dir.clone() }).filter(|x| !x.is_empty()).collect();
-        v.sort_by_key(|x| x.to_lowercase()); v.dedup(); v
+        v.sort_by_key(|x| x.to_lowercase()); v.dedup();
+        v.into_iter().map(|x| { let n = self.songs.iter().filter(|s| match kind { "artist" => s.artist == x, "album" => s.album == x, "genre" => s.genre == x, _ => s.dir == x }).count(); (x, n) }).collect()
     }
+    /// The song playing, as an index into `songs`.
+    pub fn playing_index(&self) -> Option<usize> { let p = self.playing_path()?; self.songs.iter().position(|s| s.path == p) }
     pub fn playing_path(&self) -> Option<&str> { self.status["path"].as_str() }
     /// The playlist the list is filtered by, if any.
     pub fn playlist(&self) -> Option<String> { match &self.filter { Some((k, v)) if *k == "playlist" => Some(v.clone()), _ => None } }
@@ -400,8 +404,9 @@ impl Music {
     pub fn is_playing(&self) -> bool { self.status["running"].as_bool() == Some(true) && self.status["pause"].as_bool() != Some(true) }
 }
 
-/// A record, drawn once: grooves, a label, the hole; transparent outside.
-fn make_disc(g: &crate::gl::Gl) -> crate::render::Texture {
+/// A record, drawn once: grooves, a label, the hole; transparent outside. Without `label` the label
+/// is a window (transparent, with its rim and a dark spindle) for the playing song's cover beneath.
+fn make_disc(g: &crate::gl::Gl, label: bool) -> crate::render::Texture {
     let n = 256usize; let mut px = vec![0u8; n * n * 4];
     let (lr, lg, lb) = (0.98f32, 0.31f32, 0.48f32);   // the label, the shelf's pink
     for y in 0..n { for x in 0..n {
@@ -412,7 +417,13 @@ fn make_disc(g: &crate::gl::Gl) -> crate::render::Texture {
         if r < 1.0 {
             a = ((1.0 - r) * (n as f32 / 2.0)).clamp(0.0, 1.0);
             if r < 0.05 { a = ((0.05 - r) * (n as f32 / 2.0)).clamp(0.0, 1.0); a = 1.0 - a; }
-            if r < 0.36 {
+            if r < 0.36 && !label {
+                // the window: see-through but for a soft rim and the spindle
+                let rim = ((r - 0.33) * (n as f32 / 2.0) * 0.5).clamp(0.0, 1.0);
+                let spindle = ((0.07 - r) * (n as f32 / 2.0) * 0.5).clamp(0.0, 1.0);
+                a = rim.max(spindle) * 0.9;
+                c = [0.06, 0.05, 0.08];
+            } else if r < 0.36 {
                 let k = if (0.33..0.36).contains(&r) { 0.85 } else { 1.0 };
                 c = [lr * k, lg * k, lb * k];
                 if (0.12..0.14).contains(&r) { c = [0.95, 0.85, 0.9]; }
@@ -465,14 +476,16 @@ impl Ui {
         let is_playing = m.is_playing();
         // the title line
         pix.draw(r, &self.proj, &crate::lang::tr("MUSIC"), x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
-        let count = format!("{} {}", shown.len(), crate::lang::tr("songs"));
+        let count = if shown.len() == m.songs.len() { format!("{} {}", shown.len(), crate::lang::tr("songs")) } else { format!("{} / {} {}", shown.len(), m.songs.len(), crate::lang::tr("songs")) };
         let cw = f.width(&count, 16); f.draw(r, &self.proj, &count, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
         let lw = pw * 0.52;
-        // the folder chips: ALL, then each folder, the current one lit (X cycles them, Y searches)
+        // the chips: ALL and HISTORY, then the artist, album, genre, playlist or folder the list is narrowed
+        // to and the words searched for, the one in force lit (X browses, Y searches)
         let mut cx0 = x + 14.0; let cy0 = y + 32.0;
         let mut chips: Vec<(String, bool)> = vec![(crate::lang::tr("ALL").to_string(), m.filter.is_none() && m.query.is_empty())];
         chips.push((crate::lang::tr("HISTORY").to_string(), matches!(&m.filter, Some((k, _)) if *k == "history")));
-        match &m.filter { Some((k, v)) if *k != "history" => chips.push((format!("{} · {}", crate::lang::tr(k).to_uppercase(), v.to_uppercase()), true)), Some(_) => {}, None => chips.push((format!("X · {}", crate::lang::tr("artist, album, genre, playlist")), false)) }
+        if let Some((k, v)) = &m.filter { if *k != "history" { chips.push((format!("{} · {}", crate::lang::tr(k).to_uppercase(), v.to_uppercase()), true)); } }
+        if !m.query.is_empty() { chips.push((format!("\"{}\"", m.query), true)); }
         for (label, on) in &chips {
             let label = f.fit(label, 12, x + lw - 10.0 - cx0 - 14.0);
             let w = f.width(&label, 12) + 14.0;
@@ -481,16 +494,17 @@ impl Ui {
             f.draw(r, &self.proj, &label, cx0 + 7.0, cy0 + 2.0, 12, if *on { [0.08, 0.05, 0.1, 1.0] } else { rgba(DIM, 1.0) });
             cx0 += w + 6.0;
         }
-        if !m.query.is_empty() { let q = f.fit(&format!("\"{}\"", m.query), 12, x + lw - 10.0 - cx0); self.rect(r, cx0, cy0, f.width(&q, 12) + 14.0, 18.0, rgba(ACCENT, 1.0)); f.draw(r, &self.proj, &q, cx0 + 7.0, cy0 + 2.0, 12, [0.08, 0.05, 0.1, 1.0]); }
         // the list
         let top = y + 58.0; let bottom = y + ph - 34.0; let row = 32.0;
         let rows = (((bottom - top) / row).floor().max(1.0)) as usize;
         if m.loading { f.draw(r, &self.proj, &crate::lang::tr("Looking on the cards"), x + 30.0, top + 10.0, 20, rgba(INK, 1.0)); }
         else if shown.is_empty() { for (k, l) in f.wrap(&crate::lang::tr(if m.songs.is_empty() { "Nothing found. Put the files in a folder named music on the games card." } else { "No song matches." }), 18, lw - 40.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 10.0 + k as f32 * 22.0, 18, rgba(INK, 1.0)); } }
         let first = if m.sel + 1 > rows { m.sel + 1 - rows } else { 0 };
-        // the pictures inside the songs on screen, a few at a time
+        // the pictures inside the songs on screen (and the playing one, for the record), a few at a time
+        let mut want: Vec<usize> = shown.iter().skip(first).take(rows).copied().collect();
+        if let Some(i) = m.playing_index() { if !want.contains(&i) { want.push(i); } }
         let mut loading = m.art.iter().filter(|t| matches!(t, Thumb::Loading(_))).count();
-        for &i in shown.iter().skip(first).take(rows) {
+        for i in want {
             let next = match m.art.get(i) {
                 Some(Thumb::Pending) if loading < 4 => { loading += 1; Some(Thumb::Loading(fetch_thumb(m.songs[i].art_url.clone()))) }
                 Some(Thumb::Loading(rx)) => match rx.try_recv() {
@@ -530,8 +544,10 @@ impl Ui {
             self.rect(r, x + lw - 4.0, top, 3.0, bottom - top, rgba(EDGE, 1.0));
             self.rect(r, x + lw - 4.0, top + frac * (bottom - top - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
         }
-        // the stage: the record under a soft light, the tonearm on it while it plays
-        if self.disc.is_none() { self.disc = Some(make_disc(&r.g)); }
+        // the stage: the record under a soft light, the playing song's cover on its label, the tonearm
+        // on it while it plays
+        if self.disc.is_none() { self.disc = Some(make_disc(&r.g, true)); }
+        if self.disc_open.is_none() { self.disc_open = Some(make_disc(&r.g, false)); }
         if is_playing { m.angle += (time - m.last_time).clamp(0.0, 0.1) * 2.4; }
         m.last_time = time;
         let rx = x + lw + 8.0; let rw = pw - lw - 22.0;
@@ -539,10 +555,14 @@ impl Ui {
         self.rect(r, rx, y + 32.0, rw, stage_h, [0.0, 0.0, 0.0, 0.28]);
         let d = (rw * 0.74).min(stage_h - 24.0);
         let cx = rx + rw * 0.46; let cy = y + 32.0 + stage_h / 2.0;
-        for k in 1..=3 { let g = d + k as f32 * 10.0; self.rect(r, cx - g / 2.0, cy - g / 2.0, g, g, [0.0, 0.0, 0.0, 0.0]); }
-        if let Some(t) = &self.disc { self.image_rot(r, t, cx + 4.0, cy + 6.0, d, d, m.angle); }   // its shadow: the same picture, dark, offset
-        if let Some(t) = &self.disc { let mm = self.proj.mul(&M4::translate(v3(cx + 4.0, cy + 6.0, 0.0))).mul(&M4::rot_z(m.angle)).mul(&M4::scale(v3(d, d, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0))); r.draw2(&self.quad, &mm, [0.0, 0.0, 0.0, 0.45], Some(t)); }
-        if let Some(t) = &self.disc { self.image_rot(r, t, cx, cy, d, d, m.angle); }
+        let cover = m.playing_index().and_then(|i| match m.art.get(i) { Some(Thumb::Ready(t)) => Some(t), _ => None });
+        if let Some(t) = &self.disc { let mm = self.proj.mul(&M4::translate(v3(cx + 4.0, cy + 6.0, 0.0))).mul(&M4::rot_z(m.angle)).mul(&M4::scale(v3(d, d, 1.0))).mul(&M4::translate(v3(-0.5, -0.5, 0.0))); r.draw2(&self.quad, &mm, [0.0, 0.0, 0.0, 0.45], Some(t)); }   // its shadow: the same picture, dark, offset
+        match (cover, &self.disc_open, &self.disc) {
+            // the cover turns under the record's window (its corners hide under the grooves)
+            (Some(c), Some(open), _) => { self.image_rot(r, c, cx, cy, d * 0.72, d * 0.72, m.angle); self.image_rot(r, open, cx, cy, d, d, m.angle); }
+            (_, _, Some(t)) => self.image_rot(r, t, cx, cy, d, d, m.angle),
+            _ => {}
+        }
         let (ax, ay) = (rx + rw - 22.0, y + 32.0 + 22.0);   // the arm's pivot, top right of the stage
         let arm: f32 = if is_playing { 0.62 } else { 0.38 };
         let len = d * 0.62;
@@ -557,6 +577,7 @@ impl Ui {
         };
         let mut ty = y + 32.0 + stage_h + 10.0;
         for l in f.wrap(&name, 20, rw - 8.0).iter().take(2) { let w = f.width(l, 20); f.draw(r, &self.proj, l, rx + (rw - w) / 2.0, ty, 20, rgba(INK, 1.0)); ty += 22.0; }
+        let dir = if st["running"].as_bool() == Some(true) { dir } else if shown.is_empty() { String::new() } else { crate::lang::tr("A plays the song under the cursor").to_string() };
         if !dir.is_empty() { let dir = f.fit(&dir, 14, rw - 8.0); let w = f.width(&dir, 14); f.draw(r, &self.proj, &dir, rx + (rw - w) / 2.0, ty, 14, rgba(DIM, 1.0)); }
         ty += 20.0;
         let (pos, dur) = (st["pos"].as_f64().unwrap_or(0.0), st["duration"].as_f64().unwrap_or(0.0));
@@ -578,8 +599,17 @@ impl Ui {
         px0 += self.pill(r, f, px0, by, "L1", "PREV", false) + 8.0;
         px0 += self.pill(r, f, px0, by, "A", &play_label, is_playing || paused) + 8.0;
         self.pill(r, f, px0, by, "R1", "NEXT", false);
-        let hint = f.fit(&crate::lang::tr("< > seek · X filter · Y search · START playlists · SELECT shuffle · B back"), 13, pw - 28.0);
-        f.draw(r, &self.proj, &hint, x + 14.0, y + ph - 22.0, 13, rgba(DIM, 1.0));
+        // the keys, as caps
+        let hints = [("A", "play"), ("< >", "seek"), ("X", "browse"), ("Y", "search"), ("START", "song"), ("SELECT", "shuffle"), ("B", "back")];
+        let width = |f: &mut Font, pix: &mut Font, size: u32| hints.iter().map(|(k, l)| pix.width(k, 7) + 12.0 + 5.0 + f.width(&crate::lang::tr(l), size) + 12.0).sum::<f32>();
+        let size: u32 = if width(f, pix, 14) <= pw - 28.0 { 14 } else { 12 };
+        let (mut hx, hy) = (x + 14.0, y + ph - 27.0);
+        for (k, l) in hints {
+            hx += self.kbd(r, pix, k, hx, hy) + 5.0;
+            let l = crate::lang::tr(l);
+            f.draw(r, &self.proj, &l, hx, hy + 1.0, size, rgba(DIM, 1.0));
+            hx += f.width(&l, size) + 12.0;
+        }
     }
 }
 
@@ -588,7 +618,7 @@ impl Ui {
     /// the name, the time and a bar. Y opens the little music menu.
     pub fn draw_now_playing(&mut self, r: &Renderer, fonts: &mut Fonts, st: &serde_json::Value, name: &str, angle: f32) {
         let Fonts { term: f, .. } = fonts;
-        if self.disc.is_none() { self.disc = Some(make_disc(&r.g)); }
+        if self.disc.is_none() { self.disc = Some(make_disc(&r.g, true)); }
         let (sw, h) = (self.w, 26.0);
         let w = (sw * 0.56).min(360.0);
         let (x, y) = ((sw - w) / 2.0, 32.0);

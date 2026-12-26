@@ -189,3 +189,10 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
 - Known and left: ROM files over 256 MB are skipped on purpose (the player reads the whole file; a 512 MB
   NDS cart on the card is dropped silently); the Wi-Fi driver logs "firmware failed to leave lps state"
   hundreds of times per boot (rtw88, harmless so far); 54 titles have no art by name.
+- **Music menus, second pass (26 Dec)**: the playing song's cover turns on the record's label (the
+  record texture has a see-through window variant); X opens BROWSE — all songs, history, playlists,
+  artists, albums, genres, folders, each with its count — and a category opens its values with their
+  song counts (the playlists one can make an empty playlist); START on a song also offers the artist's
+  songs and the whole album; narrowing the list keeps the cursor on its song; the chips show only
+  what is in force (ALL, HISTORY, the filter, the search) and the count reads "3 / 10 songs" when
+  narrowed; the hint line is key caps; SELECT says "Shuffled". `--script` knows y, select, l1, r1.

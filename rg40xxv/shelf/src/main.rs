@@ -102,7 +102,7 @@ fn run() -> Result<(), String> {
     let arg = |k: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1).cloned());
     let shot = arg("--shot");
     let shot_frames: u32 = arg("--frames").and_then(|v| v.parse().ok()).unwrap_or(90);
-    let script: Vec<(u32, Btn)> = arg("--script").map(|s| s.split(',').filter_map(|p| { let (b, f) = p.split_once('@')?; Some((f.parse().ok()?, match b { "up" => Btn::Up, "down" => Btn::Down, "left" => Btn::Left, "right" => Btn::Right, "confirm" => Btn::Confirm, "back" => Btn::Back, "start" => Btn::Start, "menu" => Btn::Menu, "x" => Btn::X, _ => return None })) }).collect()).unwrap_or_default();
+    let script: Vec<(u32, Btn)> = arg("--script").map(|s| s.split(',').filter_map(|p| { let (b, f) = p.split_once('@')?; Some((f.parse().ok()?, match b { "up" => Btn::Up, "down" => Btn::Down, "left" => Btn::Left, "right" => Btn::Right, "confirm" => Btn::Confirm, "back" => Btn::Back, "start" => Btn::Start, "select" => Btn::Select, "menu" => Btn::Menu, "x" => Btn::X, "y" => Btn::Y, "l1" => Btn::L1, "r1" => Btn::R1, _ => return None })) }).collect()).unwrap_or_default();
     let mut frame_no = 0u32;
     // --size WxH: a bigger window, to see the TV layout on a PC
     let (win_w, win_h) = arg("--size").and_then(|v| { let (a, b) = v.split_once('x')?; Some((a.parse().ok()?, b.parse().ok()?)) }).unwrap_or((640, 480));
@@ -517,7 +517,7 @@ impl App {
         }
         if self.music.is_some() && self.menu.is_none() {
             // what the button does is decided with the player borrowed, done once it is released
-            enum Op { Nothing, Call(&'static str, Value, Option<&'static str>), Search(String), Filter, SongMenu, Close }
+            enum Op { Nothing, Call(&'static str, Value, Option<&'static str>), Shuffle, Search(String), Filter, SongMenu, Close }
             let (op, sfx) = {
                 let m = self.music.as_mut().unwrap();
                 let shown = m.shown();
@@ -528,7 +528,7 @@ impl App {
                     Btn::Right => (Op::Call("music-cmd", json!({ "cmd": "seek", "value": 10 }), None), ""),
                     Btn::L1 => (Op::Call("music-cmd", json!({ "cmd": "prev" }), None), ""),
                     Btn::R1 => (Op::Call("music-cmd", json!({ "cmd": "next" }), None), ""),
-                    Btn::Select => (Op::Call("music-cmd", json!({ "cmd": "shuffle" }), None), "select"),
+                    Btn::Select => if m.status["running"].as_bool() == Some(true) { (Op::Shuffle, "select") } else { (Op::Nothing, "bump") },
                     Btn::Confirm => match shown.get(m.sel) {
                         None => (Op::Nothing, "bump"),
                         Some(&i) if m.playing_path() == Some(m.songs[i].path.as_str()) => (Op::Call("music-cmd", json!({ "cmd": "pause" }), None), "select"),
@@ -541,15 +541,15 @@ impl App {
                     Btn::Y => (Op::Search(m.query.clone()), ""),
                     Btn::Start => (Op::SongMenu, "select"),
                     Btn::Back | Btn::Menu => (Op::Close, "back"),
-                    _ => (Op::Nothing, ""),
                 }
             };
             if !sfx.is_empty() { self.sfx_q.push(sfx); }
             match op {
                 Op::Nothing => {}
                 Op::Call(name, body, busy) => self.call(name, body, Then::MusicOk, busy),
+                Op::Shuffle => { self.call("music-cmd", json!({ "cmd": "shuffle" }), Then::MusicOk, None); self.toast("Shuffled", false); }
                 Op::Search(cur) => { self.keyboard = Some(Keyboard { title: "SEARCH SONGS (EMPTY CLEARS)".into(), value: cur, x: 0, y: 1, sym: false, shift: false, min: 0, then: Box::new(|v| Act::MusicQuery(v)) }); }
-                Op::Filter => { self.menu = Some(self.music_filter_menu()); }
+                Op::Filter => { self.menu = Some(self.music_browse_menu()); }
                 Op::SongMenu => { if self.music_sel_path().is_some() { self.menu = Some(self.music_song_menu()); } }
                 Op::Close => { if let Some(mut m) = self.music.take() { self.dead_tex.extend(m.take_textures()); } }
             }
@@ -791,7 +791,23 @@ impl App {
             Act::MusicNewPlaylist(Some(name)) => { if let Some(p) = self.music_sel_path() { self.call("playlist-add", json!({ "name": name, "path": p }), Then::MusicChanged, Some("Creating")); } }
             Act::MusicRemoveFrom => { self.menu = None; if let (Some(p), Some(name)) = (self.music_sel_path(), self.music.as_ref().and_then(|m| m.playlist())) { self.call("playlist-remove", json!({ "name": name, "path": p }), Then::MusicChanged, None); } }
             Act::MusicDeletePlaylist(name) => { self.menu = None; self.call("playlist-delete", json!({ "name": name }), Then::MusicChanged, None); }
-            Act::MusicFilter(f) => { self.menu = None; if let Some(m) = &mut self.music { m.filter = f; m.sel = 0; } }
+            Act::MusicFilter(f) => {
+                // the cursor stays on its song when the narrower list still has it
+                self.menu = None;
+                if let Some(m) = &mut self.music {
+                    let cur = m.shown().get(m.sel).map(|&i| m.songs[i].path.clone());
+                    m.filter = f;
+                    let shown = m.shown();
+                    m.sel = cur.and_then(|p| shown.iter().position(|&i| m.songs[i].path == p)).unwrap_or(0);
+                }
+            }
+            Act::MusicBrowse(None) => { self.menu = Some(self.music_browse_menu()); }
+            Act::MusicBrowse(Some(kind)) => { self.menu = Some(self.music_values_menu(kind)); }
+            Act::MusicCreatePlaylist(None) => {
+                self.menu = None;
+                self.keyboard = Some(Keyboard { title: "NEW PLAYLIST".into(), value: String::new(), x: 0, y: 1, sym: false, shift: true, min: 1, then: Box::new(|v| match v { Some(n) => Act::MusicCreatePlaylist(Some(n)), None => Act::MusicBrowse(Some("playlist")) }) });
+            }
+            Act::MusicCreatePlaylist(Some(name)) => { self.call("playlist-create", json!({ "name": name }), Then::MusicChanged, Some("Creating")); }
             Act::MusicQuery(q) => {
                 if let Some(m) = &mut self.music { m.query = q.unwrap_or_default().trim().to_string(); m.sel = 0; }
             }
@@ -1112,6 +1128,9 @@ impl App {
         let Some(&i) = shown.get(m.sel) else { return Menu::new("", vec![]) };
         let s = &m.songs[i];
         let mut items = vec![noted("Add to a playlist", "or a new one", Act::MusicAddMenu)];
+        // the rest of the artist's songs, the whole album: the list narrowed to them, this song kept under the cursor
+        if !s.artist.is_empty() && !matches!(&m.filter, Some((k, v)) if *k == "artist" && *v == s.artist) { items.push(noted("Songs by this artist", &s.artist, Act::MusicFilter(Some(("artist", s.artist.clone()))))); }
+        if !s.album.is_empty() && !matches!(&m.filter, Some((k, v)) if *k == "album" && *v == s.album) { items.push(noted("The whole album", &s.album, Act::MusicFilter(Some(("album", s.album.clone()))))); }
         if let Some(pl) = m.playlist() {
             items.push(noted("Remove from this playlist", &pl, Act::MusicRemoveFrom));
             items.push(item("Delete this playlist", Act::Ask("DELETE PLAYLIST?".into(), format!("Delete the playlist \"{pl}\"? The songs stay on the card."), Box::new(Act::MusicDeletePlaylist(pl.clone())))));
@@ -1126,15 +1145,32 @@ impl App {
         items.push(item("Back", Act::MusicSong));
         Menu::new("ADD TO A PLAYLIST", items).side().cancel(Act::MusicSong)
     }
-    /// X on the music screen: every artist, album and folder of the songs, one list.
-    fn music_filter_menu(&self) -> Menu {
+    /// X on the music screen: where to look — all the songs, the history, then the playlists, artists,
+    /// albums, genres and folders, each with how many it holds; one opens the list of its values.
+    fn music_browse_menu(&self) -> Menu {
         let Some(m) = &self.music else { return Menu::new("", vec![]) };
-        let mut items = vec![item("All songs", Act::MusicFilter(None))];
-        for kind in ["history", "playlist", "genre", "artist", "album", "folder"] {
-            for v in m.values(kind) { items.push(noted(&v, kind, Act::MusicFilter(Some((kind, v.clone()))))); }
+        let n = |k: usize| format!("{} {}", k, lang::tr("songs"));
+        let mut items = vec![noted("All songs", &n(m.songs.len()), Act::MusicFilter(None))];
+        if !m.history.is_empty() { items.push(noted("History", &n(m.history.len()), Act::MusicFilter(Some(("history", lang::tr("History").to_string()))))); }
+        for (kind, label) in [("playlist", "Playlists"), ("artist", "Artists"), ("album", "Albums"), ("genre", "Genres"), ("folder", "Folders")] {
+            let c = m.counts(kind);
+            if c.is_empty() && kind != "playlist" { continue; }
+            items.push(noted(label, &c.len().to_string(), Act::MusicBrowse(Some(kind))));
         }
-        let cur = m.filter.as_ref().map(|(_, v)| v.clone()).unwrap_or_else(|| "All songs".to_string());
-        Menu::new("FILTER", items).at(&cur).side().cancel(Act::Close)
+        items.push(item("Back", Act::Close));
+        let cur = match &m.filter { None => "All songs", Some((k, _)) => match *k { "history" => "History", "playlist" => "Playlists", "artist" => "Artists", "album" => "Albums", "genre" => "Genres", _ => "Folders" } };
+        Menu::new("BROWSE", items).at(cur).side().cancel(Act::Close)
+    }
+    /// The values of one kind (every artist, say), each with its number of songs; playlists can be made here.
+    fn music_values_menu(&self, kind: &'static str) -> Menu {
+        let Some(m) = &self.music else { return Menu::new("", vec![]) };
+        let mut items = vec![];
+        if kind == "playlist" { items.push(noted("New playlist", "type a name", Act::MusicCreatePlaylist(None))); }
+        for (v, c) in m.counts(kind) { items.push(noted(&v, &format!("{} {}", c, lang::tr("songs")), Act::MusicFilter(Some((kind, v.clone()))))); }
+        items.push(item("Back", Act::MusicBrowse(None)));
+        let title = match kind { "playlist" => "PLAYLISTS", "artist" => "ARTISTS", "album" => "ALBUMS", "genre" => "GENRES", _ => "FOLDERS" };
+        let cur = match &m.filter { Some((k, v)) if *k == kind => v.clone(), _ => String::new() };
+        Menu::new(title, items).at(&cur).side().cancel(Act::MusicBrowse(None))
     }
     fn gallery_close(&mut self) { if let Some(mut g) = self.gallery.take() { self.dead_tex.extend(g.take_textures()); } }
     fn picture_menu(&self, i: usize) -> Menu {
