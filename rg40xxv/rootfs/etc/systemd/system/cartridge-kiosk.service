@@ -21,6 +21,10 @@ TTYReset=yes
 TTYVHangup=yes
 TTYVTDisallocate=yes
 StandardInput=tty-fail
+# the shelf prints to the journal (with a tty, both streams went to tty1 and crash messages were lost)
+StandardOutput=journal
+StandardError=journal
+Environment=LIBC_FATAL_STDERR_=1 RUST_BACKTRACE=1
 PAMName=cartridge-kiosk
 
 [Install]

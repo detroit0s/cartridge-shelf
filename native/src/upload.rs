@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static ON: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
 static CODE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 pub const PORT: u16 = 47901;
 
@@ -26,9 +27,10 @@ pub fn start(games_dir: PathBuf, kick: std::sync::Arc<dyn Fn() + Send + Sync>) -
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     *c = format!("{:04}", (seed % 9000 + 1000) as u32);
     drop(c);
-    if !ON.swap(true, Ordering::SeqCst) {
+    ON.store(true, Ordering::SeqCst);
+    if !STARTED.swap(true, Ordering::SeqCst) {   // the listener lives on after stop(); stop() only makes it refuse
         std::thread::spawn(move || {
-            let Ok(server) = tiny_http::Server::http(format!("0.0.0.0:{PORT}")) else { ON.store(false, Ordering::SeqCst); return };
+            let Ok(server) = tiny_http::Server::http(format!("0.0.0.0:{PORT}")) else { ON.store(false, Ordering::SeqCst); STARTED.store(false, Ordering::SeqCst); return };
             for req in server.incoming_requests() {
                 let dir = games_dir.clone();
                 let kick = kick.clone();
@@ -72,7 +74,7 @@ fn handle(mut req: tiny_http::Request, dir: &Path, kick: &dyn Fn()) {
     if !ON.load(Ordering::SeqCst) { reply(req, 403, "Copying is switched off on the console (MENU > Copy games).", "text/plain"); return; }
     if path == "/" { reply(req, 200, PAGE, "text/html; charset=utf-8"); return; }
     if path != "/upload" || *req.method() != tiny_http::Method::Post { reply(req, 404, "not found", "text/plain"); return; }
-    if q("code") != code() || code().is_empty() { reply(req, 403, "wrong code (it is shown on the console)", "text/plain"); return; }
+    if q("code") != code() || code().is_empty() { std::thread::sleep(std::time::Duration::from_secs(2)); reply(req, 403, "wrong code (it is shown on the console)", "text/plain"); return; }   // no quick guessing
     let name = q("name");
     let clean: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().to_string();
     if clean.is_empty() || clean.starts_with('.') { reply(req, 400, "bad file name", "text/plain"); return; }
@@ -97,7 +99,7 @@ pub fn url_encode(s: &str) -> String {
 pub fn url_decode(s: &str) -> String {
     let b = s.as_bytes(); let mut out = Vec::with_capacity(b.len()); let mut i = 0;
     while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() { if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) { out.push(v); i += 3; continue; } }
+        if b[i] == b'%' && i + 2 < b.len() { if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) { out.push(v); i += 3; continue; } }
         out.push(if b[i] == b'+' { b' ' } else { b[i] }); i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()

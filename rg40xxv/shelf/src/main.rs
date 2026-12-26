@@ -199,6 +199,8 @@ fn run() -> Result<(), String> {
         app.sfx.on = app.lib.settings["sound"].as_bool() != Some(false);
         for q in std::mem::take(&mut app.sfx_q) { match q { "move" => app.sfx.moved(&s), "select" => app.sfx.select(&s), "back" => app.sfx.back(&s), "bump" => app.sfx.bump(&s), "launch" => app.sfx.launch(&s), _ => app.sfx.error(&s) } }
         if last_hw.elapsed() > Duration::from_secs(30) { last_hw = Instant::now(); app.call("hw-status", json!({}), Then::Hw, None); }
+        // the song playing in the background: polled even while the shelf idles, so the history and the strip stay true
+        if app.music.is_none() && app.now_playing["running"].as_bool() == Some(true) && app.time - app.np_poll > 2.0 { app.np_poll = app.time; app.call("music-status", json!({}), Then::NowPlaying, None); }
         if let Some(t) = app.upload_open { if t.elapsed() > Duration::from_secs(2) && app.pending.is_empty() { app.upload_open = Some(Instant::now()); app.call("upload-status", json!({}), Then::UploadStatus, None); } }
         if let Some(t) = app.port_installing { if t.elapsed() > Duration::from_millis(700) && app.pending.is_empty() { app.port_installing = Some(Instant::now()); app.call("ports-status", json!({}), Then::PortsStatus, None); } }
         if let Some(t) = app.ota_running { if t.elapsed() > Duration::from_millis(700) && app.pending.is_empty() { app.ota_running = Some(Instant::now()); app.call("update-online-status", json!({}), Then::Ota, None); } }
@@ -420,6 +422,7 @@ impl App {
                     if let Some((k, name)) = m.filter.clone() { if k == "playlist" && !v["playlists"].as_array().into_iter().flatten().any(|p| p["name"].as_str() == Some(name.as_str())) { m.filter = None; } }
                     m.playlists = v["playlists"].as_array().into_iter().flatten().map(|p| (p["name"].as_str().unwrap_or("").to_string(), p["paths"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(String::from).collect())).collect();
                     m.set_songs(songs);
+                    m.sel = m.sel.min(m.shown().len().saturating_sub(1));
                     // the list opens on the song that is playing
                     if let Some(p) = m.playing_path().map(String::from) { let shown = m.shown(); if let Some(k) = shown.iter().position(|&i| m.songs[i].path == p) { m.sel = k; } }
                 }
@@ -1464,7 +1467,6 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
         }
         }
         if self.music.is_none() && self.now_playing["running"].as_bool() == Some(true) {
-            if self.time - self.np_poll > 2.0 { self.np_poll = self.time; self.pending.push(Pending { rx: self.backend.api_async("music-status", json!({})), then: Then::NowPlaying, busy: None }); }
             if self.now_playing["pause"].as_bool() != Some(true) { self.np_angle += 0.04; }
             let name = self.now_playing["title"].as_str().unwrap_or("").to_string();
             if self.gallery.is_none() { ui.draw_now_playing(r, fonts, &self.now_playing, &name, self.np_angle); }

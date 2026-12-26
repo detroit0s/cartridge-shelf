@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub static ON: AtomicBool = AtomicBool::new(false);
+static STARTED: AtomicBool = AtomicBool::new(false);
 static CODE: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 pub const PORT: u16 = 47904;
 const FILES: [&str; 6] = ["save", "auto", "quick", "cheats", "buttons", "video"];
@@ -56,9 +57,10 @@ pub fn address() -> String {
 pub fn start(data: PathBuf, games: std::sync::Arc<dyn Fn() -> Vec<(String, String, String)> + Send + Sync>) -> String {
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     *CODE.lock().unwrap() = format!("{:04}", (seed % 9000 + 1000) as u32);
-    if !ON.swap(true, Ordering::SeqCst) {
+    ON.store(true, Ordering::SeqCst);
+    if !STARTED.swap(true, Ordering::SeqCst) {   // the listener lives on after stop(); stop() only makes it refuse
         std::thread::spawn(move || {
-            let Ok(server) = tiny_http::Server::http(format!("0.0.0.0:{PORT}")) else { ON.store(false, Ordering::SeqCst); return };
+            let Ok(server) = tiny_http::Server::http(format!("0.0.0.0:{PORT}")) else { ON.store(false, Ordering::SeqCst); STARTED.store(false, Ordering::SeqCst); return };
             for req in server.incoming_requests() {
                 if !ON.load(Ordering::SeqCst) { let _ = req.respond(tiny_http::Response::from_string("off").with_status_code(403)); continue; }
                 let (data, games) = (data.clone(), games.clone());

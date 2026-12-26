@@ -249,7 +249,11 @@ fn sgdb_key(paths: &Paths) -> Option<String> {
 
 fn load_library(paths: &Paths) -> (Value, bool) {
     let first = !paths.lib.exists();
-    let mut lib = read_json(&paths.lib).unwrap_or_else(|| json!({}));
+    let mut lib = read_json(&paths.lib).unwrap_or_else(|| {
+        // a file that does not parse (a power cut mid-write) is kept next to the new one, never overwritten
+        if !first { let bad = paths.lib.with_extension("json.bad"); let _ = fs::rename(&paths.lib, &bad); log(paths, "library.json did not parse: kept as library.json.bad, starting empty"); }
+        json!({})
+    });
     if !lib.is_object() {
         lib = json!({});
     }
@@ -389,6 +393,7 @@ fn compact_art(state: Arc<Mutex<State>>) {
         };
         big.sort_by(|a, b| b.0.cmp(&a.0));
         let (mut n, mut freed, mut pending) = (0usize, 0u64, 0usize);
+        let mut old_files: Vec<String> = vec![];   // removed once the library naming the new files is written
         for (size, id, kind, file) in big {
             let Ok(bytes) = fs::read(paths.covers.join(&file)) else { continue };
             let Some((out, ext)) = shrink_art(&bytes) else { continue };
@@ -399,11 +404,11 @@ fn compact_art(state: Arc<Mutex<State>>) {
             match games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id && s(x, kind) == file) {
                 Some(g) => {
                     g[kind] = json!(name);
-                    let _ = fs::remove_file(paths.covers.join(&file));
+                    old_files.push(file.clone());
                     n += 1;
                     freed += size - out.len() as u64;
                     pending += 1;
-                    if pending >= 25 { write_json(&st.paths.lib, &st.lib); pending = 0; }
+                    if pending >= 25 { write_json(&st.paths.lib, &st.lib); pending = 0; for f in old_files.drain(..) { let _ = fs::remove_file(paths.covers.join(f)); } }
                 }
                 None => { let _ = fs::remove_file(paths.covers.join(&name)); }
             }
@@ -411,10 +416,13 @@ fn compact_art(state: Arc<Mutex<State>>) {
             std::thread::sleep(Duration::from_millis(150));
         }
         if pending > 0 { let st = state.lock().unwrap(); write_json(&st.paths.lib, &st.lib); }
+        for f in old_files.drain(..) { let _ = fs::remove_file(paths.covers.join(f)); }
         if n > 0 { let st = state.lock().unwrap(); log(&st.paths, &format!("art: compacted {} pictures, freed {} MB", n, freed / 1_048_576)); }
-        // orphans: files nothing refers to (older than an hour, so nothing being written right now is touched)
+        // orphans: files nothing refers to (older than an hour, so nothing being written right now is touched);
+        // never over an empty library (a lost or unparsed one would sweep every picture away)
         let used: std::collections::HashSet<String> = {
             let st = state.lock().unwrap();
+            if st.lib["games"].as_array().map_or(true, |g| g.is_empty()) { return; }
             st.lib["games"].as_array().into_iter().flatten().flat_map(|g| ["cover", "hero", "icon"].into_iter().map(move |k| s(g, k))).filter(|f| !f.is_empty()).collect()
         };
         let (mut gone, mut bytes) = (0usize, 0u64);
@@ -1070,7 +1078,7 @@ fn files_allowed(p: &Path) -> bool {
 }
 fn hex_enc(s: &str) -> String { s.bytes().map(|b| format!("{b:02x}")).collect() }
 fn hex_dec(h: &str) -> Option<String> {
-    if h.len() % 2 != 0 { return None; }
+    if h.len() % 2 != 0 || !h.is_ascii() { return None; }
     let bytes: Option<Vec<u8>> = (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).ok()).collect();
     String::from_utf8(bytes?).ok()
 }
@@ -1086,7 +1094,7 @@ fn music_note_played(data_dir: &Path, path: &str) {
     list.retain(|p| p != path);
     list.insert(0, path.to_string());
     list.truncate(200);
-    let _ = fs::write(&file, serde_json::to_vec(&list).unwrap_or_default());
+    write_json(&file, &json!(list));
 }
 fn music_history(data_dir: &Path) -> Vec<String> { fs::read(data_dir.join("music-history.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 
@@ -1113,7 +1121,8 @@ fn playlist_file(name: &str, create: bool) -> Res<PathBuf> {
 ").map_err(|e| e.to_string())?; }
     Ok(file)
 }
-fn playlist_lines(file: &Path) -> Vec<String> { fs::read_to_string(file).unwrap_or_default().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect() }
+/// The lines of a playlist, whatever its encoding (lossy) and with Windows slashes made ours.
+fn playlist_lines(file: &Path) -> Vec<String> { String::from_utf8_lossy(&fs::read(file).unwrap_or_default()).lines().map(|l| { let l = l.trim(); if l.starts_with('#') { l.to_string() } else { l.replace('\\', "/") } }).filter(|l| !l.is_empty()).collect() }
 /// A song's line in a playlist: relative to the playlist's folder when it is inside it.
 fn playlist_entry(file: &Path, song: &Path) -> String {
     let base = file.parent().unwrap_or(Path::new(""));
@@ -1139,7 +1148,7 @@ fn music_art(data_dir: &Path, song: &Path) -> Option<(Vec<u8>, &'static str)> {
     for (ext, kind) in [("jpg", "image/jpeg"), ("png", "image/png"), ("webp", "image/webp")] {
         if let Ok(b) = fs::read(dir.join(format!("{key}.{ext}"))) { return if b.is_empty() { None } else { Some((b, kind)) }; }
     }
-    match tags::embedded_art(song) {
+    match std::panic::catch_unwind(|| tags::embedded_art(song)).unwrap_or(None) {
         Some((bytes, kind)) => {
             let ext = match kind { "image/png" => "png", "image/webp" => "webp", _ => "jpg" };
             let _ = fs::write(dir.join(format!("{key}.{ext}")), &bytes);
@@ -1230,6 +1239,7 @@ fn music_stop() {
 /// (/opt/cartridge-shelf/mpv-input.conf). Music plays the whole folder from the chosen track.
 #[cfg(not(windows))]
 fn launch_media(kind: &str, path: &Path) -> Res<()> {
+    if music_running() { music_stop(); }   // one sound at a time
     if EMU_RUNNING.load(Ordering::SeqCst) { return Err("A game is already running.".into()); }
     let mpv = ["/usr/bin/mpv", "/usr/local/bin/mpv"].iter().map(Path::new).find(|p| p.exists()).ok_or("mpv is not on this console (it comes with the next system update).")?;
     let mut cmd = std::process::Command::new(mpv);
@@ -1580,6 +1590,7 @@ fn import_roms(st: &mut State) -> Value {
     let lib = &mut st.lib;
     let hidden: Vec<String> = lib["hiddenRoms"].as_array().unwrap().iter().filter_map(|v| v.as_str().map(|x| x.to_lowercase())).collect();
     let mut known: Vec<String> = games(lib).iter().filter(|g| s(g, "type") == "rom").map(|g| s(g, "path").to_lowercase()).collect();
+    let native = if console() { native_systems() } else { vec![] };
     let mut added = 0;
     for f in &folders {
         let mut files = vec![];
@@ -1590,8 +1601,8 @@ fn import_roms(st: &mut State) -> Value {
                 continue;
             }
             let Some(sys) = rom_system(&p) else { continue };
-            if console() && !cfg!(target_os = "android") && EXTERNAL.contains(&sys) {
-                continue; // needs a PC emulator (Android launches its own emulator apps)
+            if console() && !cfg!(target_os = "android") && EXTERNAL.contains(&sys) && !native.iter().any(|n| n == sys) {
+                continue; // needs a PC emulator (Android launches its own emulator apps; the console plays psx/psp with its cores)
             }
             // the built-in emulator loads the whole file into memory; external ones don't care
             if !EXTERNAL.contains(&sys) && fs::metadata(&p).map(|m| m.len() > 256 * 1024 * 1024).unwrap_or(true) {
@@ -2075,7 +2086,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         "sgdb-pick" => {
             let url = s(body, "url");
             // only ever download from SteamGridDB's own image servers
-            let host = url.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or("");
+            let host = url.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#', '@', '\\', ':']).next()).unwrap_or("");
             if !(host == "steamgriddb.com" || host.ends_with(".steamgriddb.com")) {
                 return Err("That image isn't from SteamGridDB.".into());
             }
@@ -2265,37 +2276,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
         }
         // the manual next to the game, a page at a time
         // media on the games cards: lists, play, a picture, a page of a book
-        "media-list" => {
-            let kind = s(body, "kind");
-            let mut items = media_list(&kind);
-            if kind == "music" {
-                // what each file says about itself (title, artist, album, length), read once and kept
-                let dir = st.paths.data.join("music-art");
-                let _ = fs::create_dir_all(&dir);
-                for it in items.iter_mut() {
-                    let p = PathBuf::from(s(it, "path"));
-                    let key = music_key(&p);
-                    let cache = dir.join(format!("{key}.json"));
-                    let info: tags::Info = match fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
-                        Some(v) if v.get("genre").is_some() => tags::Info { title: s(&v, "title"), artist: s(&v, "artist"), album: s(&v, "album"), genre: s(&v, "genre"), seconds: v["seconds"].as_u64().unwrap_or(0) as u32 },
-                        _ => { let i = tags::info(&p); let _ = fs::write(&cache, json!({ "title": i.title, "artist": i.artist, "album": i.album, "genre": i.genre, "seconds": i.seconds }).to_string()); i }
-                    };
-                    it["title"] = json!(info.title); it["artist"] = json!(info.artist); it["album"] = json!(info.album); it["genre"] = json!(info.genre); it["seconds"] = json!(info.seconds);
-                }
-                // playlists: .m3u files in the music folders, their lines resolved next to the file
-                let mut playlists = vec![];
-                for pl in media_list("playlists") {
-                    let p = PathBuf::from(s(&pl, "path"));
-                    let Ok(text) = fs::read_to_string(&p) else { continue };
-                    let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
-                    let paths: Vec<String> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| { let q = Path::new(l); if q.is_absolute() { q.to_path_buf() } else { base.join(l) } })
-                        .filter_map(|q| q.canonicalize().ok()).map(|q| q.to_string_lossy().trim_start_matches(r"\\?\").to_string()).collect();
-                    if !paths.is_empty() { playlists.push(json!({ "name": s(&pl, "name"), "paths": paths })); }
-                }
-                return Ok(json!({ "kind": kind, "items": items, "playlists": playlists, "history": music_history(&st.paths.data) }));
-            }
-            Ok(json!({ "kind": kind, "items": items }))
-        }
+        "media-list" | "music-status" => api_media(&st.paths, name, body),
         "media-play" => {
             let p = PathBuf::from(s(body, "path"));
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
@@ -2334,7 +2315,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let f = playlist_file(&s(body, "name"), false)?;
             let base = f.parent().map(Path::to_path_buf).unwrap_or_default();
             let want = song.canonicalize().ok();
-            let keep: Vec<String> = playlist_lines(&f).into_iter().filter(|l| l.starts_with('#') || { let q = Path::new(l); let q = if q.is_absolute() { q.to_path_buf() } else { base.join(l) }; q.canonicalize().ok() != want }).collect();
+            let keep: Vec<String> = playlist_lines(&f).into_iter().filter(|l| l.starts_with('#') || { let q = Path::new(l); let q = if q.is_absolute() { q.to_path_buf() } else { base.join(l) }; match &want { Some(w) => q.canonicalize().ok().as_ref() != Some(w), None => *l != playlist_entry(&f, &song) && *l != song.to_string_lossy() } }).collect();
             fs::write(&f, keep.join("\n") + "\n").map_err(|e| e.to_string())?;
             Ok(json!({"ok": true}))
         }
@@ -2364,14 +2345,6 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
                 _ => return Err("Unknown command.".into()),
             }
             Ok(json!({"ok": true}))
-        }
-        "music-status" => {
-            if music_fake() { let v = fake_music_status(); music_note_played(&st.paths.data, v["path"].as_str().unwrap_or("")); return Ok(v); }
-            if !music_running() { return Ok(json!({"running": false})); }
-            let get = |p: &str| music_ipc(json!(["get_property", p])).unwrap_or(Value::Null);
-            let path = get("path");
-            music_note_played(&st.paths.data, path.as_str().unwrap_or(""));
-            Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": path, "title": get("media-title") }))
         }
         "media-pic" => {
             let p = PathBuf::from(s(body, "path"));
@@ -2612,7 +2585,7 @@ fn url_decode(s: &str) -> String {
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' && i + 2 < b.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
                 out.push(v);
                 i += 3;
                 continue;
@@ -2698,6 +2671,7 @@ fn auto_art(state: Arc<Mutex<State>>) {
         let mut tried: std::collections::HashSet<String> = Default::default();
         let mut waited = 0u32;
         let mut low_logged = false;
+        let mut pass_all = false;   // a retry was asked: games given up on are tried again this pass
         loop {
             std::thread::sleep(Duration::from_secs(1));
             waited += 1;
@@ -2713,13 +2687,13 @@ fn auto_art(state: Arc<Mutex<State>>) {
             let (paths, todo) = {
                 let mut st = state.lock().unwrap();
                 if sgdb_key(&st.paths).is_none() { continue; }
-                if ART_RETRY.swap(false, Ordering::SeqCst) { tried.clear(); }
+                if ART_RETRY.swap(false, Ordering::SeqCst) { tried.clear(); pass_all = true; }
                 let todo: Vec<Value> = st.lib["games"].as_array().into_iter().flatten()
-                    .filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty()) && !tried.contains(&s(g, "id")))
+                    .filter(|g| s(g, "type") == "rom" && (s(g, "cover").is_empty() || s(g, "hero").is_empty()) && (pass_all || g["artTried"].as_bool() != Some(true)) && !tried.contains(&s(g, "id")))
                     .take(16).cloned().collect();
                 (st.paths.clone(), todo)
             };
-            if todo.is_empty() { tried.clear(); continue; }
+            if todo.is_empty() { tried.clear(); pass_all = false; continue; }
             for mut g in todo {
                 let id = s(&g, "id");
                 tried.insert(id.clone());
@@ -2729,17 +2703,64 @@ fn auto_art(state: Arc<Mutex<State>>) {
                 let mut changed = false;
                 if let Some(target) = games(&mut st.lib).iter_mut().find(|x| s(x, "id") == id) {
                     // only what this download filled in: the compaction may have renamed the other files meanwhile
-                    for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && g[f] != before[f] && target[f] != g[f] { target[f] = g[f].clone(); changed = true; } }
-                    target["artTried"] = json!(true);
+                    // only what this download filled in, and only where the user did not pick a picture meanwhile
+                    for f in ["cover", "hero", "sgdbId"] { if !g[f].is_null() && g[f] != before[f] && s(target, f).is_empty() { target[f] = g[f].clone(); changed = true; } }
+                    if target["artTried"].as_bool() != Some(true) { target["artTried"] = json!(true); changed = true; }
                 }
-                if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); }
-                write_json(&st.paths.lib, &st.lib);
+                if changed { log(&st.paths, &format!("art: {}", s(&g, "name"))); write_json(&st.paths.lib, &st.lib); }
             }
             ART_KICK.store(true, Ordering::SeqCst);   // straight on to the next few
             std::thread::sleep(Duration::from_secs(2));
         }
     });
 }
+
+/// Listing the media (tags of every song) and polling the music player are slow: they run without the
+/// state lock (serve() calls this before locking; api() does too, for the simulator).
+fn api_media(paths: &Paths, name: &str, body: &Value) -> Res<Value> {
+    match name {
+        "media-list" => {
+            let kind = s(body, "kind");
+            let mut items = media_list(&kind);
+            if kind == "music" {
+                // what each file says about itself (title, artist, album, length), read once and kept
+                let dir = paths.data.join("music-art");
+                let _ = fs::create_dir_all(&dir);
+                for it in items.iter_mut() {
+                    let p = PathBuf::from(s(it, "path"));
+                    let key = music_key(&p);
+                    let cache = dir.join(format!("{key}.json"));
+                    let info: tags::Info = match fs::read(&cache).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                        Some(v) if v.get("genre").is_some() => tags::Info { title: s(&v, "title"), artist: s(&v, "artist"), album: s(&v, "album"), genre: s(&v, "genre"), seconds: v["seconds"].as_u64().unwrap_or(0) as u32 },
+                        _ => { let i = std::panic::catch_unwind(|| tags::info(&p)).unwrap_or_default(); let _ = fs::write(&cache, json!({ "title": i.title, "artist": i.artist, "album": i.album, "genre": i.genre, "seconds": i.seconds }).to_string()); i }
+                    };
+                    it["title"] = json!(info.title); it["artist"] = json!(info.artist); it["album"] = json!(info.album); it["genre"] = json!(info.genre); it["seconds"] = json!(info.seconds);
+                }
+                // playlists: .m3u files in the music folders, their lines resolved next to the file
+                let mut playlists = vec![];
+                for pl in media_list("playlists") {
+                    let p = PathBuf::from(s(&pl, "path"));
+                    let base = p.parent().map(Path::to_path_buf).unwrap_or_default();
+                    let paths: Vec<String> = playlist_lines(&p).iter().map(String::as_str).filter(|l| !l.starts_with('#')).map(|l| { let q = Path::new(l); if q.is_absolute() { q.to_path_buf() } else { base.join(l) } })
+                        .filter_map(|q| q.canonicalize().ok()).map(|q| q.to_string_lossy().trim_start_matches(r"\\?\").to_string()).collect();
+                    playlists.push(json!({ "name": s(&pl, "name"), "paths": paths }));   // empty ones too, so they can be deleted
+                }
+                return Ok(json!({ "kind": kind, "items": items, "playlists": playlists, "history": music_history(&paths.data) }));
+            }
+            Ok(json!({ "kind": kind, "items": items }))
+        }
+        "music-status" => {
+            if music_fake() { let v = fake_music_status(); music_note_played(&paths.data, v["path"].as_str().unwrap_or("")); return Ok(v); }
+            if !music_running() { return Ok(json!({"running": false})); }
+            let get = |p: &str| music_ipc(json!(["get_property", p])).unwrap_or(Value::Null);
+            let path = get("path");
+            music_note_played(&paths.data, path.as_str().unwrap_or(""));
+            Ok(json!({ "running": true, "pause": get("pause"), "pos": get("time-pos"), "duration": get("duration"), "index": get("playlist-pos"), "path": path, "title": get("media-title") }))
+        }
+        _ => Err(format!("Unknown action: {}", name)),
+    }
+}
+
 
 fn serve(server: tiny_http::Server, port: u16, token: String, state: Arc<Mutex<State>>, proxy: Option<EventLoopProxy<UserEvent>>) {
     let host_ok = format!("127.0.0.1:{}", port);
@@ -3003,6 +3024,12 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
             return;
         }
+        if name == "media-list" || name == "music-status" {
+            let paths = state.lock().unwrap().paths.clone();
+            let (code, out) = match api_media(&paths, name, &body) { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         let mut st = state.lock().unwrap();
         let (code, out) = match api(&mut st, name, &body, proxy) {
             Ok(v) => (200, v),
@@ -3137,7 +3164,7 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         // /thumb/<token>?u=<url>: a SteamGridDB thumbnail fetched for the console's own shelf, which has no
         // TLS of its own; only SteamGridDB's image servers
         let u = req.url().split("u=").nth(1).map(|v| url_decode(v.split('&').next().unwrap_or(""))).unwrap_or_default();
-        let host = u.strip_prefix("https://").and_then(|r| r.split('/').next()).unwrap_or("");
+        let host = u.strip_prefix("https://").and_then(|r| r.split(['/', '?', '#', '@', '\\', ':']).next()).unwrap_or("");
         if rest != token || !(host == "steamgriddb.com" || host.ends_with(".steamgriddb.com")) {
             respond(req, 403, "text/plain", b"forbidden".to_vec(), "no-store");
             return;

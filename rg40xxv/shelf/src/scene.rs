@@ -141,7 +141,7 @@ pub struct Scene {
     art: HashMap<String, (Option<String>, Option<String>)>,   // the cover and background files each case was built from
     hero_shown: Option<String>, hero_fade: f32,
     consoles: HashMap<String, ConsoleModel>,
-    model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>,
+    model_loads: HashMap<String, ModelRx>, model_dirs: Vec<String>, model_queue: Vec<(String, std::path::PathBuf)>,
     floor: Mesh, floor_tex: Texture, floor_theme: String, wall: Mesh, plank: Mesh, pin: Mesh, case_body: Mesh, case_lid: Mesh, case_front: Mesh, backdrop: Mesh,
     plank_look: ([f32; 4], f32), pub shelf_name: String, preview: Option<String>,
     pub pos: f32, pub target: usize, pub time: f32, pub theme: Theme,
@@ -166,7 +166,7 @@ impl Scene {
         let case_front = Mesh::upload(g, &mesh::front_quad(CASE_W - 0.1, CASE_H - 0.1));
         let label_font = fontdue::Font::from_bytes(font, fontdue::FontSettings::default()).map_err(|e| e.to_string())?;
         Ok(Scene {
-            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![],
+            cases: HashMap::new(), covers: HashMap::new(), heroes: HashMap::new(), art: HashMap::new(), hero_shown: None, hero_fade: 0.0, consoles: HashMap::new(), model_loads: HashMap::new(), model_dirs: vec![], model_queue: vec![],
             plank_look: ([0.16, 0.12, 0.11, 1.0], 0.25), shelf_name: "wood".into(), preview: None,
             floor, floor_tex, floor_theme: "neon".into(), wall, plank, pin, case_body, case_lid, case_front, backdrop,
             pos: 0.0, target: 0, time: 0.0, theme: theme("neon"), cam: v3(0.0, 1.9, 12.0), cam_look: v3(0.0, 1.4, 0.0),
@@ -255,14 +255,24 @@ impl Scene {
     pub fn set_model_dirs(&mut self, dirs: &[String]) {
         if dirs == self.model_dirs.as_slice() { return; }
         self.model_dirs = dirs.to_vec();
+        self.model_queue.clear();
         for s in self.row_systems.clone() { self.start_model(&s); }
     }
+    /// Queues a console model. They load one at a time: a model from the card can carry 4096-px textures
+    /// (64 MB each once decoded), and loading every console at once took 550 MB of the 1 GB and aborted the shelf.
     fn start_model(&mut self, sys: &str) {
         let Some(path) = self.model_dirs.iter().map(|d| std::path::Path::new(d).join(format!("{sys}.glb"))).find(|p| p.exists()) else { return };
+        if self.model_queue.iter().any(|(s, _)| s == sys) || self.model_loads.contains_key(sys) { return; }
+        self.model_queue.push((sys.to_string(), path));
+        self.pump_models();
+    }
+    fn pump_models(&mut self) {
+        if !self.model_loads.is_empty() || self.model_queue.is_empty() { return; }
+        let (sys2, path) = self.model_queue.remove(0);
         let (tx, rx) = channel();
-        let sys2 = sys.to_string();
+        let sys = sys2.clone();
         std::thread::spawn(move || { let t = std::time::Instant::now(); let m = crate::gltf::load(&path, &sys2); eprintln!("model {}: {} in {:.1} s", path.display(), if m.is_some() { "loaded" } else { "not usable" }, t.elapsed().as_secs_f32()); let _ = tx.send(m); });
-        self.model_loads.insert(sys.to_string(), rx);
+        self.model_loads.insert(sys, rx);
     }
     fn poll_models(&mut self, r: &Renderer) {
         let mut done = vec![];
@@ -278,6 +288,7 @@ impl Scene {
             cm.custom = Some((parts, texs));
             cm.slot = v3(m.slot[0], m.slot[1], m.slot[2]);
         }
+        self.pump_models();
     }
 
     fn poll_images(&mut self, r: &Renderer) {
@@ -329,6 +340,7 @@ impl Scene {
         if !games.is_empty() {
             let lo = (self.pos - 6.0).floor().max(0.0) as usize;
             let hi = ((self.pos + 6.0).ceil().max(0.0) as usize).min(games.len() - 1);
+            let lo = lo.min(hi);   // the list may have shrunk under a far-right position
             for g in &games[lo..=hi] { self.case_for(r, backend, g); self.refresh_art(r, backend, g); keep.insert(g.id.clone()); }
         }
         let far: Vec<String> = self.cases.keys().filter(|k| !keep.contains(*k)).cloned().collect();

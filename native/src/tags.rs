@@ -54,8 +54,10 @@ fn find_box(f: &mut std::fs::File, from: u64, to: u64, name: &[u8; 4], depth: u3
         if size == 1 { let mut x = [0u8; 8]; f.read_exact(&mut x).ok()?; size = u64::from_be_bytes(x); hdr = 16; }
         if size == 0 { size = to - pos; }
         if size < hdr { return None; }
-        if &h[4..8] == name { return Some((pos + hdr, (pos + size).min(to))); }
-        pos += size;
+        if &h[4..8] == name { return Some((pos + hdr, pos.saturating_add(size).min(to))); }
+        let next = pos.checked_add(size)?;
+        if next <= pos { return None; }
+        pos = next;
     }
     None
 }
@@ -114,12 +116,12 @@ fn flac_art(f: &mut std::fs::File) -> Option<(Vec<u8>, &'static str)> {
         if kind == 6 {
             let mut b = vec![0u8; len as usize];
             f.read_exact(&mut b).ok()?;
-            let rd = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
+            let rd = |i: usize| b.get(i..i + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]) as usize);
             let mut i = 4;
-            let ml = rd(i); i += 4 + ml;
-            let dl = rd(i); i += 4 + dl;
+            let ml = rd(i)?; i += 4 + ml;
+            let dl = rd(i)?; i += 4 + dl;
             i += 16;
-            let n = rd(i); i += 4;
+            let n = rd(i)?; i += 4;
             if i + n > b.len() { return None; }
             let bytes = b[i..i + n].to_vec();
             let k = kind_of(&bytes);
@@ -235,13 +237,13 @@ fn flac_info(f: &mut std::fs::File, out: &mut Info) -> Option<()> {
         } else if kind == 4 {
             let mut b = vec![0u8; len as usize];
             f.read_exact(&mut b).ok()?;
-            let rd = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
+            let rd = |i: usize| b.get(i..i + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]) as usize);
             let mut i = 0;
-            let vl = rd(i); i += 4 + vl;
-            let n = rd(i); i += 4;
+            let vl = rd(i)?; i += 4 + vl;
+            let n = rd(i)?; i += 4;
             for _ in 0..n {
                 if i + 4 > b.len() { break; }
-                let l = rd(i); i += 4;
+                let Some(l) = rd(i) else { break }; i += 4;
                 if i + l > b.len() { break; }
                 let c = String::from_utf8_lossy(&b[i..i + l]).to_string(); i += l;
                 let (k, v) = c.split_once('=').unwrap_or(("", ""));

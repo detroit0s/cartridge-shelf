@@ -168,3 +168,24 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   renames it over the old one (`write_json`), and caps the journal at 48 MB
   (`etc/systemd/journald.conf.d/cartridge.conf`).
 - On the console the orphans were removed by hand (7.7 GB freed); the key file was paused and restored.
+
+## Bug hunt on the console (26 Dec, after 6a0f8eb)
+
+- The shelf had restarted three times in one evening with exit 134 (abort) and no message: the kiosk unit's
+  stdout and stderr went to tty1. The unit now sends both to the journal (`LIBC_FATAL_STDERR_=1`,
+  `RUST_BACKTRACE=1`). The session's memory peak was 550 MB: console models from the card carry 4096-px
+  textures (64 MB each decoded) and every console's model loaded at once. Models now load one at a time.
+- Found by review and fixed: the case window could slice past a list that shrank under a far-right
+  position (abort); FLAC tag parsing indexed unchecked bytes and ran under the state lock (a corrupt file
+  would have poisoned the backend); the art loop ignored `artTried` and rewrote the library every batch
+  forever; a library that did not parse was silently replaced and the orphan sweep would then have deleted
+  every picture (kept as `library.json.bad`, no sweep over an empty library); media-list and music-status
+  run without the state lock; the now-playing poll ran only while the shelf was not idle (history stopped
+  after 20 s); playlists in other encodings or with backslashes; remove-from-playlist with an unreachable
+  song wiped the other unreachable lines; empty playlists were invisible; the SteamGridDB host check could be
+  fooled with `#`; percent-decoding could panic on multibyte input; the music history is written atomically;
+  a video stops the background music; Copy games / Sync could only be switched on once per run; wrong
+  upload codes cost 2 s; psx/psp on the console are scanned when their cores are there.
+- Known and left: ROM files over 256 MB are skipped on purpose (the player reads the whole file; a 512 MB
+  NDS cart on the card is dropped silently); the Wi-Fi driver logs "firmware failed to leave lps state"
+  hundreds of times per boot (rtw88, harmless so far); 54 titles have no art by name.
