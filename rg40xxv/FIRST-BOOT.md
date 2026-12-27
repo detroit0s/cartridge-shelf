@@ -218,3 +218,9 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   `MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=4194304` in both units:
   117 MB (peak 259 MB while the models load), the console from 643 MB used to 330 MB. The shelf logs
   its frame times every 10 s ("frames: …"), and the backend's art downloads pause while a game runs.
+- **The screen in a browser (27 Dec)**: `http://cartridge.local:47902/` (or the console's address) shows
+  the console's screen a few times a second on any device on the Wi-Fi: `native/src/screen.rs` runs
+  `grim` (wlr-screencopy under cage; Debian's grim has no JPEG, so raw P6 encoded here at quality 70),
+  one capture per 150 ms shared by every viewer; a capture is about 230 ms on the Pro, so 3–4 frames a
+  second. Always on, LAN only. The kernel has a USB device controller (musb, dual role) with configfs
+  NCM, ECM and RNDIS: a network link over the USB cable is possible, not set up yet.

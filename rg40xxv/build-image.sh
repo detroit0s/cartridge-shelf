@@ -45,7 +45,7 @@ echo "kernel $KVER"; test -n "$KVER"
 # ---- 2. our Debian root filesystem
 PKGS=(systemd udev dbus kmod libpam-systemd sudo procps iproute2 less nano curl ca-certificates
       iwd systemd-resolved systemd-timesyncd bluez avahi-daemon openssh-server zram-tools
-      cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux
+      cloud-guest-utils e2fsprogs dosfstools exfatprogs util-linux grim
       cage cog libgl1-mesa-dri libegl-mesa0 libgles2 libgbm1 fonts-dejavu-core libsdl2-2.0-0
       pipewire pipewire-alsa wireplumber alsa-utils plymouth libspa-0.2-bluetooth unzip poppler-utils mpv
       libretro-snes9x libretro-genesisplusgx libretro-beetle-vb libretro-beetle-wswan)   # emulator cores Debian ships

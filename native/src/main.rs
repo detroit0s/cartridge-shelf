@@ -32,6 +32,7 @@ mod pad;
 mod wifi;
 mod bt;
 mod upload;
+mod screen;
 mod ports;
 mod led;
 mod cheatdb;
@@ -3263,6 +3264,7 @@ fn window_icon() -> Option<Icon> {
 
 fn main() {
     pad::start();
+    if console() && sim().is_none() { screen::start(); }   // the screen in a browser on the network
     #[cfg(target_os = "linux")]
     if sim().is_none() { hw::start(|| EMU_RUNNING.load(Ordering::SeqCst)); }
     // `--root <dir>`: where app/ and data/ are (the Android app passes its own files folder)

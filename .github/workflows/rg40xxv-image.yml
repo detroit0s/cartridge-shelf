@@ -72,6 +72,12 @@ jobs:
           cargo build --release --target aarch64-unknown-linux-gnu
           file target/aarch64-unknown-linux-gnu/release/cartridge-shelf
 
+      # the backend alone, early: copied onto a console over SSH to try a change without a card image
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-backend-arm64
+          path: native/target/aarch64-unknown-linux-gnu/release/cartridge-shelf
+
       - name: Native player and the speed tool (arm64)
         working-directory: rg40xxv/player
         env:
