@@ -205,13 +205,19 @@ mod capture {
     }
 
     fn session() -> Result<(), String> {
-        if std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".into());
-            if std::env::var_os("XDG_RUNTIME_DIR").is_none() { std::env::set_var("XDG_RUNTIME_DIR", &run); }
-            let sock = std::fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()).ok_or("no compositor socket")?;
-            std::env::set_var("WAYLAND_DISPLAY", sock);
-        }
-        let conn = Connection::connect_to_env().map_err(|e| format!("connect: {e}"))?;
+        // the kiosk's compositor socket, found in the runtime folder (the backend is started with no
+        // WAYLAND_DISPLAY of its own)
+        let run = std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/run/user/1000".into());
+        let sock = match std::env::var("WAYLAND_DISPLAY") {
+            Ok(s) if s.starts_with('/') => std::path::PathBuf::from(s),
+            Ok(s) => std::path::Path::new(&run).join(s),
+            Err(_) => {
+                let name = std::fs::read_dir(&run).ok().and_then(|d| d.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.starts_with("wayland-") && !n.ends_with(".lock")).min()).ok_or("no compositor socket")?;
+                std::path::Path::new(&run).join(name)
+            }
+        };
+        let stream = std::os::unix::net::UnixStream::connect(&sock).map_err(|e| format!("connect {}: {e}", sock.display()))?;
+        let conn = Connection::from_socket(stream).map_err(|e| format!("connect: {e}"))?;
         let mut queue = conn.new_event_queue::<State>();
         let qh = queue.handle();
         let _registry = conn.display().get_registry(&qh, ());
