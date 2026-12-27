@@ -260,6 +260,12 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   `books-info` run outside the state lock. The shelf keeps pages n-1..n+2 as textures, fetches by URL
   (this page first, two at a time), turns at once and shows the previous page dimmed with dots until
   the new one is ready. Old `<n>.png` files in the cache folders are simply left; the `.jpg` is remade.
+- **Swapping a binary without the card (27 Dec)**: scp it to the console, then `systemctl restart
+  cartridge-shelf`, never `stop` + `start`: cartridge-kiosk (cage + the shelf UI) is `PartOf` the
+  backend service, so a stop takes the screen down and a start does not bring it back (black screen;
+  `systemctl start cartridge-kiosk` fixes it). A restart propagates to both. The running binary cannot
+  be overwritten ("Text file busy"): copy it to a new name and `mv` it over, or restart in between.
+
 ## Updating over Wi-Fi, card left in (2026-12-27)
 
 `scp` the bundle's SYSTEM, SYSTEM.md5 and VERSION to `/storage/cartridge-update/` on the console
