@@ -11,6 +11,11 @@ ureq = "2"
 uuid = { version = "1.29.3", features = ["v4"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
+# the console's screen for a browser (screen.rs): a wlr-screencopy client of the kiosk's compositor
+[target.'cfg(target_os = "linux")'.dependencies]
+wayland-client = { version = "0.31", features = ["dlopen"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
 # the desktop app (window, file dialogs, Steam, embedded emulators) is Windows-only;
 # on Linux (the Raspberry Pi console) the same backend runs headless and Chromium shows the UI
 [target.'cfg(windows)'.dependencies]

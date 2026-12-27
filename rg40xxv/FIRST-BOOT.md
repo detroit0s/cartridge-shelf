@@ -219,8 +219,9 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   117 MB (peak 259 MB while the models load), the console from 643 MB used to 330 MB. The shelf logs
   its frame times every 10 s ("frames: …"), and the backend's art downloads pause while a game runs.
 - **The screen in a browser (27 Dec)**: `http://cartridge.local:47902/` (or the console's address) shows
-  the console's screen a few times a second on any device on the Wi-Fi: `native/src/screen.rs` runs
-  `grim` (wlr-screencopy under cage; Debian's grim has no JPEG, so raw P6 encoded here at quality 70),
-  one capture per 150 ms shared by every viewer; a capture is about 230 ms on the Pro, so 3–4 frames a
-  second. Always on, LAN only. The kernel has a USB device controller (musb, dual role) with configfs
-  NCM, ECM and RNDIS: a network link over the USB cable is possible, not set up yet.
+  the console's screen live on any device on the Wi-Fi: `native/src/screen.rs` is a wlr-screencopy client
+  of cage itself (wayland-client, dlopen), a frame being a copy into shared memory and a JPEG, about ten a
+  second on the Pro, served as one MJPEG stream to every viewer (/stream.mjpg; /shot.jpg for one picture).
+  Captures run only while someone watches. Always on, LAN only. The first version ran grim per picture:
+  230 ms each, 3 to 4 a second, half a second behind. The kernel has a USB device controller (musb, dual
+  role) with configfs NCM, ECM and RNDIS: a network link over the USB cable is possible, not set up yet.
