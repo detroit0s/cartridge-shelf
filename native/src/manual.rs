@@ -222,8 +222,9 @@ pub fn page_file(file: &Path, cache_dir: &Path, n: usize, lines: usize, cols: us
     let dir = cache_dir.join("pages").join(&hash);
     let entries = picture_pages(file, &dir, &ext)?;
     let n = n.min(entries.len() - 1);
-    let image = picture_page(file, &dir, &entries[n], n)?;
-    Ok(json!({ "pictures": true, "pages": entries.len(), "page": n, "image": format!("pages/{hash}/{image}"), "file": name }))
+    render_page(file, &dir, &entries, n)?;
+    prefetch(file, &dir, &entries, n);
+    Ok(json!({ "pictures": true, "pages": entries.len(), "page": n, "book": hash, "image": format!("pages/{hash}/{n}.jpg"), "file": name }))
 }
 
 // ---------------------------------------------------------------- picture books
@@ -303,7 +304,10 @@ fn normalize(p: &str) -> String {
 /// The pages of a picture book, worked out once and kept in <dir>/list.txt: zip members, or "pdf:<n>".
 fn picture_pages(file: &Path, dir: &Path, ext: &str) -> Result<Vec<String>, String> {
     let list = dir.join("list.txt");
-    if let Ok(t) = std::fs::read_to_string(&list) { let v: Vec<String> = t.lines().map(String::from).filter(|l| !l.is_empty()).collect(); if !v.is_empty() { return Ok(v); } }
+    if let Ok(t) = std::fs::read_to_string(&list) {
+        let v: Vec<String> = t.lines().map(String::from).filter(|l| !l.is_empty()).collect();
+        if !v.is_empty() { if !dir.join("source.txt").is_file() { let _ = std::fs::write(dir.join("source.txt"), file.to_string_lossy().as_bytes()); } return Ok(v); }
+    }
     let entries: Vec<String> = match ext {
         "cbz" | "zip" => { let mut v: Vec<String> = zip_list(file)?.into_iter().filter(|n| is_image(n)).collect(); v.sort_by_key(|n| natural(n)); v }
         "epub" => epub_images(file)?,
@@ -317,26 +321,81 @@ fn picture_pages(file: &Path, dir: &Path, ext: &str) -> Result<Vec<String>, Stri
     if entries.is_empty() { return Err("No pictures in this book".into()); }
     let _ = std::fs::create_dir_all(dir);
     let _ = std::fs::write(&list, entries.join("\n"));
+    let _ = std::fs::write(dir.join("source.txt"), file.to_string_lossy().as_bytes());   // for pages asked by URL alone
     Ok(entries)
 }
-/// Page `n` as a file in `dir` (made on first sight), by its name there.
-fn picture_page(file: &Path, dir: &Path, entry: &str, n: usize) -> Result<String, String> {
-    let _ = std::fs::create_dir_all(dir);
-    if let Some(p) = entry.strip_prefix("pdf:") {
-        let name = format!("{n}.jpg");
-        if !dir.join(&name).is_file() {
-            let st = std::process::Command::new("pdftoppm").args(["-f", p, "-l", p, "-singlefile", "-jpeg", "-r", "100", "-scale-to", "960"]).arg(file).arg(dir.join(n.to_string())).status().map_err(|_| "PDF books are read on the console".to_string())?;
-            if !st.success() || !dir.join(&name).is_file() { return Err("Could not draw that page".into()); }
+/// Pages are shown on a 640x480 panel, fit to the width at most: a scan of 1600x2400 is decoded and
+/// shrunk once here, to a JPEG of this size, so the shelf decodes a small file on every turn.
+const PAGE_W: u32 = 720;
+const PAGE_H: u32 = 1080;
+/// The pages being drawn right now (the API, the URL route and the read-ahead may ask for the same one).
+static BUSY: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+static AHEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Page `n` of a picture book as `<dir>/<n>.jpg`, made on first sight (a page another thread is
+/// making is waited for).
+fn render_page(file: &Path, dir: &Path, entries: &[String], n: usize) -> Result<(), String> {
+    let out = dir.join(format!("{n}.jpg"));
+    let Some(entry) = entries.get(n) else { return Err("No such page".into()) };
+    loop {
+        if out.is_file() { return Ok(()); }
+        {
+            let mut busy = BUSY.lock().unwrap();
+            if !busy.contains(&out) { busy.push(out.clone()); break; }
         }
-        return Ok(name);
+        std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    let ext = entry.rsplit('.').next().unwrap_or("jpg").to_lowercase();
-    let name = format!("{n}.{ext}");
-    if !dir.join(&name).is_file() {
-        let bytes = zip_member(file, entry)?;
-        std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
+    let _ = std::fs::create_dir_all(dir);
+    let res = draw_page(file, dir, entry, n, &out);
+    BUSY.lock().unwrap().retain(|p| p != &out);
+    res
+}
+fn draw_page(file: &Path, dir: &Path, entry: &str, n: usize, out: &Path) -> Result<(), String> {
+    if let Some(p) = entry.strip_prefix("pdf:") {
+        // pdftoppm names the file itself: <n>.jpg, already at the size wanted
+        let st = std::process::Command::new("pdftoppm").args(["-f", p, "-l", p, "-singlefile", "-jpeg", "-r", "100", "-scale-to", &PAGE_H.to_string()]).arg(file).arg(dir.join(n.to_string())).status().map_err(|_| "PDF books are read on the console".to_string())?;
+        if !st.success() || !out.is_file() { return Err("Could not draw that page".into()); }
+        return Ok(());
     }
-    Ok(name)
+    let bytes = zip_member(file, entry)?;
+    let shrunk = (|| {
+        let im = image::load_from_memory(&bytes).ok()?;
+        let im = if im.width() > PAGE_W || im.height() > PAGE_H { im.resize(PAGE_W, PAGE_H, image::imageops::FilterType::Triangle) } else { im };
+        let mut jpg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 86).encode_image(&im.to_rgb8()).ok()?;
+        Some(jpg)
+    })();
+    // a picture this build cannot decode (an animated gif, say) goes to the shelf as it is: it sniffs the format
+    let tmp = dir.join(format!("{n}.part"));
+    std::fs::write(&tmp, shrunk.as_deref().unwrap_or(&bytes)).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, out).map_err(|e| e.to_string())
+}
+/// The pages after `n` (and the one before) drawn in the background, one book at a time, so the
+/// next turn finds its file ready.
+fn prefetch(file: &Path, dir: &Path, entries: &[String], n: usize) {
+    use std::sync::atomic::Ordering;
+    let want: Vec<usize> = [n + 1, n + 2, n.wrapping_sub(1), n + 3].into_iter().filter(|&i| i < entries.len() && !dir.join(format!("{i}.jpg")).is_file()).collect();
+    if want.is_empty() || AHEAD.swap(true, Ordering::SeqCst) { return; }
+    let (file, dir, entries) = (file.to_path_buf(), dir.to_path_buf(), entries.to_vec());
+    std::thread::spawn(move || {
+        for i in want { let _ = render_page(&file, &dir, &entries, i); }
+        AHEAD.store(false, Ordering::SeqCst);
+    });
+}
+/// `pages/<hash>/<n>.jpg` asked by URL before the API made it (the shelf fetches the next pages ahead):
+/// drawn now from the book named in the cache folder.
+pub fn page_image(cache_dir: &Path, rel: &str) -> Option<PathBuf> {
+    let (hash, name) = rel.split_once('/')?;
+    if hash.is_empty() || !hash.chars().all(|c| c.is_ascii_hexdigit()) { return None; }   // the folder is named by a hash, nothing else
+    let dir = cache_dir.join("pages").join(hash);
+    let out = dir.join(name);
+    if out.is_file() { return Some(out); }
+    let n: usize = name.strip_suffix(".jpg")?.parse().ok()?;
+    let file = PathBuf::from(std::fs::read_to_string(dir.join("source.txt")).ok()?.trim());
+    let entries: Vec<String> = std::fs::read_to_string(dir.join("list.txt")).ok()?.lines().map(String::from).filter(|l| !l.is_empty()).collect();
+    render_page(&file, &dir, &entries, n).ok()?;
+    prefetch(&file, &dir, &entries, n);
+    Some(out)
 }
 
 // ---------------------------------------------------------------- what a book says about itself

@@ -2407,41 +2407,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
             Ok(json!({ "file": format!("media/{}", hex_enc(&p.to_string_lossy())) }))
         }
-        "read" => {
-            // page: the one asked, else the one the book was left at (data/bookmarks.json); lines and
-            // cols: the reader's page size (the Books app's full screen asks for more than a menu panel)
-            let p = PathBuf::from(s(body, "path"));
-            if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
-            let marks_file = st.paths.data.join("bookmarks.json");
-            let mut marks: Value = fs::read_to_string(&marks_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
-            let key = p.to_string_lossy().to_string();
-            let kept = marks[&key]["page"].as_u64().or_else(|| marks[&key].as_u64()).unwrap_or(0) as usize;
-            let (lines, cols) = (body.get("lines").and_then(|v| v.as_u64()).unwrap_or(10) as usize, body.get("cols").and_then(|v| v.as_u64()).unwrap_or(52) as usize);
-            // frac: a place in the book as a fraction, for a page size that just changed
-            let n = match (body.get("page").and_then(|v| v.as_u64()), body.get("frac").and_then(|v| v.as_f64())) {
-                (Some(n), _) => n as usize,
-                (None, Some(f)) => { let probe = manual::page_file(&p, &st.paths.data.join("manuals"), 0, lines, cols)?; let pages = probe["pages"].as_u64().unwrap_or(1).max(1) as f64; (f.clamp(0.0, 1.0) * (pages - 1.0)).round() as usize }
-                _ => kept,
-            };
-            let out = manual::page_file(&p, &st.paths.data.join("manuals"), n, lines, cols)?;
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            marks[key] = json!({ "page": out["page"], "pages": out["pages"], "when": now });
-            write_json(&marks_file, &marks);
-            Ok(out)
-        }
-        "books-info" => {
-            // title, author and where each book was left, for the Books app's list
-            let marks: Value = fs::read_to_string(st.paths.data.join("bookmarks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
-            let mut out = vec![];
-            for p in body["paths"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
-                let pb = PathBuf::from(p);
-                if !media_allowed(&pb) { continue; }
-                let (title, author) = manual::info(&pb);
-                let m = &marks[p];
-                out.push(json!({ "path": p, "title": title, "author": author, "page": m["page"], "pages": m["pages"], "when": m["when"] }));
-            }
-            Ok(json!({ "books": out }))
-        }
+        "read" | "books-info" => api_books(&st.paths, name, body),
         // the file manager: the games cards (and ~/roms), folders first; moves within a card, deletes files and empty folders
         "files-list" => {
             let path = s(body, "path");
@@ -2802,6 +2768,49 @@ fn auto_art(state: Arc<Mutex<State>>) {
 }
 
 /// Listing the media (tags of every song) and polling the music player are slow: they run without the
+/// The Books app: a page of a book and the list of books, outside the state lock (drawing a page of a
+/// scanned manga takes a second; the shelf keeps polling meanwhile).
+fn api_books(paths: &Paths, name: &str, body: &Value) -> Res<Value> {
+    match name {
+        "read" => {
+            // page: the one asked, else the one the book was left at (data/bookmarks.json); lines and
+            // cols: the reader's page size (the Books app's full screen asks for more than a menu panel)
+            let p = PathBuf::from(s(body, "path"));
+            if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
+            let marks_file = paths.data.join("bookmarks.json");
+            let mut marks: Value = fs::read_to_string(&marks_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+            let key = p.to_string_lossy().to_string();
+            let kept = marks[&key]["page"].as_u64().or_else(|| marks[&key].as_u64()).unwrap_or(0) as usize;
+            let (lines, cols) = (body.get("lines").and_then(|v| v.as_u64()).unwrap_or(10) as usize, body.get("cols").and_then(|v| v.as_u64()).unwrap_or(52) as usize);
+            // frac: a place in the book as a fraction, for a page size that just changed
+            let n = match (body.get("page").and_then(|v| v.as_u64()), body.get("frac").and_then(|v| v.as_f64())) {
+                (Some(n), _) => n as usize,
+                (None, Some(f)) => { let probe = manual::page_file(&p, &paths.data.join("manuals"), 0, lines, cols)?; let pages = probe["pages"].as_u64().unwrap_or(1).max(1) as f64; (f.clamp(0.0, 1.0) * (pages - 1.0)).round() as usize }
+                _ => kept,
+            };
+            let out = manual::page_file(&p, &paths.data.join("manuals"), n, lines, cols)?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            marks[key] = json!({ "page": out["page"], "pages": out["pages"], "when": now });
+            write_json(&marks_file, &marks);
+            Ok(out)
+        }
+        "books-info" => {
+            // title, author and where each book was left, for the Books app's list
+            let marks: Value = fs::read_to_string(paths.data.join("bookmarks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+            let mut out = vec![];
+            for p in body["paths"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+                let pb = PathBuf::from(p);
+                if !media_allowed(&pb) { continue; }
+                let (title, author) = manual::info(&pb);
+                let m = &marks[p];
+                out.push(json!({ "path": p, "title": title, "author": author, "page": m["page"], "pages": m["pages"], "when": m["when"] }));
+            }
+            Ok(json!({ "books": out }))
+        }
+        _ => Err("unknown call".into()),
+    }
+}
+
 /// state lock (serve() calls this before locking; api() does too, for the simulator).
 fn api_media(paths: &Paths, name: &str, body: &Value) -> Res<Value> {
     match name {
@@ -3132,9 +3141,9 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
             return;
         }
-        if name == "media-list" || name == "music-status" {
+        if name == "media-list" || name == "music-status" || name == "read" || name == "books-info" {
             let paths = state.lock().unwrap().paths.clone();
-            let (code, out) = match api_media(&paths, name, &body) { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            let (code, out) = match (if name == "read" || name == "books-info" { api_books(&paths, name, &body) } else { api_media(&paths, name, &body) }) { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
             respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
             return;
         }
@@ -3297,7 +3306,8 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
     } else if let Some(rest) = path.strip_prefix("/covers/") {
         // (pages/<book>/<n>.jpg: a picture book's pages, kept beside the manuals' text)
         let target = match rest.strip_prefix("pages/") {
-            Some(r) => { let data = state.lock().unwrap().paths.data.clone(); safe_join(&data.join("manuals").join("pages"), r) }
+            // a page not made yet (the shelf reads ahead by URL) is drawn now
+            Some(r) => { let data = state.lock().unwrap().paths.data.clone(); safe_join(&data.join("manuals").join("pages"), r).or_else(|| manual::page_image(&data.join("manuals"), r)) }
             None => safe_join(&covers_dir, rest),
         };
         match target.and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {

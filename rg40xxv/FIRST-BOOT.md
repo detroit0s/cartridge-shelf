@@ -250,7 +250,16 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   between the dark page and paper. Picture books: X toggles whole page / fit width (Up/Down scroll),
   Y toggles right-to-left for manga (Left turns the page forward). All three remembered in settings
   (`bookFont`, `bookPaper`, `bookRtl`).
-
+- **Comic pages, fluid (27 Dec)**: a page used to be pulled from the archive at full size on every turn,
+  decoded and shrunk on one A53 core by the shelf, with the old page already gone from the screen and
+  nothing fetched ahead. Now the backend draws each page once into `data/manuals/pages/<hash>/<n>.jpg`
+  at most 720x1080 (JPEG 86; PDFs via `pdftoppm -scale-to 1080`), and after each page it draws the next
+  two, the one before and the one after that on a thread. `read` answers `{pictures, pages, page, book:
+  <hash>, image}`; a page that does not exist yet can also be asked by URL alone
+  (`/covers/pages/<hash>/<n>.jpg` draws it from `source.txt` + `list.txt` in that folder). `read` and
+  `books-info` run outside the state lock. The shelf keeps pages n-1..n+2 as textures, fetches by URL
+  (this page first, two at a time), turns at once and shows the previous page dimmed with dots until
+  the new one is ready. Old `<n>.png` files in the cache folders are simply left; the `.jpg` is remade.
 ## Updating over Wi-Fi, card left in (2026-12-27)
 
 `scp` the bundle's SYSTEM, SYSTEM.md5 and VERSION to `/storage/cartridge-update/` on the console

@@ -471,22 +471,21 @@ impl App {
             }
             Then::BookPage(path) => {
                 let base = self.backend.base.clone();
-                let mut dead = vec![];
                 if let Some(b) = &mut self.books {
                     if let Some(o) = &mut b.open {
                         if o.path == path {
-                            o.page = v["page"].as_u64().unwrap_or(0) as usize;
                             o.pages = v["pages"].as_u64().unwrap_or(1).max(1) as usize;
+                            // a picture book turns its own pages (the call only keeps the bookmark); text, and the
+                            // first page of any book, come from here
+                            if o.loading { o.page = v["page"].as_u64().unwrap_or(0) as usize; }
                             o.loading = false;
-                            if let Some((_, Thumb::Ready(t))) = o.image.take() { dead.push(t); }
                             match v["image"].as_str() {
-                                Some(img) => { o.text = String::new(); o.image = Some((format!("{base}/covers/{img}"), Thumb::Pending)); }
+                                Some(_) => { o.text = String::new(); o.pictures = true; if o.book_url.is_empty() { o.book_url = format!("{base}/covers/pages/{}/", v["book"].as_str().unwrap_or("")); } }
                                 None => { o.text = v["text"].as_str().unwrap_or("").to_string(); }
                             }
                         }
                     }
                 }
-                self.dead_tex.extend(dead);
             }
             Then::Files(path, sel) => { self.files = v; self.menu = Some(self.files_menu(&path, sel)); }
             Then::FileDests(path) => { self.menu = Some(self.file_move_menu(&path, &v)); }
@@ -612,13 +611,14 @@ impl App {
                 let _ = (lines, cols);
                 match &mut bk.open {
                     Some(o) => {
-                        let pictures = o.image.is_some();
+                        let pictures = o.pictures;
                         // pages run right to left in a manga, when asked
                         let (prev, next) = if pictures && bk.rtl { (Btn::Right, Btn::Left) } else { (Btn::Left, Btn::Right) };
                         let (prev2, next2) = if pictures && bk.rtl { (Btn::R1, Btn::L1) } else { (Btn::L1, Btn::R1) };
                         let turn = |o: &mut Open, d: i64| -> (Op, &'static str) {
                             let n = o.page as i64 + d;
-                            if n < 0 || n >= o.pages as i64 || o.loading { (Op::Nothing, "bump") } else { o.loading = true; (Op::Page(o.path.clone(), n as usize), "move") }
+                            // a picture book turns at once (the page is fetched by URL and may be there already); text waits for its page
+                            if n < 0 || n >= o.pages as i64 || (o.loading && !o.pictures) { (Op::Nothing, "bump") } else { if o.pictures { o.page = n as usize; } else { o.loading = true; } (Op::Page(o.path.clone(), n as usize), "move") }
                         };
                         if b == prev || b == prev2 { let r = turn(o, -1); bk.scroll = 0.0; r }
                         else if b == next || b == next2 || b == Btn::Confirm { let r = turn(o, 1); bk.scroll = 0.0; r }
@@ -1053,7 +1053,7 @@ impl App {
                 let Some(b) = &mut self.books else { return };
                 let Some(it) = b.items.get(i) else { return };
                 let (path, name) = (it.path.clone(), if it.title.is_empty() { it.name.clone() } else { it.title.clone() });
-                b.open = Some(Open { path: path.clone(), name, page: 0, pages: 1, text: String::new(), image: None, loading: true });
+                b.open = Some(Open::new(&path, &name));
                 b.scroll = 0.0;
                 let (_, lines, cols) = ui::book_page_size(b.font);
                 self.call("read", json!({ "path": path, "lines": lines, "cols": cols }), Then::BookPage(path), None);

@@ -411,7 +411,16 @@ impl Music {
 pub struct BookItem { pub path: String, pub name: String, pub dir: String, pub size: u64, pub title: String, pub author: String, pub page: usize, pub pages: usize, pub when: u64, pub cover_url: String }
 pub struct Books { pub items: Vec<BookItem>, pub thumbs: Vec<Thumb>, pub sel: usize, pub loading: bool, pub open: Option<Open>,
     pub font: u8, pub paper: bool, pub rtl: bool, pub fit_width: bool, pub scroll: f32 }
-pub struct Open { pub path: String, pub name: String, pub page: usize, pub pages: usize, pub text: String, pub image: Option<(String, Thumb)>, pub loading: bool }
+/// The book open: a page of text, or (`pictures`) pages fetched by URL from `book_url` and kept as
+/// textures for the page shown and its neighbours, so a turn shows a page that is already there.
+pub struct Open { pub path: String, pub name: String, pub page: usize, pub pages: usize, pub text: String,
+    pub pictures: bool, pub book_url: String, pub cache: Vec<(usize, Thumb)>, pub shown: Option<usize>, pub loading: bool }
+impl Open {
+    pub fn new(path: &str, name: &str) -> Open { Open { path: path.to_string(), name: name.to_string(), page: 0, pages: 1, text: String::new(), pictures: false, book_url: String::new(), cache: vec![], shown: None, loading: true } }
+    pub fn page_url(&self, n: usize) -> String { format!("{}{n}.jpg", self.book_url) }
+    /// Page `i` where it is already a texture.
+    pub fn ready(&self, i: usize) -> Option<&crate::render::Texture> { self.cache.iter().find_map(|(k, t)| match t { Thumb::Ready(tex) if *k == i => Some(tex), _ => None }) }
+}
 pub const BOOK_COLS: usize = 4;
 /// The three text sizes, and the page they give on the 640x480 panel: lines of about that many characters.
 pub fn book_page_size(font: u8) -> (u32, u32, u32) {
@@ -433,7 +442,7 @@ impl Books {
     }
     pub fn take_open_texture(&mut self) -> Vec<crate::render::Texture> {
         let mut out = vec![];
-        if let Some(o) = &mut self.open { if let Some((_, t)) = &mut o.image { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } } }
+        if let Some(o) = &mut self.open { for (_, t) in o.cache.drain(..) { if let Thumb::Ready(tex) = t { out.push(tex); } } }
         out
     }
 }
@@ -447,7 +456,7 @@ pub fn fetch_page(url: String) -> std::sync::mpsc::Receiver<Option<(u32, u32, Ve
             let res = agent.get(&url).call().ok()?;
             let mut b = Vec::new(); std::io::Read::read_to_end(&mut res.into_reader(), &mut b).ok()?;
             let im = image::load_from_memory(&b).ok()?;
-            let im = if im.width() > 1024 || im.height() > 1024 { im.resize(1024, 1024, image::imageops::FilterType::Triangle) } else { im };
+            let im = if im.width() > 1280 || im.height() > 1280 { im.resize(1280, 1280, image::imageops::FilterType::Triangle) } else { im };
             let im = im.to_rgba8();
             Some((im.width(), im.height(), im.into_raw()))
         })();
@@ -548,38 +557,63 @@ impl Ui {
     fn draw_book_page(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
         let (sw, sh) = (self.w, self.h);
         let Some(o) = &mut b.open else { return };
-        // a picture page on black
-        if let Some((url, t)) = &mut o.image {
+        // a picture page on black: the page shown stays up until the next one is ready
+        if o.pictures {
             self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 1.0]);
-            let next = match t {
-                Thumb::Pending => Some(Thumb::Loading(fetch_page(url.clone()))),
-                Thumb::Loading(rx) => match rx.try_recv() {
-                    Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
-                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
-                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                },
-                _ => None,
-            };
-            if let Some(n) = next { *t = n; }
-            let f = &mut fonts.term;
-            match t {
-                Thumb::Ready(tex) => {
-                    if b.fit_width {
-                        // the width filled, the rest scrolled with up and down
-                        let k = sw / tex.w as f32;
-                        let h = tex.h as f32 * k;
-                        let max = (h - sh).max(0.0);
-                        b.scroll = b.scroll.clamp(0.0, max);
-                        self.image(r, tex, 0.0, -b.scroll, sw, h);
-                        if max > 0.0 { self.rect(r, sw - 4.0, 0.0, 3.0, sh, [1.0, 1.0, 1.0, 0.12]); self.rect(r, sw - 4.0, (b.scroll / max) * (sh - sh * (sh / h)), 3.0, sh * (sh / h), rgba(ACCENT, 0.7)); }
-                    } else {
-                        let k = (sw / tex.w as f32).min(sh / tex.h as f32);
-                        let (w, h) = (tex.w as f32 * k, tex.h as f32 * k);
-                        self.image(r, tex, (sw - w) / 2.0, (sh - h) / 2.0, w, h);
+            let n = o.page;
+            // pages far from this one are let go
+            let mut i = 0;
+            while i < o.cache.len() {
+                let k = o.cache[i].0;
+                if k + 1 < n || k > n + 2 { if let (_, Thumb::Ready(tex)) = o.cache.remove(i) { tex.delete(&r.g); } } else { i += 1; }
+            }
+            // the ones on their way
+            for (_, t) in o.cache.iter_mut() {
+                if let Thumb::Loading(rx) = t {
+                    match rx.try_recv() {
+                        Ok(Some((w, h, px))) => *t = Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false)),
+                        Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => *t = Thumb::Failed,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => {}
                     }
                 }
-                Thumb::Failed => { let t = crate::lang::tr("This page could not be shown"); let w = f.width(&t, 20); f.draw(r, &self.proj, &t, (sw - w) / 2.0, sh / 2.0 - 10.0, 20, rgba(DIM, 1.0)); }
-                _ => { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); let w = f.width(&dots, 24); f.draw(r, &self.proj, &dots, (sw - w) / 2.0, sh / 2.0 - 12.0, 24, rgba(DIM, 1.0)); }
+            }
+            // this page first, then the next, the one before, the one after that: a few at a time
+            let mut slots = 2usize.saturating_sub(o.cache.iter().filter(|(_, t)| matches!(t, Thumb::Loading(_))).count());
+            for want in [n, n + 1, n.wrapping_sub(1), n + 2] {
+                if want >= o.pages || o.cache.iter().any(|(i, _)| *i == want) { continue; }
+                if want != n && slots == 0 { continue; }
+                let url = o.page_url(want);
+                o.cache.push((want, Thumb::Loading(fetch_page(url))));
+                slots = slots.saturating_sub(1);
+            }
+            let failed = o.cache.iter().any(|(k, t)| *k == n && matches!(t, Thumb::Failed));
+            let stale = o.ready(n).is_none();
+            if !stale { o.shown = Some(n); }
+            let tex = if stale { o.shown.and_then(|s| o.ready(s)) } else { o.ready(n) };
+            let f = &mut fonts.term;
+            if let Some(tex) = tex {
+                if b.fit_width {
+                    // the width filled, the rest scrolled with up and down
+                    let k = sw / tex.w as f32;
+                    let h = tex.h as f32 * k;
+                    let max = (h - sh).max(0.0);
+                    b.scroll = b.scroll.clamp(0.0, max);
+                    self.image(r, tex, 0.0, -b.scroll, sw, h);
+                    if max > 0.0 { self.rect(r, sw - 4.0, 0.0, 3.0, sh, [1.0, 1.0, 1.0, 0.12]); self.rect(r, sw - 4.0, (b.scroll / max) * (sh - sh * (sh / h)), 3.0, sh * (sh / h), rgba(ACCENT, 0.7)); }
+                } else {
+                    let k = (sw / tex.w as f32).min(sh / tex.h as f32);
+                    let (w, h) = (tex.w as f32 * k, tex.h as f32 * k);
+                    self.image(r, tex, (sw - w) / 2.0, (sh - h) / 2.0, w, h);
+                }
+                if stale { self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 0.35]); }
+            } else if failed {
+                let t = crate::lang::tr("This page could not be shown"); let w = f.width(&t, 20); f.draw(r, &self.proj, &t, (sw - w) / 2.0, sh / 2.0 - 10.0, 20, rgba(DIM, 1.0));
+            }
+            if stale && !failed {
+                // a small sign that the page asked for is on its way
+                let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); let w = f.width(&dots, 24);
+                self.rect(r, (sw - 44.0) / 2.0, sh / 2.0 - 22.0, 44.0, 36.0, [0.0, 0.0, 0.0, 0.55]);
+                f.draw(r, &self.proj, &dots, (sw - w) / 2.0, sh / 2.0 - 12.0, 24, rgba(INK, 1.0));
             }
             let cap = format!("{} / {}{}", o.page + 1, o.pages, if b.rtl { " ◀" } else { "" });
             let cw = f.width(&cap, 14);
