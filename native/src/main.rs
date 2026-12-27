@@ -1038,7 +1038,7 @@ const MEDIA_KINDS: &[(&str, &[&str], &[&str])] = &[
     ("playlists", &["music", "musique", "muziek", "musik", "música", "audio"], &["m3u", "m3u8"]),
     ("video", &["videos", "video", "movies", "films", "vidéos"], &["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ts"]),
     ("pictures", &["pictures", "photos", "images", "afbeeldingen", "bilder", "fotos"], &["png", "jpg", "jpeg", "gif", "bmp", "webp"]),
-    ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf"]),
+    ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf", "epub"]),
 ];
 fn media_roots() -> Vec<PathBuf> { let mut v = usb_drives(); if let Some(r) = console_roms() { v.push(r); } v }
 /// Where the ports go: the games card's `ports` folder while a card is in (PortMaster is made for FAT

@@ -228,3 +228,7 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
 - **MENU > Screen on the PC (27 Dec)**: the live view page has a switch on the shelf: off by default,
   remembered across restarts (`screenView` in the library's settings), the page answering 403 while
   off; the menu shows the address while on. Backend: `screen-status`, `screen-set`.
+- **EPUB books (27 Dec)**: the Books app reads .epub too: the package file's spine gives the order,
+  the XHTML chapters become plain lines (block tags as breaks, entities decoded; `native/src/manual.rs`,
+  through unzip), kept once in data/manuals like a PDF's text, paged like a .txt. The upload page takes
+  txt, pdf and epub into the books folder.

@@ -79,11 +79,11 @@ fn handle(mut req: tiny_http::Request, dir: &Path, kick: &dyn Fn()) {
     let clean: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().to_string();
     if clean.is_empty() || clean.starts_with('.') { reply(req, 400, "bad file name", "text/plain"); return; }
     let ext = Path::new(&clean).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let allowed = ["nes", "fds", "unf", "unif", "sfc", "smc", "fig", "swc", "gb", "gbc", "gba", "md", "gen", "smd", "68k", "n64", "z64", "v64", "nds", "3ds", "cia", "gcm", "gcz", "wbfs", "wad", "zip", "7z", "sh", "png", "jpg"];
+    let allowed = ["nes", "fds", "unf", "unif", "sfc", "smc", "fig", "swc", "gb", "gbc", "gba", "md", "gen", "smd", "68k", "n64", "z64", "v64", "nds", "3ds", "cia", "gcm", "gcz", "wbfs", "wad", "zip", "7z", "sh", "png", "jpg", "txt", "pdf", "epub"];
     if !allowed.contains(&ext.as_str()) { reply(req, 400, "not a game file", "text/plain"); return; }
     let mut body = Vec::new();
     if req.as_reader().take(1 << 30).read_to_end(&mut body).is_err() || body.is_empty() { reply(req, 400, "empty upload", "text/plain"); return; }
-    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", "glb" => "models", e => e });
+    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", "glb" => "models", "txt" | "pdf" | "epub" => "books", e => e });
     let _ = std::fs::create_dir_all(&folder);
     let target = folder.join(&clean);
     match std::fs::write(&target, &body) {

@@ -1136,7 +1136,7 @@ impl App {
             noted("Music", "mp3, flac, ogg…", Act::Music),
             noted("Videos", "mp4, mkv, avi…", Act::MediaList("video", 0)),
             noted("Pictures", "jpg, png…", Act::MediaList("pictures", 0)),
-            noted("Books", "txt, pdf", Act::MediaList("books", 0)),
+            noted("Books", "txt, pdf, epub", Act::MediaList("books", 0)),
             item("Back", Act::Close),
         ];
         Menu::new("MEDIA", items).text("Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.").cancel(Act::Close)
