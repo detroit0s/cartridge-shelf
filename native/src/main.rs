@@ -1038,7 +1038,7 @@ const MEDIA_KINDS: &[(&str, &[&str], &[&str])] = &[
     ("playlists", &["music", "musique", "muziek", "musik", "música", "audio"], &["m3u", "m3u8"]),
     ("video", &["videos", "video", "movies", "films", "vidéos"], &["mp4", "mkv", "avi", "mov", "webm", "m4v", "mpg", "mpeg", "wmv", "ts"]),
     ("pictures", &["pictures", "photos", "images", "afbeeldingen", "bilder", "fotos"], &["png", "jpg", "jpeg", "gif", "bmp", "webp"]),
-    ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf", "epub"]),
+    ("books", &["books", "ebooks", "docs", "documents", "livres", "boeken", "bücher", "libros"], &["txt", "pdf", "epub", "cbz"]),
 ];
 fn media_roots() -> Vec<PathBuf> { let mut v = usb_drives(); if let Some(r) = console_roms() { v.push(r); } v }
 /// Where the ports go: the games card's `ports` folder while a card is in (PortMaster is made for FAT
@@ -2408,10 +2408,18 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(json!({ "file": format!("media/{}", hex_enc(&p.to_string_lossy())) }))
         }
         "read" => {
+            // page: the one asked, else the one the book was left at (data/bookmarks.json); lines and
+            // cols: the reader's page size (the Books app's full screen asks for more than a menu panel)
             let p = PathBuf::from(s(body, "path"));
             if !media_allowed(&p) { return Err("That file is not in a media folder of the games card.".into()); }
-            let n = body.get("page").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-            manual::page_file(&p, &st.paths.data.join("manuals"), n)
+            let marks_file = st.paths.data.join("bookmarks.json");
+            let mut marks: Value = fs::read_to_string(&marks_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+            let key = p.to_string_lossy().to_string();
+            let n = match body.get("page").and_then(|v| v.as_u64()) { Some(n) => n as usize, None => marks[&key].as_u64().unwrap_or(0) as usize };
+            let (lines, cols) = (body.get("lines").and_then(|v| v.as_u64()).unwrap_or(10) as usize, body.get("cols").and_then(|v| v.as_u64()).unwrap_or(52) as usize);
+            let out = manual::page_file(&p, &st.paths.data.join("manuals"), n, lines, cols)?;
+            if marks[&key].as_u64() != out["page"].as_u64() { marks[key] = out["page"].clone(); write_json(&marks_file, &marks); }
+            Ok(out)
         }
         // the file manager: the games cards (and ~/roms), folders first; moves within a card, deletes files and empty folders
         "files-list" => {
@@ -3253,7 +3261,12 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             Err(_) => respond(req, 502, "text/plain", b"no image".to_vec(), "no-store"),
         }
     } else if let Some(rest) = path.strip_prefix("/covers/") {
-        match safe_join(&covers_dir, rest).and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
+        // (pages/<book>/<n>.jpg: a picture book's pages, kept beside the manuals' text)
+        let target = match rest.strip_prefix("pages/") {
+            Some(r) => { let data = state.lock().unwrap().paths.data.clone(); safe_join(&data.join("manuals").join("pages"), r) }
+            None => safe_join(&covers_dir, rest),
+        };
+        match target.and_then(|p| fs::read(&p).ok().map(|b| (b, p))) {
             Some((b, p)) => respond(req, 200, mime(&p), b, "max-age=31536000, immutable"),
             None => respond(req, 404, "text/plain", b"not found".to_vec(), "no-store"),
         }

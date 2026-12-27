@@ -29,14 +29,14 @@ use scene::Scene;
 use serde_json::{json, Value};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use ui::{item, noted, Act, ArtItem, Fonts, Gallery, Item, Keyboard, Menu, Music, Song, Toast, Ui, ACCENT, DIM, INK};
+use ui::{item, noted, Act, ArtItem, Books, Fonts, Gallery, Item, Keyboard, Menu, Music, Open, Song, Thumb, Toast, Ui, ACCENT, DIM, INK};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, ScreenStatus(bool), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, ScreenStatus(bool), Books, BookPage(String), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -46,7 +46,7 @@ fn apps() -> Vec<Game> {
 fn app_act(g: &Game) -> Option<Act> {
     match g.id.as_str() {
         "app:music" => Some(Act::Music), "app:video" => Some(Act::MediaList("video", 0)), "app:pictures" => Some(Act::MediaList("pictures", 0)),
-        "app:books" => Some(Act::MediaList("books", 0)), "app:files" => Some(Act::Files(String::new(), 0)), _ => None,
+        "app:books" => Some(Act::Books), "app:files" => Some(Act::Files(String::new(), 0)), _ => None,
     }
 }
 
@@ -81,6 +81,7 @@ struct App {
     progress: Option<String>,                // a download's progress line, drawn like a busy call; B hides it, the work goes on
     preview: Option<String>, hdmi: Option<bool>,
     music: Option<Music>,                   // the music player screen (mpv plays in the background)
+    books: Option<Books>,                   // the Books app: the list, and the book open at a page
     now_playing: Value, np_poll: f32, np_angle: f32, ext_poll: f32,   // the song playing while the shelf is browsed (the strip under the header)
     gallery: Option<Gallery>,                // SteamGridDB covers or backgrounds for the selected game, as a grid
     dead_tex: Vec<crate::render::Texture>,   // thumbnails of a closed gallery, freed at the next frame
@@ -153,12 +154,13 @@ fn run() -> Result<(), String> {
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
         hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, screen_on: false, screen_addr: String::new(), led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
-        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, ext_poll: -10.0, lib_gen: 0, view_cache: std::cell::RefCell::new(None), np_angle: 0.0, dead_tex: vec![] };
+        found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, books: None, now_playing: json!({}), np_poll: -10.0, ext_poll: -10.0, lib_gen: 0, view_cache: std::cell::RefCell::new(None), np_angle: 0.0, dead_tex: vec![] };
     app.reload(None);
     app.call("music-status", json!({}), Then::NowPlaying, None);
     app.call("screen-status", json!({}), Then::ScreenStatus(false), None);
     // `--start music`: open a screen at once, for a screenshot or a preview on the PC
     if arg("--start").as_deref() == Some("music") { app.act(Act::Music); }
+    if arg("--start").as_deref() == Some("books") { app.act(Act::Books); }
     app.call("hw-status", json!({}), Then::Hw, None);
 
     let mut ev = [0u8; 64];
@@ -236,7 +238,7 @@ fn run() -> Result<(), String> {
         scene.target = app.sel().min(view.len().saturating_sub(1));
         scene.row_focus = app.row_focus;
         scene.row_target = app.row_sel;
-        scene.dim += (((app.menu.is_some() || app.gallery.is_some() || app.music.is_some()) as u8 as f32) - scene.dim) * approach(dt, 10.0);
+        scene.dim += (((app.menu.is_some() || app.gallery.is_some() || app.music.is_some() || app.books.is_some()) as u8 as f32) - scene.dim) * approach(dt, 10.0);
         let theme = app.lib.settings["theme"].as_str().unwrap_or("neon").to_string();
         scene.set_theme(&r, &theme);
         let shelf = app.lib.settings["shelf"].as_str().unwrap_or("wood").to_string();
@@ -340,6 +342,7 @@ impl App {
                 Err(e) => {
                     if let (Then::ArtList(_), Some(g)) = (&p.then, &mut self.gallery) { g.loading = false; g.message = e.clone(); } else { self.toast(&e, true); }
                     if matches!(p.then, Then::Launch) { self.playing = None; }
+                    if let Then::BookPage(_) = &p.then { if let Some(b) = &mut self.books { if let Some(o) = &mut b.open { o.loading = false; } } }
                 }
                 Ok(v) => self.finish(p.then, v),
             }
@@ -431,6 +434,33 @@ impl App {
             Then::MediaList(kind, sel) => { self.media = v; self.menu = Some(self.media_list_menu(kind, sel)); }
             Then::MediaPic(i) => { self.preview = v["file"].as_str().map(String::from); self.menu = Some(self.picture_menu(i)); }
             Then::Read(path) => { self.menu = Some(self.book_menu(&v, &path)); }
+            Then::Books => {
+                if let Some(b) = &mut self.books {
+                    let mut items = v["items"].as_array().cloned().unwrap_or_default();
+                    items.sort_by_key(|it| it["name"].as_str().unwrap_or("").to_lowercase());
+                    b.items = items; b.loading = false;
+                    b.sel = b.sel.min(b.items.len().saturating_sub(1));
+                }
+            }
+            Then::BookPage(path) => {
+                let base = self.backend.base.clone();
+                let mut dead = vec![];
+                if let Some(b) = &mut self.books {
+                    if let Some(o) = &mut b.open {
+                        if o.path == path {
+                            o.page = v["page"].as_u64().unwrap_or(0) as usize;
+                            o.pages = v["pages"].as_u64().unwrap_or(1).max(1) as usize;
+                            o.loading = false;
+                            if let Some((_, Thumb::Ready(t))) = o.image.take() { dead.push(t); }
+                            match v["image"].as_str() {
+                                Some(img) => { o.text = String::new(); o.image = Some((format!("{base}/covers/{img}"), Thumb::Pending)); }
+                                None => { o.text = v["text"].as_str().unwrap_or("").to_string(); }
+                            }
+                        }
+                    }
+                }
+                self.dead_tex.extend(dead);
+            }
             Then::Files(path, sel) => { self.files = v; self.menu = Some(self.files_menu(&path, sel)); }
             Then::FileDests(path) => { self.menu = Some(self.file_move_menu(&path, &v)); }
             Then::FileDone(dir) => { self.toast("Done", false); self.act(Act::Files(dir, 0)); }
@@ -544,6 +574,36 @@ impl App {
             } else if matches!(b, Btn::Confirm | Btn::Start) && self.keyboard.as_ref().map(|k| k.value.chars().count() < k.min).unwrap_or(false) && self.keyboard.as_ref().map(|k| k.y == 4 && k.x == 4 || b == Btn::Start).unwrap_or(false) {
                 let min = self.keyboard.as_ref().unwrap().min;
                 self.toast(&format!("At least {min} characters"), true);
+            }
+            return;
+        }
+        if self.books.is_some() && self.menu.is_none() {
+            enum Op { Nothing, Page(String, usize), Open(usize), CloseBook, CloseApp }
+            let (op, sfx) = {
+                let bk = self.books.as_mut().unwrap();
+                match &mut bk.open {
+                    Some(o) => match b {
+                        Btn::Left | Btn::L1 | Btn::Up => if o.page > 0 && !o.loading { o.loading = true; (Op::Page(o.path.clone(), o.page - 1), "move") } else { (Op::Nothing, "bump") },
+                        Btn::Right | Btn::R1 | Btn::Down | Btn::Confirm => if o.page + 1 < o.pages && !o.loading { o.loading = true; (Op::Page(o.path.clone(), o.page + 1), "move") } else { (Op::Nothing, "bump") },
+                        Btn::Back | Btn::Menu => (Op::CloseBook, "back"),
+                        _ => (Op::Nothing, ""),
+                    },
+                    None => match b {
+                        Btn::Up => if bk.sel > 0 { bk.sel -= 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                        Btn::Down => if bk.sel + 1 < bk.items.len() { bk.sel += 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                        Btn::Confirm => if bk.items.is_empty() { (Op::Nothing, "bump") } else { (Op::Open(bk.sel), "select") },
+                        Btn::Back | Btn::Menu => (Op::CloseApp, "back"),
+                        _ => (Op::Nothing, ""),
+                    },
+                }
+            };
+            if !sfx.is_empty() { self.sfx_q.push(sfx); }
+            match op {
+                Op::Nothing => {}
+                Op::Page(path, n) => self.call("read", json!({ "path": path, "page": n, "lines": ui::BOOK_LINES, "cols": ui::BOOK_COLS }), Then::BookPage(path), None),
+                Op::Open(i) => self.act(Act::BookOpen(i)),
+                Op::CloseBook => { if let Some(b) = &mut self.books { let dead = b.take_textures(); b.open = None; self.dead_tex.extend(dead); } }
+                Op::CloseApp => { if let Some(mut b) = self.books.take() { self.dead_tex.extend(b.take_textures()); } }
             }
             return;
         }
@@ -924,6 +984,19 @@ impl App {
             Act::MediaPlay(path, kind) => { self.menu = None; self.call("media-play", json!({ "path": path, "kind": kind }), Then::Launch, Some("Starting")); }
             Act::MediaPic(i) => { let items: Vec<Value> = self.media["items"].as_array().cloned().unwrap_or_default(); if let Some(p) = items.get(i).and_then(|p| p["path"].as_str()) { self.call("media-pic", json!({ "path": p }), Then::MediaPic(i), None); } }
             Act::MediaRead(path, page) => { self.call("read", json!({ "path": path, "page": page }), Then::Read(path), if page == 0 { Some("Opening") } else { None }); }
+            // the Books app: the list of the cards' books, then one open at the page it was left at
+            Act::Books => {
+                self.menu = None; self.preview = None;
+                if self.books.is_none() { self.books = Some(Books::new()); }
+                self.call("media-list", json!({ "kind": "books" }), Then::Books, None);
+            }
+            Act::BookOpen(i) => {
+                let Some(b) = &mut self.books else { return };
+                let Some(it) = b.items.get(i) else { return };
+                let (path, name) = (it["path"].as_str().unwrap_or("").to_string(), it["name"].as_str().unwrap_or("?").to_string());
+                b.open = Some(Open { path: path.clone(), name, page: 0, pages: 1, text: String::new(), image: None, loading: true });
+                self.call("read", json!({ "path": path, "lines": ui::BOOK_LINES, "cols": ui::BOOK_COLS }), Then::BookPage(path), None);
+            }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {
                 self.menu = None;
@@ -1136,7 +1209,7 @@ impl App {
             noted("Music", "mp3, flac, ogg…", Act::Music),
             noted("Videos", "mp4, mkv, avi…", Act::MediaList("video", 0)),
             noted("Pictures", "jpg, png…", Act::MediaList("pictures", 0)),
-            noted("Books", "txt, pdf, epub", Act::MediaList("books", 0)),
+            noted("Books", "txt, pdf, epub, cbz", Act::Books),
             item("Back", Act::Close),
         ];
         Menu::new("MEDIA", items).text("Files from the games card, in folders named music, videos, pictures and books (any subfolders). Music and videos play on top of the shelf: A pauses, left and right seek, L and R change track, up and down set the volume, B or START leaves.").cancel(Act::Close)
@@ -1556,6 +1629,7 @@ Drop ROM files on the page: they appear here by themselves.", st["address"].as_s
             ui.draw_music(r, fonts, m, self.time);
         }
         if let Some(g) = &mut self.gallery { ui.draw_gallery(r, fonts, g); }
+        if let Some(b) = &mut self.books { ui.draw_books(r, fonts, b, self.time); }
         if let Some(m) = &self.menu { ui.draw_menu(r, fonts, m); }
         if let Some(k) = &self.keyboard { ui.draw_keyboard(r, fonts, k); }
         if let Some(b) = self.pending.iter().find_map(|p| p.busy.clone()).or_else(|| self.progress.clone()) {

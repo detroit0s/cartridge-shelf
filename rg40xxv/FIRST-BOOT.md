@@ -232,3 +232,10 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   the XHTML chapters become plain lines (block tags as breaks, entities decoded; `native/src/manual.rs`,
   through unzip), kept once in data/manuals like a PDF's text, paged like a .txt. The upload page takes
   txt, pdf and epub into the books folder.
+- **Books is an app (27 Dec)**: a full screen like Music (`ui.rs` `Books`): the cards' books in a list,
+  a book open on the whole panel (18 lines of the 18-px font; the reader asks the backend for pages of
+  `lines` × `cols`), the page it was left at remembered in data/bookmarks.json. Picture books (a .cbz, an
+  EPUB of pictures, a scanned PDF: no text to speak of) come page by page as pictures on black
+  (`manual.rs`: zip members in natural order, an EPUB's chapters' images in spine order, PDF pages
+  through pdftoppm at 100 dpi; made on first sight under data/manuals/pages/<book>/, served at
+  /covers/pages/). ◀ ▶ (L1 R1) page, B back.

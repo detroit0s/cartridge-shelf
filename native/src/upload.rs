@@ -49,7 +49,7 @@ const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><meta nam
 h1{font-size:22px;color:#ffcc33;margin:0 0 6px}p{color:#9a95b8;margin:0 0 18px}#drop{border:3px dashed #3b3566;border-radius:14px;padding:40px 20px;text-align:center;cursor:pointer}
 #drop.on{border-color:#ffcc33;background:#15132a}input[type=text]{font:inherit;padding:8px 12px;width:7em;background:#000;color:#fff;border:2px solid #3b3566;border-radius:8px;letter-spacing:.3em;text-align:center}
 ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1e1b36}.ok{color:#5dcaa5}.err{color:#ff4f7b}button{font:inherit;padding:8px 16px;background:#ffcc33;border:0;border-radius:8px;cursor:pointer}</style></head>
-<body><main><h1>Copy files to the console</h1><p>Drop files here: ROMs (any system), books (txt, pdf, epub), port scripts, console models (glb) or pictures. Each goes to its folder on the games card; games appear on the shelf after MENU → Look for new games, books under Books.</p>
+<body><main><h1>Copy files to the console</h1><p>Drop files here: ROMs (any system), books (txt, pdf, epub, cbz), port scripts, console models (glb) or pictures. Each goes to its folder on the games card; games appear on the shelf after MENU → Look for new games, books under Books.</p>
 <p>Code shown on the console: <input id="code" type="text" maxlength="4" inputmode="numeric" placeholder="0000"></p>
 <div id="drop">Drop files here, or <button type="button" id="pick">choose files</button><input id="file" type="file" multiple hidden></div>
 <ul id="log"></ul></main>
@@ -79,11 +79,11 @@ fn handle(mut req: tiny_http::Request, dir: &Path, kick: &dyn Fn()) {
     let clean: String = name.chars().filter(|c| !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect::<String>().trim().to_string();
     if clean.is_empty() || clean.starts_with('.') { reply(req, 400, "bad file name", "text/plain"); return; }
     let ext = Path::new(&clean).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let allowed = ["nes", "fds", "unf", "unif", "sfc", "smc", "fig", "swc", "gb", "gbc", "gba", "md", "gen", "smd", "68k", "n64", "z64", "v64", "nds", "3ds", "cia", "gcm", "gcz", "wbfs", "wad", "zip", "7z", "sh", "png", "jpg", "txt", "pdf", "epub"];
+    let allowed = ["nes", "fds", "unf", "unif", "sfc", "smc", "fig", "swc", "gb", "gbc", "gba", "md", "gen", "smd", "68k", "n64", "z64", "v64", "nds", "3ds", "cia", "gcm", "gcz", "wbfs", "wad", "zip", "7z", "sh", "png", "jpg", "txt", "pdf", "epub", "cbz"];
     if !allowed.contains(&ext.as_str()) { reply(req, 400, "not a game file", "text/plain"); return; }
     let mut body = Vec::new();
     if req.as_reader().take(1 << 30).read_to_end(&mut body).is_err() || body.is_empty() { reply(req, 400, "empty upload", "text/plain"); return; }
-    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", "glb" => "models", "txt" | "pdf" | "epub" => "books", e => e });
+    let folder = dir.join(match ext.as_str() { "sh" => "ports", "png" | "jpg" => "art", "glb" => "models", "txt" | "pdf" | "epub" | "cbz" => "books", e => e });
     let _ = std::fs::create_dir_all(&folder);
     let target = folder.join(&clean);
     match std::fs::write(&target, &body) {

@@ -173,14 +173,17 @@ fn html_text(html: &str) -> String {
 
 /// Cuts the manual into pages that fit the menu panel (about LINES lines once the shelf wraps them
 /// at about COLS characters). Lines are kept as written; the shelf does the wrapping.
-fn pages(text: &str) -> Vec<String> {
+fn pages(text: &str) -> Vec<String> { pages_of(text, LINES, COLS) }
+/// The same, for a reader of `lines` lines of about `cols` characters (the Books app's full screen).
+fn pages_of(text: &str, lines: usize, cols: usize) -> Vec<String> {
+    let (lines, cols) = (lines.max(3), cols.max(16));
     let mut out = vec![];
     let (mut page, mut used) = (String::new(), 0usize);
     for raw in text.lines() {
         let l = raw.replace('\t', "    ").trim_end().to_string();
         if l.trim().is_empty() { if page.is_empty() || page.ends_with("\n\n") { continue; } page.push('\n'); used += 1; continue; }
-        let needs = (l.chars().count() + COLS - 1) / COLS;
-        if used > 0 && used + needs > LINES { out.push(page.trim().to_string()); page = String::new(); used = 0; }
+        let needs = (l.chars().count() + cols - 1) / cols;
+        if used > 0 && used + needs > lines { out.push(page.trim().to_string()); page = String::new(); used = 0; }
         if !page.is_empty() && !page.ends_with('\n') { page.push('\n'); }
         page.push_str(&l); page.push('\n');
         used += needs.max(1);
@@ -200,12 +203,138 @@ pub fn page(rom: &Path, cache_dir: &Path, id: &str, n: usize) -> Result<Value, S
 }
 
 /// A page of any text or PDF file (the books folder of the games card): the same reader as the manuals.
-pub fn page_file(file: &Path, cache_dir: &Path, n: usize) -> Result<Value, String> {
+/// A book with text is paged as text; one without (a manga or comic: a .cbz, an EPUB of pictures, a
+/// scanned PDF) comes page by page as pictures: `{ pictures: true, pages, page, image, file }`, the
+/// picture served under /covers/pages/.
+pub fn page_file(file: &Path, cache_dir: &Path, n: usize, lines: usize, cols: usize) -> Result<Value, String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     file.hash(&mut h);
-    let text = text_of(file, &cache_dir.join(format!("f{:016x}.txt", h.finish())))?;
-    let ps = pages(&text.replace('\u{c}', "\n"));
-    let n = n.min(ps.len().saturating_sub(1));
-    Ok(json!({ "pages": ps.len(), "page": n, "text": ps.get(n).cloned().unwrap_or_default(), "file": file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default() }))
+    let hash = format!("{:016x}", h.finish());
+    let name = file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let text = if ext == "cbz" || ext == "zip" { None } else { text_of(file, &cache_dir.join(format!("f{hash}.txt"))).ok() };
+    if let Some(text) = text.filter(|t| ext == "txt" || t.trim().chars().count() >= 200) {
+        let ps = pages_of(&text.replace('\u{c}', "\n"), lines, cols);
+        let n = n.min(ps.len().saturating_sub(1));
+        return Ok(json!({ "pages": ps.len(), "page": n, "text": ps.get(n).cloned().unwrap_or_default(), "file": name }));
+    }
+    let dir = cache_dir.join("pages").join(&hash);
+    let entries = picture_pages(file, &dir, &ext)?;
+    let n = n.min(entries.len() - 1);
+    let image = picture_page(file, &dir, &entries[n], n)?;
+    Ok(json!({ "pictures": true, "pages": entries.len(), "page": n, "image": format!("pages/{hash}/{image}"), "file": name }))
+}
+
+// ---------------------------------------------------------------- picture books
+/// A sort key where runs of digits count by value: page2 before page10.
+fn natural(s: &str) -> Vec<(u64, String)> {
+    let mut out = vec![]; let mut num = String::new(); let mut txt = String::new();
+    for c in s.to_lowercase().chars() {
+        if c.is_ascii_digit() { if !txt.is_empty() { out.push((u64::MAX, std::mem::take(&mut txt))); } num.push(c); }
+        else { if !num.is_empty() { out.push((num.parse().unwrap_or(u64::MAX), String::new())); num.clear(); } txt.push(c); }
+    }
+    if !num.is_empty() { out.push((num.parse().unwrap_or(u64::MAX), String::new())); }
+    if !txt.is_empty() { out.push((u64::MAX, txt)); }
+    out
+}
+fn is_image(name: &str) -> bool {
+    let l = name.to_lowercase();
+    ["jpg", "jpeg", "png", "webp", "gif"].iter().any(|e| l.ends_with(&format!(".{e}"))) && !l.rsplit('/').next().unwrap_or("").starts_with('.')
+}
+/// The members of a zip, one per line.
+fn zip_list(file: &Path) -> Result<Vec<String>, String> {
+    let out = std::process::Command::new("unzip").arg("-Z1").arg(file).output().map_err(|_| "needs unzip".to_string())?;
+    if !out.status.success() { return Err("Could not read that archive".into()); }
+    Ok(String::from_utf8_lossy(&out.stdout).lines().map(|l| l.trim_end().to_string()).filter(|l| !l.is_empty()).collect())
+}
+/// The pictures an EPUB shows, in reading order: the images its chapters reference, else every
+/// image in its manifest.
+fn epub_images(file: &Path) -> Result<Vec<String>, String> {
+    let container = String::from_utf8_lossy(&zip_member(file, "META-INF/container.xml")?).to_string();
+    let rootfile = container.find("<rootfile ").and_then(|i| attr(&container[i..container[i..].find('>').map(|j| i + j + 1).unwrap_or(container.len())], "full-path")).ok_or("no package file named")?;
+    let opf = String::from_utf8_lossy(&zip_member(file, &rootfile)?).to_string();
+    let base = match rootfile.rfind('/') { Some(i) => rootfile[..=i].to_string(), None => String::new() };
+    let mut items: Vec<(String, String, String)> = vec![];   // id, href, type, in manifest order
+    let mut rest = opf.as_str();
+    while let Some(i) = rest.find("<item ") {
+        let end = rest[i..].find('>').map(|j| i + j + 1).unwrap_or(rest.len());
+        let tag = &rest[i..end];
+        if let (Some(id), Some(href)) = (attr(tag, "id"), attr(tag, "href")) { items.push((id, href, attr(tag, "media-type").unwrap_or_default())); }
+        rest = &rest[end..];
+    }
+    let mut order = vec![];
+    let mut rest = opf.as_str();
+    while let Some(i) = rest.find("<itemref ") {
+        let end = rest[i..].find('>').map(|j| i + j + 1).unwrap_or(rest.len());
+        if let Some(id) = attr(&rest[i..end], "idref") { order.push(id); }
+        rest = &rest[end..];
+    }
+    let mut pages: Vec<String> = vec![];
+    for id in &order {
+        let Some((_, href, kind)) = items.iter().find(|(i, ..)| i == id) else { continue };
+        if !(kind.contains("html") || href.ends_with(".xhtml") || href.ends_with(".html")) { continue; }
+        let member = href_decode(&format!("{base}{href}"));
+        let Ok(bytes) = zip_member(file, &member) else { continue };
+        let html = String::from_utf8_lossy(&bytes).to_string();
+        let dir = match member.rfind('/') { Some(i) => member[..=i].to_string(), None => String::new() };
+        let lower = html.to_lowercase();
+        let mut at = 0;
+        while let Some(i) = lower[at..].find("<im").map(|i| at + i) {   // <img …> and <image …>
+            let end = lower[i..].find('>').map(|j| i + j + 1).unwrap_or(lower.len());
+            let tag = &html[i..end];
+            if let Some(src) = attr(tag, "src").or_else(|| attr(tag, "xlink:href")).or_else(|| attr(tag, "href")) {
+                let p = normalize(&format!("{dir}{}", href_decode(&src)));
+                if is_image(&p) && !pages.contains(&p) { pages.push(p); }
+            }
+            at = end;
+        }
+    }
+    if pages.is_empty() { pages = items.iter().filter(|(_, h, k)| k.starts_with("image/") || is_image(h)).map(|(_, h, _)| normalize(&format!("{base}{}", href_decode(h)))).collect(); }
+    if pages.is_empty() { return Err("No text and no pictures in this book".into()); }
+    Ok(pages)
+}
+/// "a/b/../c" -> "a/c"
+fn normalize(p: &str) -> String {
+    let mut parts: Vec<&str> = vec![];
+    for s in p.split('/') { match s { "" | "." => {}, ".." => { parts.pop(); }, x => parts.push(x) } }
+    parts.join("/")
+}
+/// The pages of a picture book, worked out once and kept in <dir>/list.txt: zip members, or "pdf:<n>".
+fn picture_pages(file: &Path, dir: &Path, ext: &str) -> Result<Vec<String>, String> {
+    let list = dir.join("list.txt");
+    if let Ok(t) = std::fs::read_to_string(&list) { let v: Vec<String> = t.lines().map(String::from).filter(|l| !l.is_empty()).collect(); if !v.is_empty() { return Ok(v); } }
+    let entries: Vec<String> = match ext {
+        "cbz" | "zip" => { let mut v: Vec<String> = zip_list(file)?.into_iter().filter(|n| is_image(n)).collect(); v.sort_by_key(|n| natural(n)); v }
+        "epub" => epub_images(file)?,
+        "pdf" => {
+            let out = std::process::Command::new("pdfinfo").arg(file).output().map_err(|_| "PDF books are read on the console".to_string())?;
+            let n: usize = String::from_utf8_lossy(&out.stdout).lines().find_map(|l| l.strip_prefix("Pages:")).and_then(|v| v.trim().parse().ok()).ok_or("Could not read that PDF")?;
+            (1..=n).map(|i| format!("pdf:{i}")).collect()
+        }
+        _ => return Err("No text in this book".into()),
+    };
+    if entries.is_empty() { return Err("No pictures in this book".into()); }
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(&list, entries.join("\n"));
+    Ok(entries)
+}
+/// Page `n` as a file in `dir` (made on first sight), by its name there.
+fn picture_page(file: &Path, dir: &Path, entry: &str, n: usize) -> Result<String, String> {
+    let _ = std::fs::create_dir_all(dir);
+    if let Some(p) = entry.strip_prefix("pdf:") {
+        let name = format!("{n}.jpg");
+        if !dir.join(&name).is_file() {
+            let st = std::process::Command::new("pdftoppm").args(["-f", p, "-l", p, "-singlefile", "-jpeg", "-r", "100", "-scale-to", "960"]).arg(file).arg(dir.join(n.to_string())).status().map_err(|_| "PDF books are read on the console".to_string())?;
+            if !st.success() || !dir.join(&name).is_file() { return Err("Could not draw that page".into()); }
+        }
+        return Ok(name);
+    }
+    let ext = entry.rsplit('.').next().unwrap_or("jpg").to_lowercase();
+    let name = format!("{n}.{ext}");
+    if !dir.join(&name).is_file() {
+        let bytes = zip_member(file, entry)?;
+        std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(name)
 }

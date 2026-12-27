@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicBrowse(Option<&'static str>), MusicCreatePlaylist(Option<String>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
+    Art(&'static str), Books, BookOpen(usize), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicBrowse(Option<&'static str>), MusicCreatePlaylist(Option<String>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -402,6 +402,133 @@ impl Music {
     }
 
     pub fn is_playing(&self) -> bool { self.status["running"].as_bool() == Some(true) && self.status["pause"].as_bool() != Some(true) }
+}
+
+// ---------------------------------------------------------------- the Books app
+/// The books on the cards (left) and the one open: a page of text, or a page as a picture (a manga).
+pub struct Books { pub items: Vec<serde_json::Value>, pub sel: usize, pub loading: bool, pub open: Option<Open> }
+pub struct Open { pub path: String, pub name: String, pub page: usize, pub pages: usize, pub text: String, pub image: Option<(String, Thumb)>, pub loading: bool }
+/// The reader's page size: lines of about this many characters of the 18-px font, on a 640x480 screen.
+pub const BOOK_LINES: u32 = 18;
+pub const BOOK_COLS: u32 = 62;
+
+impl Books {
+    pub fn new() -> Books { Books { items: vec![], sel: 0, loading: true, open: None } }
+    pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
+        let mut out = vec![];
+        if let Some(o) = &mut self.open { if let Some((_, t)) = &mut o.image { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } } }
+        out
+    }
+}
+
+/// A page picture at up to 1024 px, for the reader.
+pub fn fetch_page(url: String) -> std::sync::mpsc::Receiver<Option<(u32, u32, Vec<u8>)>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let img = (|| {
+            let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build();
+            let res = agent.get(&url).call().ok()?;
+            let mut b = Vec::new(); std::io::Read::read_to_end(&mut res.into_reader(), &mut b).ok()?;
+            let im = image::load_from_memory(&b).ok()?;
+            let im = if im.width() > 1024 || im.height() > 1024 { im.resize(1024, 1024, image::imageops::FilterType::Triangle) } else { im };
+            let im = im.to_rgba8();
+            Some((im.width(), im.height(), im.into_raw()))
+        })();
+        let _ = tx.send(img);
+    });
+    rx
+}
+
+impl Ui {
+    pub fn draw_books(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
+        let Fonts { pix, term: f } = fonts;
+        let (sw, sh) = (self.w, self.h);
+        if let Some(o) = &mut b.open {
+            // a page: pictures on black, text on the panel
+            if let Some((url, t)) = &mut o.image {
+                self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 1.0]);
+                let next = match t {
+                    Thumb::Pending => Some(Thumb::Loading(fetch_page(url.clone()))),
+                    Thumb::Loading(rx) => match rx.try_recv() {
+                        Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
+                        Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
+                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                    },
+                    _ => None,
+                };
+                if let Some(n) = next { *t = n; }
+                match t {
+                    Thumb::Ready(tex) => {
+                        let k = (sw / tex.w as f32).min(sh / tex.h as f32);
+                        let (w, h) = (tex.w as f32 * k, tex.h as f32 * k);
+                        self.image(r, tex, (sw - w) / 2.0, (sh - h) / 2.0, w, h);
+                    }
+                    Thumb::Failed => { let t = crate::lang::tr("This page could not be shown"); let w = f.width(&t, 20); f.draw(r, &self.proj, &t, (sw - w) / 2.0, sh / 2.0 - 10.0, 20, rgba(DIM, 1.0)); }
+                    _ => { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); let w = f.width(&dots, 24); f.draw(r, &self.proj, &dots, (sw - w) / 2.0, sh / 2.0 - 12.0, 24, rgba(DIM, 1.0)); }
+                }
+                // the page number, small, bottom right over a shade
+                let cap = format!("{} / {}", o.page + 1, o.pages);
+                let cw = f.width(&cap, 14);
+                self.rect(r, sw - cw - 18.0, sh - 24.0, cw + 18.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
+                f.draw(r, &self.proj, &cap, sw - cw - 9.0, sh - 20.0, 14, rgba(DIM, 1.0));
+                return;
+            }
+            self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+            let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
+            self.panel(r, x, y, pw, ph);
+            let title = pix.fit(&o.name.to_uppercase(), 10, pw - 160.0);
+            pix.draw(r, &self.proj, &title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+            let cap = format!("{} {} / {}", crate::lang::tr("page"), o.page + 1, o.pages);
+            let cw = f.width(&cap, 16); f.draw(r, &self.proj, &cap, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
+            self.rect(r, x + 14.0, y + 30.0, pw - 28.0, 1.0, rgba(EDGE, 1.0));
+            let mut ty = y + 40.0;
+            for line in o.text.lines() {
+                for l in f.wrap(line, 18, pw - 40.0) { if ty > y + ph - 48.0 { break; } f.draw(r, &self.proj, &l, x + 20.0, ty, 18, rgba(INK, 1.0)); ty += 22.0; }
+                if line.trim().is_empty() { ty += 8.0; }
+            }
+            if o.loading { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); f.draw(r, &self.proj, &dots, x + pw / 2.0, y + ph - 44.0, 20, rgba(DIM, 1.0)); }
+            let hints = [("< >", "page"), ("B", "back")];
+            let (mut hx, hy) = (x + 14.0, y + ph - 27.0);
+            for (k, l) in hints { hx += self.kbd(r, pix, k, hx, hy) + 5.0; let l = crate::lang::tr(l); f.draw(r, &self.proj, &l, hx, hy + 1.0, 14, rgba(DIM, 1.0)); hx += f.width(&l, 14) + 12.0; }
+            return;
+        }
+        // the list
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
+        self.panel(r, x, y, pw, ph);
+        pix.draw(r, &self.proj, &crate::lang::tr("BOOKS"), x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+        let count = format!("{} {}", b.items.len(), crate::lang::tr("books"));
+        let cw = f.width(&count, 16); f.draw(r, &self.proj, &count, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
+        let top = y + 40.0; let bottom = y + ph - 34.0; let row = 34.0;
+        let rows = (((bottom - top) / row).floor().max(1.0)) as usize;
+        if b.loading { f.draw(r, &self.proj, &crate::lang::tr("Looking on the cards"), x + 30.0, top + 10.0, 20, rgba(INK, 1.0)); }
+        else if b.items.is_empty() { for (k, l) in f.wrap(&crate::lang::tr("Nothing found. Put the files in a folder named books on the games card."), 18, pw - 60.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 10.0 + k as f32 * 22.0, 18, rgba(INK, 1.0)); } }
+        let first = if b.sel + 1 > rows { b.sel + 1 - rows } else { 0 };
+        for (k, it) in b.items.iter().enumerate().skip(first).take(rows) {
+            let ry = top + (k - first) as f32 * row;
+            let sel = k == b.sel;
+            if sel { self.rect(r, x + 8.0, ry, pw - 16.0, row, rgba(ACCENT, 0.14)); self.rect(r, x + 16.0, ry + 11.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
+            self.rect(r, x + 14.0, ry + row - 1.0, pw - 28.0, 1.0, rgba(EDGE, 0.5));
+            let path = it["path"].as_str().unwrap_or("");
+            let ext = path.rsplit('.').next().unwrap_or("").to_uppercase();
+            let size = it["size"].as_u64().unwrap_or(0);
+            let right = if size >= 1 << 20 { format!("{ext} · {} MB", size >> 20) } else { format!("{ext} · {} KB", size >> 10) };
+            let rw = f.width(&right, 13);
+            let name = f.fit(it["name"].as_str().unwrap_or("?"), 18, pw - 70.0 - rw);
+            f.draw(r, &self.proj, &name, x + 34.0, ry + 3.0, 18, if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
+            let dir = f.fit(it["dir"].as_str().unwrap_or(""), 12, pw - 70.0 - rw);
+            f.draw(r, &self.proj, &dir, x + 34.0, ry + 20.0, 12, rgba(DIM, 1.0));
+            f.draw(r, &self.proj, &right, x + pw - 14.0 - rw, ry + 10.0, 13, rgba(DIM, 1.0));
+        }
+        if b.items.len() > rows {
+            let frac = first as f32 / (b.items.len() - rows) as f32;
+            self.rect(r, x + pw - 8.0, top, 3.0, bottom - top, rgba(EDGE, 1.0));
+            self.rect(r, x + pw - 8.0, top + frac * (bottom - top - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
+        }
+        let hints = [("A", "read"), ("B", "back")];
+        let (mut hx, hy) = (x + 14.0, y + ph - 27.0);
+        for (k, l) in hints { hx += self.kbd(r, pix, k, hx, hy) + 5.0; let l = crate::lang::tr(l); f.draw(r, &self.proj, &l, hx, hy + 1.0, 14, rgba(DIM, 1.0)); hx += f.width(&l, 14) + 12.0; }
+    }
 }
 
 /// A record, drawn once: grooves, a label, the hole; transparent outside. Without `label` the label
