@@ -250,3 +250,10 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   between the dark page and paper. Picture books: X toggles whole page / fit width (Up/Down scroll),
   Y toggles right-to-left for manga (Left turns the page forward). All three remembered in settings
   (`bookFont`, `bookPaper`, `bookRtl`).
+
+## Updating over Wi-Fi, card left in (2026-12-27)
+
+`scp` the bundle's SYSTEM, SYSTEM.md5 and VERSION to `/storage/cartridge-update/` on the console
+(about 70 s on the home Wi-Fi), run `cartridge-apply-update /storage/cartridge-update` (checks the
+checksum, stages it in `/flash/update`), delete the folder and `systemctl reboot`. post-flash.sh installs
+it at that start; `/flash/VERSION` and `/flash/update.log` show the result. First done for a8efdb2.
