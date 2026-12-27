@@ -257,3 +257,19 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
 (about 70 s on the home Wi-Fi), run `cartridge-apply-update /storage/cartridge-update` (checks the
 checksum, stages it in `/flash/update`), delete the folder and `systemctl reboot`. post-flash.sh installs
 it at that start; `/flash/VERSION` and `/flash/update.log` show the result. First done for a8efdb2.
+
+## STRANDED (the user's own Unity game) as a port, from its Android APK (2026-12-27)
+
+Recipe, works to the point of the game running at 640x480 (Unity 6000.3.8f1, IL2CPP, arm64-v8a):
+- `ports/stranded/ua_host64` copied from the Hollow Knight port (portmaster-unity's host, MIT);
+  `ports/stranded/arm64/base.apk` = the APK from itch.io, `arm64/lib/*.so` = its `lib/arm64-v8a`,
+  `arm64/android_package.json` with source "apk", package, version_code 3800, version_name, min_sdk 25,
+  target_sdk, unity_version, abi, scripting il2cpp, build_id (boot.config's build-guid, dashed) and
+  meta_data; `ports/STRANDED.sh` = PortMaster's standard header, get_controls, then `./ua_host64 arm64`.
+- The host names the APK `<name>.apk` from `UA_APK_NAME` (without the extension); without it, it uses
+  the build id and finds nothing ("not enough storage space" error from Unity). `port.env`: `UA_APK_NAME=base`.
+- The host derives the Android API level from target_sdk (33 here). FMOD then wants AAudio, which the
+  host lacks: "FMOD failed to initialize the output device (60)", no sound. Hollow Knight runs at API 22.
+  Tried `UA_SDK_INT=26` (OpenSL ES path); the console went off the network at that launch, result unknown.
+- Title screen 37-42 fps; a menu state fell to 2.4 fps with the host at 115 % CPU (CPU-bound; the user's
+  Light & Shadows setting is the first suspect). AXML parser for the manifest: scratchpad `stranded-apk/axml.pl`.
