@@ -27,7 +27,7 @@ pub enum Act {
     Cheats(usize), CheatPick(usize), CheatToggle(usize), CheatRemove(usize), CheatCode, CheatName(String), CheatAddDone(String, String, usize),
     CheatsFind, CheatAddFound(usize), CheatAddAllFound,
     Manual(usize), Shots(usize), ShotPick(usize), ShotCover(String), ShotDelete(String),
-    Art(&'static str), Books, BookOpen(usize), Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicBrowse(Option<&'static str>), MusicCreatePlaylist(Option<String>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
+    Art(&'static str), Books, BookOpen(usize), BookOpenAt(usize, usize), BookMenu, BookGoto, BookPage(usize), BookToggle(&'static str), BookClose, Music, MusicQuery(Option<String>), MusicMenu, MusicCmd(&'static str), MusicFilter(Option<(&'static str, String)>), MusicBrowse(Option<&'static str>), MusicCreatePlaylist(Option<String>), MusicSong, MusicAddMenu, MusicAddTo(String), MusicNewPlaylist(Option<String>), MusicRemoveFrom, MusicDeletePlaylist(String),
     Sync, SyncHost, SyncStop, SyncAddr, SyncCode(String), SyncRun(String, String),
     UpdateOnline, UpdateOnlineApply,
     LinkHost, LinkHosts, LinkJoin(String),
@@ -410,7 +410,7 @@ impl Music {
 /// left-to-right or, for manga, right-to-left).
 pub struct BookItem { pub path: String, pub name: String, pub dir: String, pub size: u64, pub title: String, pub author: String, pub page: usize, pub pages: usize, pub when: u64, pub cover_url: String }
 pub struct Books { pub items: Vec<BookItem>, pub thumbs: Vec<Thumb>, pub sel: usize, pub loading: bool, pub open: Option<Open>,
-    pub font: u8, pub paper: bool, pub rtl: bool, pub fit_width: bool, pub scroll: f32 }
+    pub font: u8, pub paper: bool, pub rtl: bool, pub fit_width: bool, pub scroll: f32, pub picker: Option<usize> }
 /// The book open: a page of text, or (`pictures`) pages fetched by URL from `book_url` and kept as
 /// textures for the page shown and its neighbours, so a turn shows a page that is already there.
 pub struct Open { pub path: String, pub name: String, pub page: usize, pub pages: usize, pub text: String,
@@ -432,7 +432,7 @@ pub fn book_page_size(font: u8) -> (u32, u32, u32) {
 }
 
 impl Books {
-    pub fn new(font: u8, paper: bool, rtl: bool) -> Books { Books { items: vec![], thumbs: vec![], sel: 0, loading: true, open: None, font: font.min(2), paper, rtl, fit_width: false, scroll: 0.0 } }
+    pub fn new(font: u8, paper: bool, rtl: bool) -> Books { Books { items: vec![], thumbs: vec![], sel: 0, loading: true, open: None, font: font.min(2), paper, rtl, fit_width: false, scroll: 0.0, picker: None } }
     pub fn set_items(&mut self, items: Vec<BookItem>) { self.thumbs = items.iter().map(|_| Thumb::Pending).collect(); self.items = items; self.loading = false; self.sel = self.sel.min(self.items.len().saturating_sub(1)); }
     pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
         let mut out = vec![];
@@ -475,7 +475,7 @@ impl Ui {
 
     pub fn draw_books(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
         let (sw, sh) = (self.w, self.h);
-        if b.open.is_some() { self.draw_book_page(r, fonts, b, time); return; }
+        if b.open.is_some() { self.draw_book_page(r, fonts, b, time); if let (Some(t), Some(o)) = (b.picker, &b.open) { self.draw_page_picker(r, fonts, o.page, t, o.pages); } return; }
         let Fonts { pix, term: f } = fonts;
         // the grid
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
@@ -554,6 +554,29 @@ impl Ui {
         self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("A", "read"), ("B", "back")], rgba(DIM, 1.0));
     }
 
+    /// The page picker over an open book: a bar with the place, the page wanted, and the keys that move it.
+    fn draw_page_picker(&self, r: &Renderer, fonts: &mut Fonts, cur: usize, target: usize, pages: usize) {
+        let (sw, sh) = (self.w, self.h);
+        let (pw, ph) = (sw - 60.0, 98.0);
+        let (x, y) = (30.0, sh - ph - 44.0);
+        self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 0.3]);
+        self.panel(r, x, y, pw, ph);
+        {
+            let Fonts { pix, term: f } = fonts;
+            pix.draw(r, &self.proj, &crate::lang::tr("GO TO PAGE"), x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
+            let num = format!("{} / {pages}", target + 1);
+            let nw = f.width(&num, 24);
+            f.draw(r, &self.proj, &num, x + pw - 14.0 - nw, y + 6.0, 24, rgba(INK, 1.0));
+        }
+        let (bx, by, bw) = (x + 14.0, y + 46.0, pw - 28.0);
+        let fr = |i: usize| if pages > 1 { i as f32 / (pages - 1) as f32 } else { 0.0 };
+        self.rect(r, bx, by, bw, 6.0, rgba(EDGE, 1.0));
+        self.rect(r, bx, by, bw * fr(target), 6.0, rgba(ACCENT, 0.8));
+        self.rect(r, bx + bw * fr(cur) - 1.0, by - 5.0, 2.0, 16.0, rgba(DIM, 1.0));   // where the book is open now
+        self.rect(r, bx + bw * fr(target) - 4.0, by - 6.0, 8.0, 18.0, rgba(ACCENT, 1.0));
+        self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("< >", "1"), ("^ v", "10"), ("L1 R1", "50"), ("A", "go"), ("B", "back")], rgba(DIM, 1.0));
+    }
+
     fn draw_book_page(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
         let (sw, sh) = (self.w, self.h);
         let Some(o) = &mut b.open else { return };
@@ -620,8 +643,8 @@ impl Ui {
             self.rect(r, sw - cw - 18.0, sh - 24.0, cw + 18.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
             f.draw(r, &self.proj, &cap, sw - cw - 9.0, sh - 20.0, 14, rgba(DIM, 1.0));
             let (fit, rtl) = (b.fit_width, b.rtl);
-            self.rect(r, 0.0, sh - 24.0, 330.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
-            self.hints(r, fonts, 8.0, sh - 21.0, &[("< >", "page"), ("X", if fit { "whole page" } else { "fit width" }), ("Y", if rtl { "left to right" } else { "right to left" }), ("B", "back")], rgba(DIM, 1.0));
+            self.rect(r, 0.0, sh - 24.0, 420.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
+            self.hints(r, fonts, 8.0, sh - 21.0, &[("< >", "page"), ("X", if fit { "whole page" } else { "fit width" }), ("Y", if rtl { "left to right" } else { "right to left" }), ("START", "menu"), ("B", "back")], rgba(DIM, 1.0));
             return;
         }
         // a text page: dark, or paper
@@ -654,7 +677,7 @@ impl Ui {
         let frac = if o.pages > 1 { o.page as f32 / (o.pages - 1) as f32 } else { 1.0 };
         self.rect(r, x + 14.0, y + ph - 33.0, pw - 28.0, 2.0, line_col);
         self.rect(r, x + 14.0, y + ph - 33.0, (pw - 28.0) * frac, 2.0, accent);
-        self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("< >", "page"), ("X", "size"), ("Y", if paper { "dark" } else { "paper" }), ("B", "back")], dim);
+        self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("< >", "page"), ("X", "size"), ("Y", if paper { "dark" } else { "paper" }), ("START", "menu"), ("B", "back")], dim);
     }
 }
 

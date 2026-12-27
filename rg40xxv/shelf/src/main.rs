@@ -604,11 +604,9 @@ impl App {
             return;
         }
         if self.books.is_some() && self.menu.is_none() {
-            enum Op { Nothing, Page(String, usize), Refit(String, f32), Open(usize), CloseBook, CloseApp, Prefs }
+            enum Op { Nothing, Page(String, usize), Toggle(&'static str), Open(usize), CloseBook, CloseApp, Menu, GridMenu }
             let (op, sfx) = {
                 let bk = self.books.as_mut().unwrap();
-                let (_, lines, cols) = ui::book_page_size(bk.font);
-                let _ = (lines, cols);
                 match &mut bk.open {
                     Some(o) => {
                         let pictures = o.pictures;
@@ -620,18 +618,26 @@ impl App {
                             // a picture book turns at once (the page is fetched by URL and may be there already); text waits for its page
                             if n < 0 || n >= o.pages as i64 || (o.loading && !o.pictures) { (Op::Nothing, "bump") } else { if o.pictures { o.page = n as usize; } else { o.loading = true; } (Op::Page(o.path.clone(), n as usize), "move") }
                         };
-                        if b == prev || b == prev2 { let r = turn(o, -1); bk.scroll = 0.0; r }
+                        if let Some(t) = bk.picker {
+                            // the page picker: 1, 10 or 50 pages at a time (a manga's left is forward), A goes there
+                            let last = o.pages.saturating_sub(1) as i64;
+                            let flip = if pictures && bk.rtl { -1 } else { 1 };
+                            let step: i64 = match b { Btn::Left => -flip, Btn::Right => flip, Btn::Up => -10, Btn::Down => 10, Btn::L1 => -50 * flip, Btn::R1 => 50 * flip, _ => 0 };
+                            if step != 0 { let nt = (t as i64 + step).clamp(0, last) as usize; if nt == t { (Op::Nothing, "bump") } else { bk.picker = Some(nt); (Op::Nothing, "move") } }
+                            else if b == Btn::Confirm || b == Btn::Start { bk.picker = None; bk.scroll = 0.0; let r = turn(o, t as i64 - o.page as i64); if matches!(r.0, Op::Nothing) { (Op::Nothing, "select") } else { (r.0, "select") } }
+                            else if b == Btn::Back || b == Btn::Select || b == Btn::Menu { bk.picker = None; (Op::Nothing, "back") }
+                            else { (Op::Nothing, "") }
+                        }
+                        else if b == Btn::Start || b == Btn::Select { (Op::Menu, "select") }
+                        else if b == prev || b == prev2 { let r = turn(o, -1); bk.scroll = 0.0; r }
                         else if b == next || b == next2 || b == Btn::Confirm { let r = turn(o, 1); bk.scroll = 0.0; r }
                         else if pictures && (b == Btn::Up || b == Btn::Down) {
                             if bk.fit_width { bk.scroll += if b == Btn::Down { 120.0 } else { -120.0 }; (Op::Nothing, "move") }
                             else { turn(o, if b == Btn::Down { 1 } else { -1 }) }
                         }
                         else if !pictures && (b == Btn::Up || b == Btn::Down) { turn(o, if b == Btn::Down { 1 } else { -1 }) }
-                        else if b == Btn::X {
-                            if pictures { bk.fit_width = !bk.fit_width; bk.scroll = 0.0; (Op::Nothing, "select") }
-                            else { bk.font = (bk.font + 1) % 3; let frac = if o.pages > 1 { o.page as f32 / (o.pages - 1) as f32 } else { 0.0 }; o.loading = true; (Op::Refit(o.path.clone(), frac), "select") }
-                        }
-                        else if b == Btn::Y { if pictures { bk.rtl = !bk.rtl; } else { bk.paper = !bk.paper; } (Op::Prefs, "select") }
+                        else if b == Btn::X { (Op::Toggle(if pictures { "fit" } else { "font" }), "select") }
+                        else if b == Btn::Y { (Op::Toggle(if pictures { "rtl" } else { "paper" }), "select") }
                         else if b == Btn::Back || b == Btn::Menu { (Op::CloseBook, "back") }
                         else { (Op::Nothing, "") }
                     }
@@ -643,6 +649,7 @@ impl App {
                             Btn::Up => if bk.sel >= cols { bk.sel -= cols; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
                             Btn::Down => if bk.sel + cols < n { bk.sel += cols; (Op::Nothing, "move") } else if bk.sel / cols + 1 < (n + cols - 1) / cols { bk.sel = n - 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
                             Btn::Confirm => if n == 0 { (Op::Nothing, "bump") } else { (Op::Open(bk.sel), "select") },
+                            Btn::Start | Btn::Select => if n == 0 { (Op::Nothing, "bump") } else { (Op::GridMenu, "select") },
                             Btn::Back | Btn::Menu => (Op::CloseApp, "back"),
                             _ => (Op::Nothing, ""),
                         }
@@ -650,15 +657,16 @@ impl App {
                 }
             };
             if !sfx.is_empty() { self.sfx_q.push(sfx); }
-            let (font, paper, rtl) = self.books.as_ref().map(|b| (b.font, b.paper, b.rtl)).unwrap_or((1, false, false));
+            let font = self.books.as_ref().map(|b| b.font).unwrap_or(1);
             let (_, lines, cols) = ui::book_page_size(font);
             match op {
                 Op::Nothing => {}
                 Op::Page(path, n) => self.call("read", json!({ "path": path, "page": n, "lines": lines, "cols": cols }), Then::BookPage(path), None),
-                Op::Refit(path, frac) => { self.call("read", json!({ "path": path, "frac": frac, "lines": lines, "cols": cols }), Then::BookPage(path), None); self.call("settings", json!({ "bookFont": font }), Then::Plain, None); }
-                Op::Prefs => self.call("settings", json!({ "bookPaper": paper, "bookRtl": rtl }), Then::Plain, None),
+                Op::Toggle(k) => self.book_toggle(k),
                 Op::Open(i) => self.act(Act::BookOpen(i)),
-                Op::CloseBook => { if let Some(b) = &mut self.books { let dead = b.take_open_texture(); b.open = None; self.dead_tex.extend(dead); } }
+                Op::Menu => self.menu = Some(self.reader_menu()),
+                Op::GridMenu => self.menu = Some(self.book_grid_menu()),
+                Op::CloseBook => self.act(Act::BookClose),
                 Op::CloseApp => { if let Some(mut b) = self.books.take() { self.dead_tex.extend(b.take_textures()); } }
             }
             return;
@@ -1049,15 +1057,13 @@ impl App {
                 }
                 self.call("media-list", json!({ "kind": "books" }), Then::Books, None);
             }
-            Act::BookOpen(i) => {
-                let Some(b) = &mut self.books else { return };
-                let Some(it) = b.items.get(i) else { return };
-                let (path, name) = (it.path.clone(), if it.title.is_empty() { it.name.clone() } else { it.title.clone() });
-                b.open = Some(Open::new(&path, &name));
-                b.scroll = 0.0;
-                let (_, lines, cols) = ui::book_page_size(b.font);
-                self.call("read", json!({ "path": path, "lines": lines, "cols": cols }), Then::BookPage(path), None);
-            }
+            Act::BookOpen(i) => self.book_open(i, None),
+            Act::BookOpenAt(i, n) => { self.menu = None; self.book_open(i, Some(n)); }
+            Act::BookMenu => { self.menu = Some(self.reader_menu()); }
+            Act::BookGoto => { self.menu = None; if let Some(b) = &mut self.books { if let Some(o) = &b.open { b.picker = Some(o.page); } } }
+            Act::BookPage(n) => { self.menu = None; self.book_go(n); }
+            Act::BookToggle(k) => { self.menu = None; self.book_toggle(k); }
+            Act::BookClose => { self.menu = None; if let Some(b) = &mut self.books { b.picker = None; let dead = b.take_open_texture(); b.open = None; self.dead_tex.extend(dead); } }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {
                 self.menu = None;
@@ -1352,6 +1358,90 @@ impl App {
         items.push(item("Back", Act::MediaList("pictures", i)));
         Menu::new(&name, items).side().cancel(Act::MediaList("pictures", i))
     }
+    // ---------------------------------------------------------------- the Books app
+    /// Open book `i` of the grid, at page `at` or where it was left.
+    fn book_open(&mut self, i: usize, at: Option<usize>) {
+        let Some(b) = &mut self.books else { return };
+        let Some(it) = b.items.get(i) else { return };
+        let (path, name) = (it.path.clone(), if it.title.is_empty() { it.name.clone() } else { it.title.clone() });
+        b.open = Some(Open::new(&path, &name));
+        b.scroll = 0.0; b.picker = None;
+        let (_, lines, cols) = ui::book_page_size(b.font);
+        let mut body = json!({ "path": path, "lines": lines, "cols": cols });
+        if let Some(n) = at { body["page"] = json!(n); }
+        self.call("read", body, Then::BookPage(path), None);
+    }
+    /// Go to page `n` of the open book: a picture book shows it at once, text waits for the page.
+    fn book_go(&mut self, n: usize) {
+        let Some(b) = &mut self.books else { return };
+        let Some(o) = &mut b.open else { return };
+        let n = n.min(o.pages.saturating_sub(1));
+        if o.pictures { o.page = n; } else { if o.loading { return; } o.loading = true; }
+        b.scroll = 0.0;
+        let path = o.path.clone();
+        let (_, lines, cols) = ui::book_page_size(b.font);
+        self.call("read", json!({ "path": path, "page": n, "lines": lines, "cols": cols }), Then::BookPage(path), None);
+    }
+    /// One of the reader's options turned: fit (pictures: whole page / fit width), rtl, font (text: the
+    /// three sizes, the place kept as a fraction), paper. All remembered in settings.
+    fn book_toggle(&mut self, k: &str) {
+        let Some(b) = &mut self.books else { return };
+        let Some(o) = &mut b.open else { return };
+        let mut refit = None;
+        match k {
+            "fit" => { b.fit_width = !b.fit_width; b.scroll = 0.0; return; }
+            "rtl" => { b.rtl = !b.rtl; }
+            "paper" => { b.paper = !b.paper; }
+            "font" => {
+                if o.loading { return; }
+                b.font = (b.font + 1) % 3;
+                let frac = if o.pages > 1 { o.page as f32 / (o.pages - 1) as f32 } else { 0.0 };
+                o.loading = true;
+                refit = Some((o.path.clone(), frac));
+            }
+            _ => return,
+        }
+        let (font, paper, rtl) = (b.font, b.paper, b.rtl);
+        if let Some((path, frac)) = refit {
+            let (_, lines, cols) = ui::book_page_size(font);
+            self.call("read", json!({ "path": path, "frac": frac, "lines": lines, "cols": cols }), Then::BookPage(path), None);
+            self.call("settings", json!({ "bookFont": font }), Then::Plain, None);
+        } else {
+            self.call("settings", json!({ "bookPaper": paper, "bookRtl": rtl }), Then::Plain, None);
+        }
+    }
+    /// Start in an open book: where to go, and the reader's options.
+    fn reader_menu(&self) -> Menu {
+        let (Some(b), ) = (self.books.as_ref(), ) else { return Menu::new("BOOK", vec![item("Back", Act::Close)]) };
+        let Some(o) = &b.open else { return Menu::new("BOOK", vec![item("Back", Act::Close)]) };
+        let (page, pages) = (o.page, o.pages);
+        let mut items = vec![noted("Go to page…", &format!("{} / {pages}", page + 1), Act::BookGoto)];
+        if page > 0 { items.push(item("First page", Act::BookPage(0))); }
+        if page + 1 < pages { items.push(noted("Last page", &pages.to_string(), Act::BookPage(pages - 1))); }
+        if o.pictures {
+            items.push(noted(if b.fit_width { "Whole page" } else { "Fit width" }, "X", Act::BookToggle("fit")));
+            items.push(noted(if b.rtl { "Left to right" } else { "Right to left" }, "Y", Act::BookToggle("rtl")));
+        } else {
+            items.push(noted("Text size", ["small", "medium", "large"][b.font.min(2) as usize], Act::BookToggle("font")));
+            items.push(noted(if b.paper { "Dark page" } else { "Paper" }, "Y", Act::BookToggle("paper")));
+        }
+        items.push(item("Close book", Act::BookClose));
+        items.push(item("Back", Act::Close));
+        Menu::new(&format!("{} · {}/{pages}", o.name.to_uppercase(), page + 1), items).side()
+    }
+    /// Start on a book of the grid: continue, or start over.
+    fn book_grid_menu(&self) -> Menu {
+        let Some(b) = self.books.as_ref() else { return Menu::new("BOOK", vec![item("Back", Act::Close)]) };
+        let Some(it) = b.items.get(b.sel) else { return Menu::new("BOOK", vec![item("Back", Act::Close)]) };
+        let name = if it.title.is_empty() { it.name.clone() } else { it.title.clone() };
+        let mut items = vec![];
+        if it.page > 0 && it.pages > 1 { items.push(noted("Continue", &format!("{} / {}", it.page + 1, it.pages), Act::BookOpen(b.sel))); items.push(item("Start from the beginning", Act::BookOpenAt(b.sel, 0))); }
+        else { items.push(item("Open", Act::BookOpen(b.sel))); }
+        items.push(item("Back", Act::Close));
+        let text = if it.author.is_empty() { it.dir.clone() } else { it.author.clone() };
+        Menu::new(&name.to_uppercase(), items).text(&text)
+    }
+
     fn book_menu(&self, v: &Value, path: &str) -> Menu {
         let (page, pages) = (v["page"].as_u64().unwrap_or(0) as usize, v["pages"].as_u64().unwrap_or(1) as usize);
         let mut items = vec![];

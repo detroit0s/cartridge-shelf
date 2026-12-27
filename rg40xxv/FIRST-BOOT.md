@@ -260,6 +260,12 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   `books-info` run outside the state lock. The shelf keeps pages n-1..n+2 as textures, fetches by URL
   (this page first, two at a time), turns at once and shows the previous page dimmed with dots until
   the new one is ready. Old `<n>.png` files in the cache folders are simply left; the `.jpg` is remade.
+- **Reader menu (27 Dec)**: Start (or Select) in an open book opens a side menu: Go to page… (a picker
+  bar at the bottom: Left/Right 1, Up/Down 10, L1/R1 50, A goes there; a manga's Left is forward),
+  First page, Last page, the reader's options (whole page / fit width and reading direction for
+  pictures; text size and paper / dark for text), Close book. Start on a book in the grid: Continue
+  (page n / N) or Start from the beginning. Acts BookMenu/BookGoto/BookPage/BookToggle/BookClose/
+  BookOpenAt; `Books.picker` holds the page being picked.
 - **Swapping a binary without the card (27 Dec)**: scp it to the console, then `systemctl restart
   cartridge-shelf`, never `stop` + `start`: cartridge-kiosk (cage + the shelf UI) is `PartOf` the
   backend service, so a stop takes the screen down and a start does not bring it back (black screen;
