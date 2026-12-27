@@ -213,13 +213,15 @@ pub fn page_file(file: &Path, cache_dir: &Path, n: usize, lines: usize, cols: us
     let hash = format!("{:016x}", h.finish());
     let name = file.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
     let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let text = if ext == "cbz" || ext == "zip" { None } else { text_of(file, &cache_dir.join(format!("f{hash}.txt"))).ok() };
+    // a book once found to be pictures (its page list exists) is not read for text again: that pass opens
+    // every chapter of an EPUB, 130 unzip runs for a manga, and it ran on every page turn
+    let dir = cache_dir.join("pages").join(&hash);
+    let text = if ext == "cbz" || ext == "zip" || dir.join("list.txt").is_file() { None } else { text_of(file, &cache_dir.join(format!("f{hash}.txt"))).ok() };
     if let Some(text) = text.filter(|t| ext == "txt" || t.trim().chars().count() >= 200) {
         let ps = pages_of(&text.replace('\u{c}', "\n"), lines, cols);
         let n = n.min(ps.len().saturating_sub(1));
         return Ok(json!({ "pages": ps.len(), "page": n, "text": ps.get(n).cloned().unwrap_or_default(), "file": name }));
     }
-    let dir = cache_dir.join("pages").join(&hash);
     let entries = picture_pages(file, &dir, &ext)?;
     let n = n.min(entries.len() - 1);
     render_page(file, &dir, &entries, n)?;
