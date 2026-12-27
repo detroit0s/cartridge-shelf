@@ -49,7 +49,7 @@ const PAGE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><meta nam
 h1{font-size:22px;color:#ffcc33;margin:0 0 6px}p{color:#9a95b8;margin:0 0 18px}#drop{border:3px dashed #3b3566;border-radius:14px;padding:40px 20px;text-align:center;cursor:pointer}
 #drop.on{border-color:#ffcc33;background:#15132a}input[type=text]{font:inherit;padding:8px 12px;width:7em;background:#000;color:#fff;border:2px solid #3b3566;border-radius:8px;letter-spacing:.3em;text-align:center}
 ul{list-style:none;padding:0}li{padding:6px 0;border-bottom:1px solid #1e1b36}.ok{color:#5dcaa5}.err{color:#ff4f7b}button{font:inherit;padding:8px 16px;background:#ffcc33;border:0;border-radius:8px;cursor:pointer}</style></head>
-<body><main><h1>Copy games to the console</h1><p>Drop ROM files here (any system). They go to the games folder and appear on the shelf after MENU → Look for new games.</p>
+<body><main><h1>Copy files to the console</h1><p>Drop files here: ROMs (any system), books (txt, pdf, epub), port scripts, console models (glb) or pictures. Each goes to its folder on the games card; games appear on the shelf after MENU → Look for new games, books under Books.</p>
 <p>Code shown on the console: <input id="code" type="text" maxlength="4" inputmode="numeric" placeholder="0000"></p>
 <div id="drop">Drop files here, or <button type="button" id="pick">choose files</button><input id="file" type="file" multiple hidden></div>
 <ul id="log"></ul></main>
