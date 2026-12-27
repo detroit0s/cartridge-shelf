@@ -338,3 +338,93 @@ fn picture_page(file: &Path, dir: &Path, entry: &str, n: usize) -> Result<String
     }
     Ok(name)
 }
+
+// ---------------------------------------------------------------- what a book says about itself
+/// (title, author) from the book's own metadata: an EPUB's dc:title and dc:creator, a PDF's Title and
+/// Author; blanks where it says nothing.
+pub fn info(file: &Path) -> (String, String) {
+    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let clean = |s: &str| html_text(s).split_whitespace().collect::<Vec<_>>().join(" ");
+    if ext == "epub" {
+        let Ok(c) = zip_member(file, "META-INF/container.xml") else { return (String::new(), String::new()) };
+        let container = String::from_utf8_lossy(&c).to_string();
+        let Some(rootfile) = container.find("<rootfile ").and_then(|i| attr(&container[i..container[i..].find('>').map(|j| i + j + 1).unwrap_or(container.len())], "full-path")) else { return (String::new(), String::new()) };
+        let Ok(o) = zip_member(file, &rootfile) else { return (String::new(), String::new()) };
+        let opf = String::from_utf8_lossy(&o).to_string();
+        let tag = |name: &str| -> String {
+            let open = format!("<dc:{name}");
+            let Some(i) = opf.find(&open) else { return String::new() };
+            let Some(j) = opf[i..].find('>').map(|j| i + j + 1) else { return String::new() };
+            let close = format!("</dc:{name}>");
+            match opf[j..].find(&close) { Some(k) => clean(&opf[j..j + k]), None => String::new() }
+        };
+        return (tag("title"), tag("creator"));
+    }
+    if ext == "pdf" {
+        let Ok(out) = std::process::Command::new("pdfinfo").arg(file).output() else { return (String::new(), String::new()) };
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        let field = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string()).unwrap_or_default();
+        return (field("Title:"), field("Author:"));
+    }
+    (String::new(), String::new())
+}
+
+/// The book's cover as a small JPEG (256 px), made once under the book's pages folder: an EPUB's
+/// cover image (the manifest item marked cover-image, or the one a cover meta names, else its first
+/// picture), a comic's first page, a PDF's first page.
+pub fn cover(file: &Path, cache_dir: &Path) -> Option<Vec<u8>> {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    file.hash(&mut h);
+    let dir = cache_dir.join("pages").join(format!("{:016x}", h.finish()));
+    let out = dir.join("cover.jpg");
+    if let Ok(b) = std::fs::read(&out) { return Some(b); }
+    let _ = std::fs::create_dir_all(&dir);
+    let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let bytes: Vec<u8> = match ext.as_str() {
+        "pdf" => {
+            let tmp = dir.join("cover-src");
+            let st = std::process::Command::new("pdftoppm").args(["-f", "1", "-l", "1", "-singlefile", "-jpeg", "-scale-to", "256"]).arg(file).arg(&tmp).status().ok()?;
+            if !st.success() { return None; }
+            let b = std::fs::read(dir.join("cover-src.jpg")).ok()?;
+            let _ = std::fs::remove_file(dir.join("cover-src.jpg"));
+            b
+        }
+        "epub" => {
+            let member = epub_cover_member(file).or_else(|| epub_images(file).ok().and_then(|v| v.into_iter().next()))?;
+            zip_member(file, &member).ok()?
+        }
+        "cbz" | "zip" => { let mut v: Vec<String> = zip_list(file).ok()?.into_iter().filter(|n| is_image(n)).collect(); v.sort_by_key(|n| natural(n)); zip_member(file, v.first()?).ok()? }
+        _ => return None,
+    };
+    let im = image::load_from_memory(&bytes).ok()?;
+    let im = im.resize(256, 256, image::imageops::FilterType::Triangle).to_rgb8();
+    let mut jpg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpg, 80).encode_image(&im).ok()?;
+    let _ = std::fs::write(&out, &jpg);
+    Some(jpg)
+}
+
+/// The manifest member an EPUB marks as its cover, if any.
+fn epub_cover_member(file: &Path) -> Option<String> {
+    let container = String::from_utf8_lossy(&zip_member(file, "META-INF/container.xml").ok()?).to_string();
+    let rootfile = container.find("<rootfile ").and_then(|i| attr(&container[i..container[i..].find('>').map(|j| i + j + 1).unwrap_or(container.len())], "full-path"))?;
+    let opf = String::from_utf8_lossy(&zip_member(file, &rootfile).ok()?).to_string();
+    let base = match rootfile.rfind('/') { Some(i) => rootfile[..=i].to_string(), None => String::new() };
+    let meta_id = opf.find("name=\"cover\"").and_then(|i| { let s = opf[..i].rfind('<')?; let e = opf[i..].find('>').map(|j| i + j + 1)?; attr(&opf[s..e], "content") });
+    let mut rest = opf.as_str();
+    let mut first_image: Option<String> = None;
+    while let Some(i) = rest.find("<item ") {
+        let end = rest[i..].find('>').map(|j| i + j + 1).unwrap_or(rest.len());
+        let tag = &rest[i..end];
+        let href = attr(tag, "href").map(|h| normalize(&format!("{base}{}", href_decode(&h))));
+        let is_img = attr(tag, "media-type").map(|t| t.starts_with("image/")).unwrap_or(false);
+        if let Some(h) = &href {
+            if attr(tag, "properties").map(|p| p.split_whitespace().any(|x| x == "cover-image")).unwrap_or(false) { return Some(h.clone()); }
+            if meta_id.is_some() && attr(tag, "id") == meta_id { return Some(h.clone()); }
+            if is_img && first_image.is_none() && attr(tag, "id").map(|id| id.to_lowercase().contains("cover")).unwrap_or(false) { first_image = Some(h.clone()); }
+        }
+        rest = &rest[end..];
+    }
+    first_image
+}

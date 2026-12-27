@@ -2245,7 +2245,7 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             Ok(state_json(st))
         }
         "settings" => {
-            for k in ["sort", "sound", "filter", "clean", "theme", "shelf", "achievements", "piSpeed", "lang"] {
+            for k in ["sort", "sound", "filter", "clean", "theme", "shelf", "achievements", "piSpeed", "lang", "bookFont", "bookPaper", "bookRtl"] {
                 if let Some(v) = body.get(k) {
                     st.lib["settings"][k] = v.clone();
                 }
@@ -2415,11 +2415,32 @@ fn api(st: &mut State, name: &str, body: &Value, proxy: Option<&EventLoopProxy<U
             let marks_file = st.paths.data.join("bookmarks.json");
             let mut marks: Value = fs::read_to_string(&marks_file).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
             let key = p.to_string_lossy().to_string();
-            let n = match body.get("page").and_then(|v| v.as_u64()) { Some(n) => n as usize, None => marks[&key].as_u64().unwrap_or(0) as usize };
+            let kept = marks[&key]["page"].as_u64().or_else(|| marks[&key].as_u64()).unwrap_or(0) as usize;
             let (lines, cols) = (body.get("lines").and_then(|v| v.as_u64()).unwrap_or(10) as usize, body.get("cols").and_then(|v| v.as_u64()).unwrap_or(52) as usize);
+            // frac: a place in the book as a fraction, for a page size that just changed
+            let n = match (body.get("page").and_then(|v| v.as_u64()), body.get("frac").and_then(|v| v.as_f64())) {
+                (Some(n), _) => n as usize,
+                (None, Some(f)) => { let probe = manual::page_file(&p, &st.paths.data.join("manuals"), 0, lines, cols)?; let pages = probe["pages"].as_u64().unwrap_or(1).max(1) as f64; (f.clamp(0.0, 1.0) * (pages - 1.0)).round() as usize }
+                _ => kept,
+            };
             let out = manual::page_file(&p, &st.paths.data.join("manuals"), n, lines, cols)?;
-            if marks[&key].as_u64() != out["page"].as_u64() { marks[key] = out["page"].clone(); write_json(&marks_file, &marks); }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            marks[key] = json!({ "page": out["page"], "pages": out["pages"], "when": now });
+            write_json(&marks_file, &marks);
             Ok(out)
+        }
+        "books-info" => {
+            // title, author and where each book was left, for the Books app's list
+            let marks: Value = fs::read_to_string(st.paths.data.join("bookmarks.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+            let mut out = vec![];
+            for p in body["paths"].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
+                let pb = PathBuf::from(p);
+                if !media_allowed(&pb) { continue; }
+                let (title, author) = manual::info(&pb);
+                let m = &marks[p];
+                out.push(json!({ "path": p, "title": title, "author": author, "page": m["page"], "pages": m["pages"], "when": m["when"] }));
+            }
+            Ok(json!({ "books": out }))
         }
         // the file manager: the games cards (and ~/roms), folders first; moves within a card, deletes files and empty folders
         "files-list" => {
@@ -3246,6 +3267,19 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
         match music_art(&data_dir, &pb) {
             Some((bytes, kind)) => respond(req, 200, kind, bytes, "max-age=31536000, immutable"),
             None => respond(req, 404, "text/plain", b"no picture".to_vec(), "max-age=3600"),
+        }
+    } else if let Some(rest) = path.strip_prefix("/book-cover/") {
+        // /book-cover/<token>?p=<file>: a book's cover, made once from the book itself
+        let p = req.url().split("p=").nth(1).map(|v| url_decode(v.split('&').next().unwrap_or(""))).unwrap_or_default();
+        let pb = PathBuf::from(&p);
+        if rest != token || !media_allowed(&pb) {
+            respond(req, 403, "text/plain", b"forbidden".to_vec(), "no-store");
+            return;
+        }
+        let data_dir = state.lock().unwrap().paths.data.clone();
+        match manual::cover(&pb, &data_dir.join("manuals")) {
+            Some(bytes) => respond(req, 200, "image/jpeg", bytes, "max-age=86400"),
+            None => respond(req, 404, "text/plain", b"no cover".to_vec(), "max-age=3600"),
         }
     } else if let Some(rest) = path.strip_prefix("/thumb/") {
         // /thumb/<token>?u=<url>: a SteamGridDB thumbnail fetched for the console's own shelf, which has no

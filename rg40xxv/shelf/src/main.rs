@@ -29,14 +29,14 @@ use scene::Scene;
 use serde_json::{json, Value};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
-use ui::{item, noted, Act, ArtItem, Books, Fonts, Gallery, Item, Keyboard, Menu, Music, Open, Song, Thumb, Toast, Ui, ACCENT, DIM, INK};
+use ui::{item, noted, Act, ArtItem, BookItem, Books, Fonts, Gallery, Item, Keyboard, Menu, Music, Open, Song, Thumb, Toast, Ui, ACCENT, DIM, INK};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Menu }
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, ScreenStatus(bool), Books, BookPage(String), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, ScreenStatus(bool), Books, BooksInfo, BookPage(String), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -435,11 +435,38 @@ impl App {
             Then::MediaPic(i) => { self.preview = v["file"].as_str().map(String::from); self.menu = Some(self.picture_menu(i)); }
             Then::Read(path) => { self.menu = Some(self.book_menu(&v, &path)); }
             Then::Books => {
+                // the files first (shown at once), then what each says about itself and where it was left
+                let items: Vec<BookItem> = v["items"].as_array().into_iter().flatten().map(|it| {
+                    let path = it["path"].as_str().unwrap_or("").to_string();
+                    BookItem { cover_url: self.backend.book_cover_url(&path), path, name: it["name"].as_str().unwrap_or("?").to_string(), dir: it["dir"].as_str().unwrap_or("").to_string(), size: it["size"].as_u64().unwrap_or(0), title: String::new(), author: String::new(), page: 0, pages: 0, when: 0 }
+                }).collect();
+                let paths: Vec<String> = items.iter().map(|i| i.path.clone()).collect();
                 if let Some(b) = &mut self.books {
-                    let mut items = v["items"].as_array().cloned().unwrap_or_default();
-                    items.sort_by_key(|it| it["name"].as_str().unwrap_or("").to_lowercase());
-                    b.items = items; b.loading = false;
-                    b.sel = b.sel.min(b.items.len().saturating_sub(1));
+                    let mut items = items; items.sort_by_key(|i| i.name.to_lowercase());
+                    let dead = b.take_textures(); self.dead_tex.extend(dead);
+                    b.set_items(items);
+                }
+                if !paths.is_empty() { self.call("books-info", json!({ "paths": paths }), Then::BooksInfo, None); }
+            }
+            Then::BooksInfo => {
+                if let Some(b) = &mut self.books {
+                    let keep = if b.sel > 0 { b.items.get(b.sel).map(|i| i.path.clone()) } else { None };
+                    for info in v["books"].as_array().into_iter().flatten() {
+                        if let Some(it) = b.items.iter_mut().find(|i| Some(i.path.as_str()) == info["path"].as_str()) {
+                            it.title = info["title"].as_str().unwrap_or("").to_string();
+                            it.author = info["author"].as_str().unwrap_or("").to_string();
+                            it.page = info["page"].as_u64().unwrap_or(0) as usize;
+                            it.pages = info["pages"].as_u64().unwrap_or(0) as usize;
+                            it.when = info["when"].as_u64().unwrap_or(0);
+                        }
+                    }
+                    // last read first, then by title
+                    let mut order: Vec<usize> = (0..b.items.len()).collect();
+                    order.sort_by(|&a, &c| { let (ia, ic) = (&b.items[a], &b.items[c]); ic.when.cmp(&ia.when).then_with(|| (if ia.title.is_empty() { &ia.name } else { &ia.title }).to_lowercase().cmp(&(if ic.title.is_empty() { &ic.name } else { &ic.title }).to_lowercase())) });
+                    let items: Vec<BookItem> = order.iter().map(|&i| std::mem::replace(&mut b.items[i], BookItem { path: String::new(), name: String::new(), dir: String::new(), size: 0, title: String::new(), author: String::new(), page: 0, pages: 0, when: 0, cover_url: String::new() })).collect();
+                    let thumbs: Vec<Thumb> = order.iter().map(|&i| std::mem::replace(&mut b.thumbs[i], Thumb::Failed)).collect();
+                    b.items = items; b.thumbs = thumbs;
+                    if let Some(p) = keep { if let Some(k) = b.items.iter().position(|i| i.path == p) { b.sel = k; } }
                 }
             }
             Then::BookPage(path) => {
@@ -578,31 +605,60 @@ impl App {
             return;
         }
         if self.books.is_some() && self.menu.is_none() {
-            enum Op { Nothing, Page(String, usize), Open(usize), CloseBook, CloseApp }
+            enum Op { Nothing, Page(String, usize), Refit(String, f32), Open(usize), CloseBook, CloseApp, Prefs }
             let (op, sfx) = {
                 let bk = self.books.as_mut().unwrap();
+                let (_, lines, cols) = ui::book_page_size(bk.font);
+                let _ = (lines, cols);
                 match &mut bk.open {
-                    Some(o) => match b {
-                        Btn::Left | Btn::L1 | Btn::Up => if o.page > 0 && !o.loading { o.loading = true; (Op::Page(o.path.clone(), o.page - 1), "move") } else { (Op::Nothing, "bump") },
-                        Btn::Right | Btn::R1 | Btn::Down | Btn::Confirm => if o.page + 1 < o.pages && !o.loading { o.loading = true; (Op::Page(o.path.clone(), o.page + 1), "move") } else { (Op::Nothing, "bump") },
-                        Btn::Back | Btn::Menu => (Op::CloseBook, "back"),
-                        _ => (Op::Nothing, ""),
-                    },
-                    None => match b {
-                        Btn::Up => if bk.sel > 0 { bk.sel -= 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
-                        Btn::Down => if bk.sel + 1 < bk.items.len() { bk.sel += 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
-                        Btn::Confirm => if bk.items.is_empty() { (Op::Nothing, "bump") } else { (Op::Open(bk.sel), "select") },
-                        Btn::Back | Btn::Menu => (Op::CloseApp, "back"),
-                        _ => (Op::Nothing, ""),
-                    },
+                    Some(o) => {
+                        let pictures = o.image.is_some();
+                        // pages run right to left in a manga, when asked
+                        let (prev, next) = if pictures && bk.rtl { (Btn::Right, Btn::Left) } else { (Btn::Left, Btn::Right) };
+                        let (prev2, next2) = if pictures && bk.rtl { (Btn::R1, Btn::L1) } else { (Btn::L1, Btn::R1) };
+                        let turn = |o: &mut Open, d: i64| -> (Op, &'static str) {
+                            let n = o.page as i64 + d;
+                            if n < 0 || n >= o.pages as i64 || o.loading { (Op::Nothing, "bump") } else { o.loading = true; (Op::Page(o.path.clone(), n as usize), "move") }
+                        };
+                        if b == prev || b == prev2 { let r = turn(o, -1); bk.scroll = 0.0; r }
+                        else if b == next || b == next2 || b == Btn::Confirm { let r = turn(o, 1); bk.scroll = 0.0; r }
+                        else if pictures && (b == Btn::Up || b == Btn::Down) {
+                            if bk.fit_width { bk.scroll += if b == Btn::Down { 120.0 } else { -120.0 }; (Op::Nothing, "move") }
+                            else { turn(o, if b == Btn::Down { 1 } else { -1 }) }
+                        }
+                        else if !pictures && (b == Btn::Up || b == Btn::Down) { turn(o, if b == Btn::Down { 1 } else { -1 }) }
+                        else if b == Btn::X {
+                            if pictures { bk.fit_width = !bk.fit_width; bk.scroll = 0.0; (Op::Nothing, "select") }
+                            else { bk.font = (bk.font + 1) % 3; let frac = if o.pages > 1 { o.page as f32 / (o.pages - 1) as f32 } else { 0.0 }; o.loading = true; (Op::Refit(o.path.clone(), frac), "select") }
+                        }
+                        else if b == Btn::Y { if pictures { bk.rtl = !bk.rtl; } else { bk.paper = !bk.paper; } (Op::Prefs, "select") }
+                        else if b == Btn::Back || b == Btn::Menu { (Op::CloseBook, "back") }
+                        else { (Op::Nothing, "") }
+                    }
+                    None => {
+                        let n = bk.items.len(); let cols = ui::BOOK_COLS;
+                        match b {
+                            Btn::Left => if bk.sel > 0 { bk.sel -= 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                            Btn::Right => if bk.sel + 1 < n { bk.sel += 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                            Btn::Up => if bk.sel >= cols { bk.sel -= cols; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                            Btn::Down => if bk.sel + cols < n { bk.sel += cols; (Op::Nothing, "move") } else if bk.sel / cols + 1 < (n + cols - 1) / cols { bk.sel = n - 1; (Op::Nothing, "move") } else { (Op::Nothing, "bump") },
+                            Btn::Confirm => if n == 0 { (Op::Nothing, "bump") } else { (Op::Open(bk.sel), "select") },
+                            Btn::Back | Btn::Menu => (Op::CloseApp, "back"),
+                            _ => (Op::Nothing, ""),
+                        }
+                    }
                 }
             };
             if !sfx.is_empty() { self.sfx_q.push(sfx); }
+            let (font, paper, rtl) = self.books.as_ref().map(|b| (b.font, b.paper, b.rtl)).unwrap_or((1, false, false));
+            let (_, lines, cols) = ui::book_page_size(font);
             match op {
                 Op::Nothing => {}
-                Op::Page(path, n) => self.call("read", json!({ "path": path, "page": n, "lines": ui::BOOK_LINES, "cols": ui::BOOK_COLS }), Then::BookPage(path), None),
+                Op::Page(path, n) => self.call("read", json!({ "path": path, "page": n, "lines": lines, "cols": cols }), Then::BookPage(path), None),
+                Op::Refit(path, frac) => { self.call("read", json!({ "path": path, "frac": frac, "lines": lines, "cols": cols }), Then::BookPage(path), None); self.call("settings", json!({ "bookFont": font }), Then::Plain, None); }
+                Op::Prefs => self.call("settings", json!({ "bookPaper": paper, "bookRtl": rtl }), Then::Plain, None),
                 Op::Open(i) => self.act(Act::BookOpen(i)),
-                Op::CloseBook => { if let Some(b) = &mut self.books { let dead = b.take_textures(); b.open = None; self.dead_tex.extend(dead); } }
+                Op::CloseBook => { if let Some(b) = &mut self.books { let dead = b.take_open_texture(); b.open = None; self.dead_tex.extend(dead); } }
                 Op::CloseApp => { if let Some(mut b) = self.books.take() { self.dead_tex.extend(b.take_textures()); } }
             }
             return;
@@ -987,15 +1043,20 @@ impl App {
             // the Books app: the list of the cards' books, then one open at the page it was left at
             Act::Books => {
                 self.menu = None; self.preview = None;
-                if self.books.is_none() { self.books = Some(Books::new()); }
+                if self.books.is_none() {
+                    let s = &self.lib.settings;
+                    self.books = Some(Books::new(s["bookFont"].as_u64().unwrap_or(1) as u8, s["bookPaper"].as_bool() == Some(true), s["bookRtl"].as_bool() == Some(true)));
+                }
                 self.call("media-list", json!({ "kind": "books" }), Then::Books, None);
             }
             Act::BookOpen(i) => {
                 let Some(b) = &mut self.books else { return };
                 let Some(it) = b.items.get(i) else { return };
-                let (path, name) = (it["path"].as_str().unwrap_or("").to_string(), it["name"].as_str().unwrap_or("?").to_string());
+                let (path, name) = (it.path.clone(), if it.title.is_empty() { it.name.clone() } else { it.title.clone() });
                 b.open = Some(Open { path: path.clone(), name, page: 0, pages: 1, text: String::new(), image: None, loading: true });
-                self.call("read", json!({ "path": path, "lines": ui::BOOK_LINES, "cols": ui::BOOK_COLS }), Then::BookPage(path), None);
+                b.scroll = 0.0;
+                let (_, lines, cols) = ui::book_page_size(b.font);
+                self.call("read", json!({ "path": path, "lines": lines, "cols": cols }), Then::BookPage(path), None);
             }
             Act::Ra => self.call("ra-status", json!({}), Then::RaStatus, None),
             Act::RaUser(_) => {

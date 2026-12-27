@@ -239,3 +239,14 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   (`manual.rs`: zip members in natural order, an EPUB's chapters' images in spine order, PDF pages
   through pdftoppm at 100 dpi; made on first sight under data/manuals/pages/<book>/, served at
   /covers/pages/). ◀ ▶ (L1 R1) page, B back.
+
+## Books app: covers, progress, reading options (2026-12-27)
+
+- The Books app is a grid of covers (4 across), last read first. The backend makes each cover once from
+  the book itself (EPUB cover image, first page of a comic, page 1 of a PDF; `/book-cover/<token>?p=`),
+  and `books-info` gives title/author (EPUB OPF, pdfinfo) plus where the book was left (`bookmarks.json`
+  now holds `{page, pages, when}` per book). The tile shows the format and the percentage read.
+- Text books: X cycles three sizes (the backend re-pages with `frac` so the place is kept), Y switches
+  between the dark page and paper. Picture books: X toggles whole page / fit width (Up/Down scroll),
+  Y toggles right-to-left for manga (Left turns the page forward). All three remembered in settings
+  (`bookFont`, `bookPaper`, `bookRtl`).

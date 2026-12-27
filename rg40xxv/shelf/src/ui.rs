@@ -405,16 +405,33 @@ impl Music {
 }
 
 // ---------------------------------------------------------------- the Books app
-/// The books on the cards (left) and the one open: a page of text, or a page as a picture (a manga).
-pub struct Books { pub items: Vec<serde_json::Value>, pub sel: usize, pub loading: bool, pub open: Option<Open> }
+/// The cards' books as a grid of covers, last read first, and the one open: a page of text (three
+/// sizes, dark or paper), or a page as a picture (fit the page, or fit the width and scroll; pages
+/// left-to-right or, for manga, right-to-left).
+pub struct BookItem { pub path: String, pub name: String, pub dir: String, pub size: u64, pub title: String, pub author: String, pub page: usize, pub pages: usize, pub when: u64, pub cover_url: String }
+pub struct Books { pub items: Vec<BookItem>, pub thumbs: Vec<Thumb>, pub sel: usize, pub loading: bool, pub open: Option<Open>,
+    pub font: u8, pub paper: bool, pub rtl: bool, pub fit_width: bool, pub scroll: f32 }
 pub struct Open { pub path: String, pub name: String, pub page: usize, pub pages: usize, pub text: String, pub image: Option<(String, Thumb)>, pub loading: bool }
-/// The reader's page size: lines of about this many characters of the 18-px font, on a 640x480 screen.
-pub const BOOK_LINES: u32 = 18;
-pub const BOOK_COLS: u32 = 62;
+pub const BOOK_COLS: usize = 4;
+/// The three text sizes, and the page they give on the 640x480 panel: lines of about that many characters.
+pub fn book_page_size(font: u8) -> (u32, u32, u32) {
+    let size = [16u32, 18, 21][font.min(2) as usize];
+    let lh = size as f32 * 1.25;
+    let lines = ((480.0 - 36.0 - 40.0 - 48.0) / lh).floor() as u32;
+    let cols = (586.0 / (size as f32 * 0.53)).floor() as u32;
+    (size, lines, cols)
+}
 
 impl Books {
-    pub fn new() -> Books { Books { items: vec![], sel: 0, loading: true, open: None } }
+    pub fn new(font: u8, paper: bool, rtl: bool) -> Books { Books { items: vec![], thumbs: vec![], sel: 0, loading: true, open: None, font: font.min(2), paper, rtl, fit_width: false, scroll: 0.0 } }
+    pub fn set_items(&mut self, items: Vec<BookItem>) { self.thumbs = items.iter().map(|_| Thumb::Pending).collect(); self.items = items; self.loading = false; self.sel = self.sel.min(self.items.len().saturating_sub(1)); }
     pub fn take_textures(&mut self) -> Vec<crate::render::Texture> {
+        let mut out = vec![];
+        for t in self.thumbs.iter_mut() { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } }
+        out.extend(self.take_open_texture());
+        out
+    }
+    pub fn take_open_texture(&mut self) -> Vec<crate::render::Texture> {
         let mut out = vec![];
         if let Some(o) = &mut self.open { if let Some((_, t)) = &mut o.image { if matches!(t, Thumb::Ready(_)) { if let Thumb::Ready(tex) = std::mem::replace(t, Thumb::Failed) { out.push(tex); } } } }
         out
@@ -440,94 +457,170 @@ pub fn fetch_page(url: String) -> std::sync::mpsc::Receiver<Option<(u32, u32, Ve
 }
 
 impl Ui {
-    pub fn draw_books(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
+    /// A row of key caps with words, from (x, y).
+    fn hints(&self, r: &Renderer, fonts: &mut Fonts, x: f32, y: f32, hints: &[(&str, &str)], col: [f32; 4]) {
         let Fonts { pix, term: f } = fonts;
+        let mut hx = x;
+        for (k, l) in hints { hx += self.kbd(r, pix, k, hx, y) + 5.0; let l = crate::lang::tr(l); f.draw(r, &self.proj, &l, hx, y + 1.0, 14, col); hx += f.width(&l, 14) + 12.0; }
+    }
+
+    pub fn draw_books(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
         let (sw, sh) = (self.w, self.h);
-        if let Some(o) = &mut b.open {
-            // a page: pictures on black, text on the panel
-            if let Some((url, t)) = &mut o.image {
-                self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 1.0]);
-                let next = match t {
-                    Thumb::Pending => Some(Thumb::Loading(fetch_page(url.clone()))),
-                    Thumb::Loading(rx) => match rx.try_recv() {
-                        Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
-                        Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
-                        Err(std::sync::mpsc::TryRecvError::Empty) => None,
-                    },
-                    _ => None,
-                };
-                if let Some(n) = next { *t = n; }
-                match t {
-                    Thumb::Ready(tex) => {
-                        let k = (sw / tex.w as f32).min(sh / tex.h as f32);
-                        let (w, h) = (tex.w as f32 * k, tex.h as f32 * k);
-                        self.image(r, tex, (sw - w) / 2.0, (sh - h) / 2.0, w, h);
-                    }
-                    Thumb::Failed => { let t = crate::lang::tr("This page could not be shown"); let w = f.width(&t, 20); f.draw(r, &self.proj, &t, (sw - w) / 2.0, sh / 2.0 - 10.0, 20, rgba(DIM, 1.0)); }
-                    _ => { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); let w = f.width(&dots, 24); f.draw(r, &self.proj, &dots, (sw - w) / 2.0, sh / 2.0 - 12.0, 24, rgba(DIM, 1.0)); }
-                }
-                // the page number, small, bottom right over a shade
-                let cap = format!("{} / {}", o.page + 1, o.pages);
-                let cw = f.width(&cap, 14);
-                self.rect(r, sw - cw - 18.0, sh - 24.0, cw + 18.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
-                f.draw(r, &self.proj, &cap, sw - cw - 9.0, sh - 20.0, 14, rgba(DIM, 1.0));
-                return;
-            }
-            self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
-            let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
-            self.panel(r, x, y, pw, ph);
-            let title = pix.fit(&o.name.to_uppercase(), 10, pw - 160.0);
-            pix.draw(r, &self.proj, &title, x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
-            let cap = format!("{} {} / {}", crate::lang::tr("page"), o.page + 1, o.pages);
-            let cw = f.width(&cap, 16); f.draw(r, &self.proj, &cap, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
-            self.rect(r, x + 14.0, y + 30.0, pw - 28.0, 1.0, rgba(EDGE, 1.0));
-            let mut ty = y + 40.0;
-            for line in o.text.lines() {
-                for l in f.wrap(line, 18, pw - 40.0) { if ty > y + ph - 48.0 { break; } f.draw(r, &self.proj, &l, x + 20.0, ty, 18, rgba(INK, 1.0)); ty += 22.0; }
-                if line.trim().is_empty() { ty += 8.0; }
-            }
-            if o.loading { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); f.draw(r, &self.proj, &dots, x + pw / 2.0, y + ph - 44.0, 20, rgba(DIM, 1.0)); }
-            let hints = [("< >", "page"), ("B", "back")];
-            let (mut hx, hy) = (x + 14.0, y + ph - 27.0);
-            for (k, l) in hints { hx += self.kbd(r, pix, k, hx, hy) + 5.0; let l = crate::lang::tr(l); f.draw(r, &self.proj, &l, hx, hy + 1.0, 14, rgba(DIM, 1.0)); hx += f.width(&l, 14) + 12.0; }
-            return;
-        }
-        // the list
+        if b.open.is_some() { self.draw_book_page(r, fonts, b, time); return; }
+        let Fonts { pix, term: f } = fonts;
+        // the grid
         self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
         let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
         self.panel(r, x, y, pw, ph);
         pix.draw(r, &self.proj, &crate::lang::tr("BOOKS"), x + 14.0, y + 12.0, 10, rgba(ACCENT, 1.0));
         let count = format!("{} {}", b.items.len(), crate::lang::tr("books"));
         let cw = f.width(&count, 16); f.draw(r, &self.proj, &count, x + pw - 14.0 - cw, y + 10.0, 16, rgba(DIM, 1.0));
-        let top = y + 40.0; let bottom = y + ph - 34.0; let row = 34.0;
-        let rows = (((bottom - top) / row).floor().max(1.0)) as usize;
+        let top = y + 40.0; let bottom = y + ph - 34.0;
         if b.loading { f.draw(r, &self.proj, &crate::lang::tr("Looking on the cards"), x + 30.0, top + 10.0, 20, rgba(INK, 1.0)); }
         else if b.items.is_empty() { for (k, l) in f.wrap(&crate::lang::tr("Nothing found. Put the files in a folder named books on the games card."), 18, pw - 60.0).iter().enumerate() { f.draw(r, &self.proj, l, x + 30.0, top + 10.0 + k as f32 * 22.0, 18, rgba(INK, 1.0)); } }
-        let first = if b.sel + 1 > rows { b.sel + 1 - rows } else { 0 };
-        for (k, it) in b.items.iter().enumerate().skip(first).take(rows) {
-            let ry = top + (k - first) as f32 * row;
-            let sel = k == b.sel;
-            if sel { self.rect(r, x + 8.0, ry, pw - 16.0, row, rgba(ACCENT, 0.14)); self.rect(r, x + 16.0, ry + 11.0, 8.0, 10.0, rgba(ACCENT, 1.0)); }
-            self.rect(r, x + 14.0, ry + row - 1.0, pw - 28.0, 1.0, rgba(EDGE, 0.5));
-            let path = it["path"].as_str().unwrap_or("");
-            let ext = path.rsplit('.').next().unwrap_or("").to_uppercase();
-            let size = it["size"].as_u64().unwrap_or(0);
-            let right = if size >= 1 << 20 { format!("{ext} · {} MB", size >> 20) } else { format!("{ext} · {} KB", size >> 10) };
-            let rw = f.width(&right, 13);
-            let name = f.fit(it["name"].as_str().unwrap_or("?"), 18, pw - 70.0 - rw);
-            f.draw(r, &self.proj, &name, x + 34.0, ry + 3.0, 18, if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
-            let dir = f.fit(it["dir"].as_str().unwrap_or(""), 12, pw - 70.0 - rw);
-            f.draw(r, &self.proj, &dir, x + 34.0, ry + 20.0, 12, rgba(DIM, 1.0));
-            f.draw(r, &self.proj, &right, x + pw - 14.0 - rw, ry + 10.0, 13, rgba(DIM, 1.0));
+        let gap = 10.0; let cols = BOOK_COLS;
+        let tw = (pw - 28.0 - gap * (cols as f32 - 1.0)) / cols as f32;   // a tile: the cover, then two lines
+        let (img_h, th) = (138.0, 138.0 + 34.0);
+        let rows_shown = ((bottom - top) / (th + gap)).floor().max(1.0) as usize;
+        let rows = (b.items.len() + cols - 1) / cols;
+        let sel_row = b.sel / cols;
+        let first_row = if sel_row + 1 > rows_shown { sel_row + 1 - rows_shown } else { 0 };
+        // the covers of the tiles on screen, a few at a time
+        let mut loading = b.thumbs.iter().filter(|t| matches!(t, Thumb::Loading(_))).count();
+        for i in (first_row * cols)..((first_row + rows_shown) * cols).min(b.items.len()) {
+            let next = match b.thumbs.get(i) {
+                Some(Thumb::Pending) if loading < 3 => { loading += 1; Some(Thumb::Loading(fetch_thumb(b.items[i].cover_url.clone()))) }
+                Some(Thumb::Loading(rx)) => match rx.try_recv() {
+                    Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                },
+                _ => None,
+            };
+            if let Some(t) = next { b.thumbs[i] = t; }
         }
-        if b.items.len() > rows {
-            let frac = first as f32 / (b.items.len() - rows) as f32;
+        for i in (first_row * cols)..((first_row + rows_shown) * cols).min(b.items.len()) {
+            let it = &b.items[i];
+            let (c, rw) = (i % cols, i / cols - first_row);
+            let (tx, ty) = (x + 14.0 + c as f32 * (tw + gap), top + rw as f32 * (th + gap));
+            let sel = i == b.sel;
+            if sel { self.rect(r, tx - 5.0, ty - 5.0, tw + 10.0, th + 10.0, rgba(ACCENT, 0.16)); self.frame(r, tx - 5.0, ty - 5.0, tw + 10.0, th + 10.0, 2.0, rgba(ACCENT, 1.0)); }
+            // the cover, fitted, or a plain card with the title on it
+            self.rect(r, tx, ty, tw, img_h, [0.0, 0.0, 0.0, 0.35]);
+            match b.thumbs.get(i) {
+                Some(Thumb::Ready(t)) => {
+                    let k = (tw / t.w as f32).min(img_h / t.h as f32);
+                    let (w, h) = (t.w as f32 * k, t.h as f32 * k);
+                    self.image(r, t, tx + (tw - w) / 2.0, ty + (img_h - h) / 2.0, w, h);
+                }
+                _ => {
+                    self.rect(r, tx + 10.0, ty + 8.0, tw - 20.0, img_h - 16.0, [0.16, 0.14, 0.24, 1.0]);
+                    self.frame(r, tx + 10.0, ty + 8.0, tw - 20.0, img_h - 16.0, 2.0, rgba(EDGE, 1.0));
+                    let label = if it.title.is_empty() { it.name.as_str() } else { it.title.as_str() };
+                    let mut ly = ty + 26.0;
+                    for l in f.wrap(label, 14, tw - 36.0).iter().take(5) { let w = f.width(l, 14); f.draw(r, &self.proj, l, tx + (tw - w) / 2.0, ly, 14, rgba(INK, 1.0)); ly += 17.0; }
+                }
+            }
+            let label = if it.title.is_empty() { it.name.as_str() } else { it.title.as_str() };
+            let line1 = f.fit(label, 14, tw);
+            f.draw(r, &self.proj, &line1, tx, ty + img_h + 4.0, 14, if sel { rgba(ACCENT, 1.0) } else { rgba(INK, 1.0) });
+            if it.pages > 0 {
+                let frac = ((it.page + 1) as f32 / it.pages as f32).clamp(0.0, 1.0);
+                self.rect(r, tx, ty + img_h + 22.0, tw, 3.0, rgba(EDGE, 1.0));
+                self.rect(r, tx, ty + img_h + 22.0, tw * frac, 3.0, rgba(ACCENT, 1.0));
+                let pct = format!("{} %", (frac * 100.0).round() as u32);
+                let w = f.width(&pct, 11); f.draw(r, &self.proj, &pct, tx + tw - w, ty + img_h + 25.0, 11, rgba(DIM, 1.0));
+                let kind = it.path.rsplit('.').next().unwrap_or("").to_uppercase();
+                f.draw(r, &self.proj, &kind, tx, ty + img_h + 25.0, 11, rgba(DIM, 1.0));
+            } else {
+                let sub = if it.author.is_empty() { it.path.rsplit('.').next().unwrap_or("").to_uppercase() } else { it.author.clone() };
+                let sub = f.fit(&sub, 11, tw); f.draw(r, &self.proj, &sub, tx, ty + img_h + 21.0, 11, rgba(DIM, 1.0));
+            }
+        }
+        if rows > rows_shown {
+            let frac = first_row as f32 / (rows - rows_shown) as f32;
             self.rect(r, x + pw - 8.0, top, 3.0, bottom - top, rgba(EDGE, 1.0));
             self.rect(r, x + pw - 8.0, top + frac * (bottom - top - 30.0), 3.0, 30.0, rgba(ACCENT, 1.0));
         }
-        let hints = [("A", "read"), ("B", "back")];
-        let (mut hx, hy) = (x + 14.0, y + ph - 27.0);
-        for (k, l) in hints { hx += self.kbd(r, pix, k, hx, hy) + 5.0; let l = crate::lang::tr(l); f.draw(r, &self.proj, &l, hx, hy + 1.0, 14, rgba(DIM, 1.0)); hx += f.width(&l, 14) + 12.0; }
+        self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("A", "read"), ("B", "back")], rgba(DIM, 1.0));
+    }
+
+    fn draw_book_page(&mut self, r: &Renderer, fonts: &mut Fonts, b: &mut Books, time: f32) {
+        let (sw, sh) = (self.w, self.h);
+        let Some(o) = &mut b.open else { return };
+        // a picture page on black
+        if let Some((url, t)) = &mut o.image {
+            self.rect(r, 0.0, 0.0, sw, sh, [0.0, 0.0, 0.0, 1.0]);
+            let next = match t {
+                Thumb::Pending => Some(Thumb::Loading(fetch_page(url.clone()))),
+                Thumb::Loading(rx) => match rx.try_recv() {
+                    Ok(Some((w, h, px))) => Some(Thumb::Ready(crate::render::Texture::rgba(&r.g, w, h, &px, false))),
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Thumb::Failed),
+                    Err(std::sync::mpsc::TryRecvError::Empty) => None,
+                },
+                _ => None,
+            };
+            if let Some(n) = next { *t = n; }
+            let f = &mut fonts.term;
+            match t {
+                Thumb::Ready(tex) => {
+                    if b.fit_width {
+                        // the width filled, the rest scrolled with up and down
+                        let k = sw / tex.w as f32;
+                        let h = tex.h as f32 * k;
+                        let max = (h - sh).max(0.0);
+                        b.scroll = b.scroll.clamp(0.0, max);
+                        self.image(r, tex, 0.0, -b.scroll, sw, h);
+                        if max > 0.0 { self.rect(r, sw - 4.0, 0.0, 3.0, sh, [1.0, 1.0, 1.0, 0.12]); self.rect(r, sw - 4.0, (b.scroll / max) * (sh - sh * (sh / h)), 3.0, sh * (sh / h), rgba(ACCENT, 0.7)); }
+                    } else {
+                        let k = (sw / tex.w as f32).min(sh / tex.h as f32);
+                        let (w, h) = (tex.w as f32 * k, tex.h as f32 * k);
+                        self.image(r, tex, (sw - w) / 2.0, (sh - h) / 2.0, w, h);
+                    }
+                }
+                Thumb::Failed => { let t = crate::lang::tr("This page could not be shown"); let w = f.width(&t, 20); f.draw(r, &self.proj, &t, (sw - w) / 2.0, sh / 2.0 - 10.0, 20, rgba(DIM, 1.0)); }
+                _ => { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); let w = f.width(&dots, 24); f.draw(r, &self.proj, &dots, (sw - w) / 2.0, sh / 2.0 - 12.0, 24, rgba(DIM, 1.0)); }
+            }
+            let cap = format!("{} / {}{}", o.page + 1, o.pages, if b.rtl { " ◀" } else { "" });
+            let cw = f.width(&cap, 14);
+            self.rect(r, sw - cw - 18.0, sh - 24.0, cw + 18.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
+            f.draw(r, &self.proj, &cap, sw - cw - 9.0, sh - 20.0, 14, rgba(DIM, 1.0));
+            let (fit, rtl) = (b.fit_width, b.rtl);
+            self.rect(r, 0.0, sh - 24.0, 330.0, 24.0, [0.0, 0.0, 0.0, 0.55]);
+            self.hints(r, fonts, 8.0, sh - 21.0, &[("< >", "page"), ("X", if fit { "whole page" } else { "fit width" }), ("Y", if rtl { "left to right" } else { "right to left" }), ("B", "back")], rgba(DIM, 1.0));
+            return;
+        }
+        // a text page: dark, or paper
+        let (paper, font) = (b.paper, b.font);
+        let (bg, ink, dim) = if paper { ([0.94, 0.91, 0.84, 1.0], [0.16, 0.13, 0.11, 1.0], [0.48, 0.43, 0.38, 1.0]) } else { (rgba(PANEL, 1.0), rgba(INK, 1.0), rgba(DIM, 1.0)) };
+        let line_col = if paper { [0.78, 0.72, 0.62, 1.0] } else { rgba(EDGE, 1.0) };
+        let accent = if paper { [0.55, 0.3, 0.1, 1.0] } else { rgba(ACCENT, 1.0) };
+        self.rect(r, 0.0, 0.0, sw, sh, [0.02, 0.015, 0.05, 0.6]);
+        let (x, y, pw, ph) = (18.0, 18.0, sw - 36.0, sh - 36.0);
+        self.rect(r, x + 6.0, y + 6.0, pw, ph, [0.0, 0.0, 0.0, 0.8]);
+        self.rect(r, x, y, pw, ph, bg);
+        self.frame(r, x, y, pw, ph, 3.0, line_col);
+        let (size, _, _) = book_page_size(font);
+        {
+            let Fonts { pix, term: f } = fonts;
+            let title = pix.fit(&o.name.to_uppercase(), 10, pw - 160.0);
+            pix.draw(r, &self.proj, &title, x + 14.0, y + 12.0, 10, accent);
+            let cap = format!("{} {} / {}", crate::lang::tr("page"), o.page + 1, o.pages);
+            let cw = f.width(&cap, 16); f.draw(r, &self.proj, &cap, x + pw - 14.0 - cw, y + 10.0, 16, dim);
+            self.rect(r, x + 14.0, y + 30.0, pw - 28.0, 1.0, line_col);
+            let lh = size as f32 * 1.25;
+            let mut ty = y + 40.0;
+            for line in o.text.lines() {
+                for l in f.wrap(line, size, pw - 40.0) { if ty > y + ph - 44.0 - lh { break; } f.draw(r, &self.proj, &l, x + 20.0, ty, size, ink); ty += lh; }
+                if line.trim().is_empty() { ty += lh * 0.4; }
+            }
+            if o.loading { let dots = ".".repeat(((time * 3.0) as usize % 3) + 1); f.draw(r, &self.proj, &dots, x + pw / 2.0, y + ph - 44.0, 20, dim); }
+        }
+        // how far into the book, as a thin line above the hints
+        let frac = if o.pages > 1 { o.page as f32 / (o.pages - 1) as f32 } else { 1.0 };
+        self.rect(r, x + 14.0, y + ph - 33.0, pw - 28.0, 2.0, line_col);
+        self.rect(r, x + 14.0, y + ph - 33.0, (pw - 28.0) * frac, 2.0, accent);
+        self.hints(r, fonts, x + 14.0, y + ph - 27.0, &[("< >", "page"), ("X", "size"), ("Y", if paper { "dark" } else { "paper" }), ("B", "back")], dim);
     }
 }
 
