@@ -2822,6 +2822,8 @@ fn api_media(paths: &Paths, name: &str, body: &Value) -> Res<Value> {
 fn serve(server: tiny_http::Server, port: u16, token: String, state: Arc<Mutex<State>>, proxy: Option<EventLoopProxy<UserEvent>>) {
     let host_ok = format!("127.0.0.1:{}", port);
     if console() { auto_art(state.clone()); compact_art(state.clone()); }
+    // the screen in a browser on the network, on or off as the shelf last left it
+    if console() && sim().is_none() { let on = state.lock().unwrap().lib["settings"]["screenView"].as_bool().unwrap_or(false); screen::start(on); }
     // folders never change while running; read them once so file requests never wait on the library lock
     let dirs = {
         let st = state.lock().unwrap();
@@ -3043,6 +3045,26 @@ fn handle(mut req: tiny_http::Request, host_ok: &str, token: &str, state: &Arc<M
             return;
         }
         // copying games over Wi-Fi: the page on port 47901, on while the shelf shows its screen
+        // the screen view page: on or off, and its address
+        if name.starts_with("screen-") {
+            let r: Result<Value, String> = (|| {
+                match name {
+                    "screen-set" => {
+                        let on = body.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+                        screen::ON.store(on, Ordering::SeqCst);
+                        let mut st = state.lock().unwrap();
+                        st.lib["settings"]["screenView"] = json!(on);
+                        write_json(&st.paths.lib, &st.lib);
+                        Ok(json!({ "on": on, "address": screen::address() }))
+                    }
+                    "screen-status" => Ok(json!({ "on": screen::ON.load(Ordering::SeqCst), "address": screen::address() })),
+                    _ => Err("unknown".into()),
+                }
+            })();
+            let (code, out) = match r { Ok(v) => (200, v), Err(e) => (400, json!({ "error": e })) };
+            respond(req, code, "application/json; charset=utf-8", serde_json::to_vec(&out).unwrap(), "no-store");
+            return;
+        }
         if name.starts_with("upload-") {
             let r: Result<Value, String> = (|| {
                 match name {
@@ -3264,7 +3286,6 @@ fn window_icon() -> Option<Icon> {
 
 fn main() {
     pad::start();
-    if console() && sim().is_none() { screen::start(); }   // the screen in a browser on the network
     #[cfg(target_os = "linux")]
     if sim().is_none() { hw::start(|| EMU_RUNNING.load(Ordering::SeqCst)); }
     // `--root <dir>`: where app/ and data/ are (the Android app passes its own files folder)

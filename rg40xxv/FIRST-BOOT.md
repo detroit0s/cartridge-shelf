@@ -225,3 +225,6 @@ holds sample songs; the backend pretends to play them on Windows (the record tur
   Captures run only while someone watches. Always on, LAN only. The first version ran grim per picture:
   230 ms each, 3 to 4 a second, half a second behind. The kernel has a USB device controller (musb, dual
   role) with configfs NCM, ECM and RNDIS: a network link over the USB cable is possible, not set up yet.
+- **MENU > Screen on the PC (27 Dec)**: the live view page has a switch on the shelf: off by default,
+  remembered across restarts (`screenView` in the library's settings), the page answering 403 while
+  off; the menu shows the address while on. Backend: `screen-status`, `screen-set`.

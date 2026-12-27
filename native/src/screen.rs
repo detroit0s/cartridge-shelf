@@ -10,6 +10,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub const PORT: u16 = 47902;
+/// Switched on from the shelf (MENU > Screen on the PC); remembered in the library's settings.
+pub static ON: AtomicBool = AtomicBool::new(false);
 static STARTED: AtomicBool = AtomicBool::new(false);
 /// Streams open right now: the capture loop runs while there are any (or a /shot.jpg was asked lately).
 static VIEWERS: AtomicUsize = AtomicUsize::new(0);
@@ -26,8 +28,13 @@ p{margin:10px 0}</style></head><body>
 <img id="s" src="/stream.mjpg" alt="the console's screen"><p>the console's screen, live · <a href="/shot.jpg" download="cartridge-screen.jpg" style="color:#ffcc33">save a picture</a></p>
 <script>const s=document.getElementById('s');s.onerror=()=>setTimeout(()=>{s.src='/stream.mjpg?t='+Date.now()},1500);</script></body></html>"#;
 
-/// Starts the page and the capture loop (once). Nothing to do on a PC: there is no screen to show.
-pub fn start() {
+/// The page's address on the network, for the shelf to show.
+pub fn address() -> String { crate::upload::address().replace(&format!(":{}", crate::upload::PORT), &format!(":{PORT}")) }
+
+/// Starts the page and the capture loop (once), on or off as the shelf last left it. Nothing to do on
+/// a PC: there is no screen to show.
+pub fn start(on: bool) {
+    ON.store(on, Ordering::SeqCst);
     if STARTED.swap(true, Ordering::SeqCst) { return; }
     std::thread::spawn(|| capture::run());
     std::thread::spawn(|| {
@@ -38,7 +45,7 @@ pub fn start() {
 
 /// Whether frames are wanted now.
 fn wanted() -> bool {
-    VIEWERS.load(Ordering::SeqCst) > 0 || WANT_UNTIL.lock().unwrap().map(|t| t > Instant::now()).unwrap_or(false)
+    ON.load(Ordering::SeqCst) && (VIEWERS.load(Ordering::SeqCst) > 0 || WANT_UNTIL.lock().unwrap().map(|t| t > Instant::now()).unwrap_or(false))
 }
 
 /// A new frame for the viewers.
@@ -63,6 +70,7 @@ fn handle(req: tiny_http::Request) {
             .with_header(tiny_http::Header::from_bytes("Cache-Control", "no-store").unwrap());
         let _ = req.respond(r);
     };
+    if !ON.load(Ordering::SeqCst) { reply(req, 403, b"The screen view is switched off on the console (MENU > Screen on the PC).".to_vec(), "text/plain; charset=utf-8"); return; }
     match path.as_str() {
         "/" => reply(req, 200, PAGE.as_bytes().to_vec(), "text/html; charset=utf-8"),
         "/shot.jpg" => {

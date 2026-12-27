@@ -19,7 +19,7 @@ pub enum Act {
     Wifi, WifiPick(usize), WifiConnect(String, Option<String>), WifiDisconnect, WifiForget(String),
     Brightness, Sleep, Power(&'static str), Update, UpdateApply(String), Back(Box<Act>), Remove, Ask(String, String, Box<Act>),
     Sgdb, SgdbKey(String), ArtAll,
-    Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, Stats,
+    Bluetooth, BtPick(usize), BtConnect(String), BtDisconnect(String), BtForget(String), Upload, UploadStop, ScreenView, ScreenSet(bool), ScreenBack, Stats,
     Host, LanHosts, LanJoin(String),
     Ra, RaUser(String), RaPassword(String, String), RaLogout,
     Ports(String, bool, usize), PortsSearch, PortPick(usize), PortInstall(String),

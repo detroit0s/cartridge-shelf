@@ -36,7 +36,7 @@ enum Btn { Up, Down, Left, Right, Confirm, Back, X, Y, L1, R1, Select, Start, Me
 
 /// What a slow backend call does once it answers.
 enum Then { Library(Option<String>), Launch, WifiList(usize), WifiDone, Update, UpdateApplied, Hw, Plain, StateInfo, Settings(&'static str), KeySet, BtList(usize), BtDone, UploadStatus, LanHosts(bool), Joined, RaStatus, RaLogin, PortsList(String, bool, usize), PortsStatus, Led(usize), Cheats(usize),
-    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
+    CheatsFound, Manual, Shots(usize), SyncHost, SyncDone, Ota, OtaApplied, MediaList(&'static str, usize), External, ScreenStatus(bool), MediaPic(usize), Read(String), Files(String, usize), FileDests(String), FileDone(String), ArtList(&'static str), ArtDone(&'static str), Msg, MusicList, MusicStatus, MusicOk, NowPlaying, MusicChanged }
 
 /// The system apps: cases on a shelf of their own, the first entry of the consoles row.
 const APPS: &[(&str, &str)] = &[("music", "Music"), ("video", "Videos"), ("pictures", "Pictures"), ("books", "Books"), ("files", "Files")];
@@ -70,6 +70,7 @@ struct App {
     row_focus: bool, row_sel: usize, row_systems: Vec<String>, filter: Option<String>, search: Option<String>,
     lib_gen: u64, view_cache: std::cell::RefCell<Option<((u64, Option<String>, Option<String>), std::rc::Rc<Vec<Game>>)>>, media: Value, files: Value, osd: Option<(String, i32, f32)>,
     bt_cache: Value, upload_open: Option<Instant>,
+    screen_on: bool, screen_addr: String,   // the screen view page (MENU > Screen on the PC), as the backend last said
     led: Value, cheats: Value,
     ports_cache: Value, ports_query: String, ports_rtr: bool, ports_offset: usize, port_installing: Option<Instant>,
     sfx: sfx::Sfx,
@@ -151,10 +152,11 @@ fn run() -> Result<(), String> {
     };
     pad::start();
     let mut app = App { backend, lib: Library::default(), menu: None, keyboard: None, toast: None, pending: vec![], playing: None, launching: None,
-        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
+        hw: json!({}), has_auto: false, held: Default::default(), time: 0.0, quit: false, osd: None, wifi_cache: json!({}), row_focus: false, row_sel: 1, row_systems: vec![], filter: None, search: None, media: json!({}), files: json!({}), bt_cache: json!({}), upload_open: None, screen_on: false, screen_addr: String::new(), led: json!({}), cheats: json!({}), ports_cache: json!({}), ports_query: String::new(), ports_rtr: true, ports_offset: 0, port_installing: None, sfx: sfx::Sfx::open(&s), sfx_q: vec![], last_input: Instant::now(),
         found: json!({}), shots: json!({}), has_manual: false, n_shots: 0, sync_open: None, ota_running: None, progress: None, preview: None, hdmi: None, gallery: None, music: None, now_playing: json!({}), np_poll: -10.0, ext_poll: -10.0, lib_gen: 0, view_cache: std::cell::RefCell::new(None), np_angle: 0.0, dead_tex: vec![] };
     app.reload(None);
     app.call("music-status", json!({}), Then::NowPlaying, None);
+    app.call("screen-status", json!({}), Then::ScreenStatus(false), None);
     // `--start music`: open a screen at once, for a screenshot or a preview on the PC
     if arg("--start").as_deref() == Some("music") { app.act(Act::Music); }
     app.call("hw-status", json!({}), Then::Hw, None);
@@ -384,6 +386,7 @@ impl App {
             Then::Joined => { if v["fake"].as_bool() == Some(true) { self.toast("Joining works on the console (the game comes from the host)", false); } else { self.playing = Some(Instant::now()); self.call("external-status", json!({}), Then::Plain, None); } }
             Then::BtList(sel) => { self.bt_cache = v.clone(); self.menu = Some(self.bt_menu(&v, sel)); }
             Then::BtDone => { let m = v["message"].as_str().unwrap_or("Done").to_string(); self.toast(&m, false); self.act(Act::Bluetooth); }
+            Then::ScreenStatus(open) => { self.screen_on = v["on"].as_bool() == Some(true); self.screen_addr = v["address"].as_str().unwrap_or("").to_string(); if open { self.menu = Some(self.screen_menu()); } }
             Then::UploadStatus => {
                 if self.upload_open.is_some() {
                     let before = self.lib.games.len();
@@ -944,6 +947,9 @@ impl App {
             Act::BtForget(mac) => self.call("bt-forget", json!({ "mac": mac }), Then::BtDone, Some("Forgetting")),
             Act::Upload => { self.upload_open = Some(Instant::now()); self.call("upload-start", json!({}), Then::UploadStatus, Some("Opening the page")); }
             Act::UploadStop => { self.upload_open = None; self.call("upload-stop", json!({}), Then::Plain, None); self.menu = Some(self.main_menu("Copy games over Wi-Fi")); self.reload(None); }
+            Act::ScreenBack => { self.menu = Some(self.main_menu("Screen on the PC")); }
+            Act::ScreenView => { self.menu = None; self.call("screen-status", json!({}), Then::ScreenStatus(true), Some("Asking")); }
+            Act::ScreenSet(on) => { self.menu = None; self.call("screen-set", json!({ "on": on }), Then::ScreenStatus(true), Some(if on { "Turning on" } else { "Turning off" })); }
             Act::Stats => { self.menu = Some(self.stats_menu()); }
             Act::Sgdb => {
                 self.menu = None;
@@ -1016,6 +1022,7 @@ impl App {
         items.push(noted("RetroAchievements", "log in", Act::Ra));
         items.push(noted("Bluetooth", "controllers, audio", Act::Bluetooth));
         items.push(noted("Copy games over Wi-Fi", "from any browser", Act::Upload));
+        items.push(noted("Screen on the PC", if self.screen_on { "on" } else { "off" }, Act::ScreenView));
         items.push(noted("Sync saves", "with the PC or another console", Act::Sync));
         let (have, all) = self.achievements();
         items.push(noted("Stats & achievements", &format!("{}/{}", have.iter().filter(|x| **x).count(), all), Act::Stats));
@@ -1402,6 +1409,14 @@ impl App {
         Menu::new(&d["name"].as_str().unwrap_or("").to_uppercase(), items).text(text).cancel(Act::Bluetooth)
     }
 
+    /// MENU > Screen on the PC: the live view page, on or off, and where to open it.
+    fn screen_menu(&self) -> Menu {
+        let text = if self.screen_on {
+            format!("On a phone or PC on the same Wi-Fi, open\n{}\nThe console's screen, live. It costs the console nothing until a browser watches.", self.screen_addr)
+        } else { "Off. When on, a page on the Wi-Fi shows the console's screen live, about ten pictures a second.".to_string() };
+        let toggle = if self.screen_on { item("Turn off", Act::ScreenSet(false)) } else { item("Turn on", Act::ScreenSet(true)) };
+        Menu::new("SCREEN ON THE PC", vec![toggle, item("Back", Act::ScreenBack)]).text(&text).side().cancel(Act::ScreenBack)
+    }
     fn upload_menu(&self, st: &Value) -> Menu {
         let text = if st["on"].as_bool() == Some(true) {
             format!("On a phone or PC on the same Wi-Fi, open
